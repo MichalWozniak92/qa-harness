@@ -81,12 +81,23 @@ def check_versions(root: Path, modules: list[str], runner=tool_versions.run_vers
 
 
 def remotes(root: Path) -> dict:
-    found = {}
+    """{name: {"fetch": url, "push": url}} from git remote -v."""
+    found: dict = {}
     for line in _git(root, "remote", "-v").splitlines():
         parts = line.split()
-        if len(parts) >= 2:
-            found[parts[0]] = parts[1]
+        if len(parts) >= 3:
+            found.setdefault(parts[0], {})[parts[2].strip("()")] = parts[1]
     return found
+
+
+def _pushes_disabled(url: str) -> bool:
+    """A push URL that is neither a URL, an scp-like address nor a path cannot send anything."""
+    return "://" not in url and "@" not in url and ":" not in url and not Path(url).expanduser().exists()
+
+
+def _local_repo(url: str) -> bool:
+    path = Path(url).expanduser()
+    return "://" not in url and path.is_dir() and ((path / ".git").exists() or (path / "HEAD").is_file())
 
 
 def check_remotes(root: Path, data: dict | None, defaults: dict, listing: dict | None = None) -> list:
@@ -96,17 +107,24 @@ def check_remotes(root: Path, data: dict | None, defaults: dict, listing: dict |
     if not listing:
         return [("WARN", "remote", "no git remote configured; nothing leaves this Mac")]
     results = []
-    for name, url in sorted(listing.items()):
-        if data is None:
-            ok = re.match(template["pattern"], url, re.I)
-            expected = "template account"
-        elif name == template["name"]:
-            ok = re.match(template["pattern"], url, re.I)
-            expected = "template account"
+    for name, urls in sorted(listing.items()):
+        urls = urls if isinstance(urls, dict) else {"fetch": urls, "push": urls}
+        fetch, push = urls.get("fetch", ""), urls.get("push", urls.get("fetch", ""))
+        if data is None or name == template["name"]:
+            pattern, expected = template["pattern"], "template account"
         else:
-            ok = re.match(deployment_pattern, url, re.I)
-            expected = "company organization (allowed_remote_pattern)"
-        results.append(("OK" if ok else "FAIL", f"remote {name}", url if ok else f"{url} does not match the {expected}"))
+            pattern, expected = deployment_pattern, "company organization (allowed_remote_pattern)"
+        if _pushes_disabled(push) and push != fetch:
+            if re.match(template["pattern"], fetch, re.I) or re.match(deployment_pattern, fetch, re.I) or _local_repo(fetch):
+                results.append(("OK", f"remote {name}", f"{fetch} (pushes disabled)"))
+            else:
+                results.append(("FAIL", f"remote {name}", f"{fetch} does not match the {expected}"))
+            continue
+        if data is not None and _local_repo(push):
+            results.append(("WARN", f"remote {name}", f"{push} is a local repository (temporary build remote); remove it when done"))
+            continue
+        ok = re.match(pattern, push, re.I)
+        results.append(("OK" if ok else "FAIL", f"remote {name}", push if ok else f"{push} does not match the {expected}"))
     return results
 
 

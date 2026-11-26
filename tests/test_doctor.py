@@ -4,6 +4,7 @@ import subprocess
 import pytest
 from types import SimpleNamespace
 
+from conftest import REPO
 from scripts import doctor, profile
 from scripts.common import read_json
 
@@ -13,7 +14,7 @@ def statuses(results):
 
 
 def test_profile_checks(template, deployed, tmp_path):
-    from conftest import copy_core
+    from conftest import REPO, copy_core
     results, data = doctor.check_profile(copy_core(tmp_path / "t"))
     assert data is None and results[0][0] == "WARN"
     results, data = doctor.check_profile(deployed)
@@ -57,9 +58,17 @@ def test_remote_patterns_for_template_and_deployments(deployed):
     assert {s for s, _, _ in doctor.check_remotes(deployed, data, defaults, swapped)} == {"FAIL"}
     assert doctor.check_remotes(deployed, None, defaults, {"origin": "https://github.com/michalwozniak92/qa-harness.git"})[0][0] == "OK"
     assert doctor.check_remotes(deployed, None, defaults, {"origin": "git@github.com:DroidsOnRoids/qa-harness.git"})[0][0] == "FAIL"
+    disabled = {"template": {"fetch": "https://github.com/MichalWozniak92/qa-harness.git", "push": "DISABLED-no-push"}}
+    assert doctor.check_remotes(deployed, data, defaults, disabled)[0][0] == "OK"
+    client_fetch = {"template": {"fetch": "git@github.com:client-org/app.git", "push": "DISABLED-no-push"}}
+    assert doctor.check_remotes(deployed, data, defaults, client_fetch)[0][0] == "FAIL"
+    local = {"build": {"fetch": str(REPO), "push": str(REPO)}}
+    assert doctor.check_remotes(deployed, data, defaults, local)[0][0] == "WARN"
+    assert doctor.check_remotes(deployed, data, defaults, {"build": {"fetch": str(REPO), "push": "DISABLED"}})[0][0] == "OK"
     subprocess.run(["git", "init", "-q", str(deployed)], check=True)
     subprocess.run(["git", "-C", str(deployed), "remote", "add", "origin", "git@github.com:DroidsOnRoids/x.git"], check=True)
-    assert doctor.remotes(deployed) == {"origin": "git@github.com:DroidsOnRoids/x.git"}
+    url = "git@github.com:DroidsOnRoids/x.git"
+    assert doctor.remotes(deployed) == {"origin": {"fetch": url, "push": url}}
 
 
 def test_isolation_reports_global_content_and_memory(deployed, tmp_path):
