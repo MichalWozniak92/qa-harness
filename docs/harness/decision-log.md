@@ -134,6 +134,7 @@ Empirical checks that build step 1 owed to step 0 (A13, A14, A21) and new findin
 | S7 | Hook input inside a subagent carries `agent_id` or `agent_type` | Not observed yet (no subagent definition exists in step 1) | OPEN | Step 2 checks it with the first role definition. Plan B: each definition sets `QA_ROLE`-like context through frontmatter `hooks` |
 | S8 | `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` turns prompt suggestions off (section 14) | Not in the settings schema; set in project `env`, effect not observed in print mode | OPEN | Check in the first interactive session. Plan B: switch suggestions off with `/config` at user level |
 | S10 | `doctor` and `qa.py update --check` on this Mac | `doctor` in a deployed clone parsed `adb version` as 1.0.41 (protocol line); fixed with a per-tool `version_pattern`, and all 19 locally checkable tools now match their pins. `update --check` reads npm, PyPI, GitHub, Homebrew and nodejs.org: newer stable releases exist for node (26.13.1, major, needs consent), ffmpeg (9.1, publish date unknown), gh (2.105.0) and jq (1.8.2). No pin changed | CONFIRMED | Updates wait for `qa.py update --apply` (step 9) and Michał's consent |
+| S11 | `ask` rules still prompt in auto mode | Not observed (print mode runs `dontAsk`) | OPEN | The guard hook also returns `permissionDecision: ask` for consents, plan and risk acceptance, run status, `init` and `upgrade`, and denies them to subagents and panes. Check both in the first interactive session |
 | S9 | FTS5 works on a read-only connection with a write-refusing authorizer | FTS5 reads `PRAGMA data_version` internally; the authorizer allows only that pragma | CONFIRMED | — |
 
 ### Open items after step 0
@@ -144,7 +145,7 @@ Empirical checks that build step 1 owed to step 0 (A13, A14, A21) and new findin
 | Proxyman licence and the rule field in flow details (D2, D4) | Build agent | Discovery and step 8 |
 | iOS simulator build, CI and distribution access, AC location (C6, E7, E8) | Build agent with Michał | First deployment |
 | (Step 1) Subagent hook context (S7); testomat.io MCP server behind a token-injecting wrapper (not in `.mcp.json` yet) | Build agent | Step 2 |
-| (Step 1) Prompt suggestions off (S8), workspace trust and the status line metrics file in an interactive herdr session | Build agent with Michał | First deployment |
+| (Step 1) Prompt suggestions off (S8), `ask` prompts in auto mode (S11), workspace trust and the status line metrics file in an interactive herdr session | Build agent with Michał | First deployment |
 | (Step 1) herdr CLI under the sandbox (Unix socket) and `herdr_ctl.sh` in `excludedCommands`; pane permission mode; iOS Settings labels for languages other than English (only `en` ships) | Build agent | Step 3 |
 | (Step 1) Device health checks in `doctor` (gate 28) | Build agent | Step 3 |
 | (Step 1) Named queries `daily_facts`, `flaky_automations`, `escaped_defects` | Build agent | Steps 5 and 6 |

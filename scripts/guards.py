@@ -36,6 +36,7 @@ ATLASSIAN_WRITE = re.compile(rf"^mcp__.*atlassian.*__{WRITE_VERB}", re.I)
 TESTOMAT_WRITE = re.compile(rf"^mcp__.*testomat.*__{WRITE_VERB}", re.I)
 ATLASSIAN_SEARCH = re.compile(r"^mcp__.*atlassian.*__.*search", re.I)
 DEFAULT_GRACE_CALLS = 15
+TESTER_CONFIRMS = re.compile(r"^python3 qa\.py (state (consent|accept-plan|accept-risk|status|resolve-request)|init|upgrade)\b")
 
 
 class Decision:
@@ -205,6 +206,10 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
                 return deny("Writing in .claude/agents/ needs consent and goes through the Write tool (rule 43).")
             if any(p.rstrip("/") in command for p in PROTECTED_PATHS):
                 return deny("Protected harness files change only in the template repository.")
+    if harness and TESTER_CONFIRMS.match(command.strip()):
+        if role != "superagent":
+            return deny("Consents, acceptances, run status, init and upgrade belong to the superagent and the tester.")
+        return Decision("ask", "The tester confirms this decision themselves (consent, acceptance or run status).")
     if re.search(r"\bcheck-tests\b.*\bpush\b", command):
         if role != "superagent" or not consented(root, "testomatio-publish"):
             return deny("testomat.io writes need the tester's acceptance of the change list and run only from the "
