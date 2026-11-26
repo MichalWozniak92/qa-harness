@@ -489,3 +489,21 @@ def test_postman_client_sync_and_errors():
         bad.workspaces()
     client = postman_api.from_profile({"project_slug": "shop"}, runner=keychain_runner("PMAK-x"), send=send)
     assert client.workspaces()[0]["id"] == "w1"
+
+
+def test_ingest_applies_the_project_data_rules(deployed):
+    from scripts import docs_ingest
+    project = deployed / "config/project.json"
+    data = json.loads(project.read_text())
+    data["ai_policy"].update(confirmed=True, documents="sanitized_only")
+    project.write_text(json.dumps(data))
+    clean = docs_ingest.project_sanitizer(deployed)
+    assert clean("mail ann@client.com token=abcdef123") == "mail [REDACTED:email] token=[REDACTED:key_value_secret]"
+    data["ai_policy"]["documents"] = "allowed"
+    project.write_text(json.dumps(data))
+    assert docs_ingest.project_sanitizer(deployed) is None
+    data["ai_policy"]["documents"] = "denied"
+    project.write_text(json.dumps(data))
+    with pytest.raises(HarnessError, match="documents"):
+        docs_ingest.project_sanitizer(deployed)
+    assert docs_ingest.project_sanitizer(REPO) is None  # template mode

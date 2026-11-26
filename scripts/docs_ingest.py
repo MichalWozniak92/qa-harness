@@ -942,6 +942,21 @@ def ingest(inputs: list[Path], out_dir: Path, hierarchy: dict[str, int] | None =
     return report
 
 
+def project_sanitizer(root: Path | None = None):
+    """The deployment's data rules (rule 25): documents allowed only after sanitization get sanitized here;
+    a denied policy refuses the ingest. Template mode (no project profile) converts without sanitizing."""
+    from scripts import profile as profile_mod, sanitize
+    try:
+        data = profile_mod.load(root or Path(__file__).resolve().parents[1])
+    except HarnessError:
+        return None
+    policy = (data.get("ai_policy") or {}).get("documents", "unconfirmed")
+    if policy in {"denied", "unconfirmed"} or not (data.get("ai_policy") or {}).get("confirmed"):
+        raise HarnessError(f"The client's AI policy for documents is {policy!r}; materials are not converted for roles (rule 25)")
+    rules = sanitize.rules_from_profile(data)
+    return (lambda text: sanitize.sanitize(text, rules)) if policy == "sanitized_only" else None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--input", action="append", required=True, type=Path, help="File or folder (repeatable)")
@@ -955,7 +970,7 @@ def main(argv: list[str] | None = None) -> int:
             if not args.hierarchy.is_file():
                 raise HarnessError(f"hierarchy file not found: {args.hierarchy}")
             hierarchy = read_json(args.hierarchy)
-        report = ingest(args.input, args.out, hierarchy, args.refresh)
+        report = ingest(args.input, args.out, hierarchy, args.refresh, project_sanitizer())
     except HarnessError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
