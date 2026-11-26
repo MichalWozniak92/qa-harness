@@ -22,13 +22,15 @@ def _isolated_git(monkeypatch):
     """Tests run git in temporary repositories; inside a git hook these variables would aim them at the real index."""
     for name in GIT_ENV:
         monkeypatch.delenv(name, raising=False)
-CORE_COPY = ["config", ".claude", "migrations", "VERSION", "qa.py", "scripts"]
+CORE_COPY = ["config", ".claude", "migrations", "VERSION", "qa.py", "scripts", "prompts", "templates"]
 
 
 def copy_core(target: Path) -> Path:
     target.mkdir(parents=True, exist_ok=True)
     for name in CORE_COPY:
         source = REPO / name
+        if not source.exists():
+            continue
         if source.is_dir():
             shutil.copytree(source, target / name, ignore=shutil.ignore_patterns("__pycache__", "*.local.*", "project.json"))
         else:
