@@ -32,7 +32,7 @@ def copy_core(target: Path) -> Path:
         if not source.exists():
             continue
         if source.is_dir():
-            shutil.copytree(source, target / name, ignore=shutil.ignore_patterns("__pycache__", "*.local.*", "project.json"))
+            shutil.copytree(source, target / name, ignore=shutil.ignore_patterns("__pycache__", "*.local.*", "project.json", "areas.json", "project-context"))
         else:
             shutil.copy2(source, target / name)
     return target
