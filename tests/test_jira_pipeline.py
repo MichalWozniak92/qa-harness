@@ -89,10 +89,15 @@ class FakeJira:
 
     def __call__(self, method, url, headers, body, timeout):
         assert "Authorization" in headers
-        path = url.split("/ex/jira/cloud-1")[-1].split("?")[0] if "/ex/jira/" in url else url
+        if "/ex/jira/" in url:
+            path = url.split("/ex/jira/cloud-1")[-1].split("?")[0]
+        elif ".atlassian.net/" in url and "tenant_info" not in url:
+            path = "site:" + url.split(".atlassian.net")[-1].split("?")[0]
+        else:
+            path = url
         payload = json.loads(body) if body else None
         self.calls.append((method, path, payload, url))
-        answer = self.routes[(method, path)]
+        answer = self.routes.get((method, path), (401, {})) if path.startswith("site:") else self.routes[(method, path)]
         answer = answer(payload, url) if callable(answer) else answer
         status, data = answer if isinstance(answer, tuple) else (200, answer)
         raw = data if isinstance(data, bytes) else json.dumps(data).encode()
@@ -127,8 +132,11 @@ def test_client_pages_retries_and_refuses_writes():
     assert jira_api.field_id(client.fields(), schema_custom=jira_sync.SPRINT_SCHEMA) == "customfield_1"
     assert jira_api.field_id(client.fields(), name="sprint") == "customfield_1" and jira_api.field_id([], name="x") is None
     assert client.attachment("9") == b"PNG" and client.requests >= 7 and client.bytes_received > 0
-    with pytest.raises(HarnessError, match="401"):
+    with pytest.raises(HarnessError, match="401 on the API gateway and on the site URL"):
         client.call("GET", "/rest/api/3/myself")
+    assert client.use_site is False
+    classic = client_with({("GET", "/rest/api/3/myself"): (401, {}), ("GET", "site:/rest/api/3/myself"): {"accountId": "a"}})
+    assert classic.call("GET", "/rest/api/3/myself") == {"accountId": "a"} and classic.use_site is True
     with pytest.raises(HarnessError, match="Issue does not exist; f: x"):
         client.issue("BAD-1", ["summary"])
     with pytest.raises(HarnessError, match="never write"):

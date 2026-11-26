@@ -51,6 +51,7 @@ class JiraClient:
         self.cloud_id = cloud_id or self.discover_cloud_id()
         self.bytes_received = 0
         self.requests = 0
+        self.use_site = False  # plan B (step 0, E5): a classic API token works only on the site URL
 
     def discover_cloud_id(self) -> str:
         response = self.transport("GET", f"https://{self.site}/_edge/tenant_info", {"Accept": "application/json",
@@ -62,7 +63,7 @@ class JiraClient:
 
     @property
     def base(self) -> str:
-        return GATEWAY.format(cloud_id=self.cloud_id)
+        return f"https://{self.site}" if self.use_site else GATEWAY.format(cloud_id=self.cloud_id)
 
     def call(self, method: str, path: str, params: dict | None = None, body: dict | None = None, raw: bool = False):
         if method not in {"GET", "POST"} or (method == "POST" and path not in READ_POSTS):
@@ -84,8 +85,16 @@ class JiraClient:
                 self.sleep(min(wait, 30))
                 continue
             break
+        if response.status == 401 and not self.use_site:
+            self.use_site = True  # a scoped token needs the gateway, a classic token the site URL
+            try:
+                return self.call(method, path, params, body, raw)
+            except HarnessError:
+                self.use_site = False
+                raise
         if response.status == 401:
-            raise HarnessError("Jira answered 401: check the keychain token, its scopes and that the gateway URL is used")
+            raise HarnessError("Jira answered 401 on the API gateway and on the site URL: the keychain entry holds no valid "
+                               "API token for this site (a scoped token needs Jira read scopes for the site)")
         if response.status >= 400:
             detail = ""
             try:
