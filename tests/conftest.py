@@ -13,6 +13,15 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 FIXTURES = REPO / "tests" / "fixtures"
+GIT_ENV = ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY",
+           "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_git(monkeypatch):
+    """Tests run git in temporary repositories; inside a git hook these variables would aim them at the real index."""
+    for name in GIT_ENV:
+        monkeypatch.delenv(name, raising=False)
 CORE_COPY = ["config", ".claude", "migrations", "VERSION", "qa.py", "scripts"]
 
 

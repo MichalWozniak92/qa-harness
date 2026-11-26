@@ -38,8 +38,10 @@ def test_core_and_project_paths_are_disjoint_and_cover_the_template():
     for pattern in sections["project"]:
         sample = pattern.rstrip("/").replace("*", "x") + ("/file" if pattern.endswith("/") else "")
         assert core_paths.classify(sections, sample) == "project", pattern
+    deployment = (REPO / "config/project.json").is_file()  # a deployed clone also tracks its project files
+    allowed = {"core", "project"} if deployment else {"core"}
     for path in tracked_files():
-        assert core_paths.classify(sections, path) == "core", f"{path} is tracked in the template but not core"
+        assert core_paths.classify(sections, path) in allowed, f"{path} is tracked but classified as neither {allowed}"
 
 
 def test_files_written_by_init_are_project_paths(deployed):

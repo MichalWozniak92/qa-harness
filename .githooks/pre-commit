@@ -6,4 +6,6 @@ if [ ! -x "$PY" ]; then
   echo "pre-commit: .venv missing; run: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
   exit 1
 fi
+# Tests run git in temporary repositories; variables set by git for this hook would point them at our index.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
 cd "$ROOT" && "$PY" -m pytest -q -m "not slow" --no-cov -p no:cacheprovider
