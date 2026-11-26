@@ -24,25 +24,25 @@
       "install": "brew install herdr && herdr integration install claude",
       "update_policy": "major_needs_consent",
       "required_by": "core",
-      "notes": "Claude integration hook v11 present (~/.claude/hooks/herdr-agent-state.sh). Toasts are off by default ([ui.toast] delivery = \"off\")."
+      "notes": "Claude integration hook v11 present (~/.claude/hooks/herdr-agent-state.sh). Toasts are off by default; the harness needs [ui.toast] delivery = \"system\" in ~/.config/herdr/config.toml (set on this Mac 2026-11-26)."
     },
     "agent-device": {
       "pinned": "0.21.39",
-      "installed": "0.21.39 (npx cache only)",
+      "installed": "0.21.39 (~/.local/bin/agent-device)",
       "version_command": "agent-device --version",
-      "install": "npm i -g agent-device@0.21.39 (the /usr/local npm prefix is root-owned on this Mac)",
+      "install": "npm i -g --prefix \"$HOME/.local\" agent-device@0.21.39 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM)",
       "update_policy": "major_needs_consent",
       "required_by": "core",
       "notes": "Newest stable >= 7 days on 2026-11-26 (latest 0.21.43). Needs Node >= 22.12. iOS runner signing: AGENT_DEVICE_IOS_TEAM_ID, AGENT_DEVICE_IOS_BUNDLE_ID."
     },
     "maestro": {
-      "pinned": "2.10.0",
-      "installed": "2.10.0",
-      "candidate": "2.12.1",
+      "pinned": "2.12.1",
+      "installed": "2.12.1",
       "version_command": "maestro --version",
+      "install": "MAESTRO_VERSION=2.12.1 bash <(curl -fsSL https://get.maestro.mobile.dev)",
       "update_policy": "major_needs_consent",
       "required_by": "core",
-      "notes": "2.12.0 adds simulator start on Xcode 27 (no Simulator.app). Upgrade to 2.12.1 waits for Michal's consent (decision log, step 0)."
+      "notes": "Upgraded from 2.10.0 on 2026-11-26 with Michal's consent; 2.12.0 adds simulator start on Xcode 27. Smoke flows passed on the Pixel_8 emulator and the iOS 27 simulator."
     },
     "xcode": {
       "pinned": "27.2 (27B52)",
