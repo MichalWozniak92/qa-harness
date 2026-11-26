@@ -72,8 +72,8 @@ def test_scanner_finds_project_terms_in_core_files(deployed):
     skill.write_text("## Glossary\n- **Cakeometer**: internal term\n")
     (deployed / "config/contamination-terms.local.txt").write_text("# client org\nclientorg-xyz\n")
     terms = project_terms(deployed)
-    assert {"Demo Shop", "ABC", "demo.atlassian.net", "com.demo.shop.staging", "loyalty-wallet", "Cakeometer", "clientorg-xyz"} <= terms
+    assert {"Fixture Shop", "QAT", "fixture.atlassian.net", "com.fixture.shop.staging", "loyalty-wallet", "Cakeometer", "clientorg-xyz"} <= terms
     leaked = deployed / "scripts/leaky.py"
-    leaked.write_text("# fix for Demo Shop checkout, see ABC-12 and clientorg-xyz\n")
+    leaked.write_text("# fix for Fixture Shop checkout, see QAT-12 and clientorg-xyz\n")
     found = contamination([leaked, deployed / "scripts/common.py"], terms, deployed)
-    assert sorted(f.split(": ")[1] for f in found) == ["ABC", "Demo Shop", "clientorg-xyz"]
+    assert sorted(f.split(": ")[1] for f in found) == ["Fixture Shop", "QAT", "clientorg-xyz"]

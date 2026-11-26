@@ -17,7 +17,7 @@ def test_profile_checks(template, deployed, tmp_path):
     results, data = doctor.check_profile(copy_core(tmp_path / "t"))
     assert data is None and results[0][0] == "WARN"
     results, data = doctor.check_profile(deployed)
-    assert statuses(results) == {"profile": "OK"} and data["project_slug"] == "demo-shop"
+    assert statuses(results) == {"profile": "OK"} and data["project_slug"] == "fixture-shop"
     project = read_json(deployed / "config/project.json")
     project.update(project_slug="build", scenario_limit=None, run_budget={"tokens": None, "cost_usd": 1, "minutes": 1})
     project["ai_policy"]["confirmed"] = False
@@ -127,9 +127,9 @@ def test_mobile_proxy_and_credentials(deployed, tmp_path):
     data = profile.load(deployed)
     data["test_commands"] = [{"name": "api", "runner": "pytest", "command": ["pytest"], "secrets": {"TOKEN": "api"}}]
     data["provenance_sources"] = [{"type": "github_actions", "id": "org/app", "keychain_service": "github"}]
-    present = lambda args, **k: SimpleNamespace(returncode=0 if "qa-harness.demo-shop.api" in args else 44, stdout="", stderr="")
+    present = lambda args, **k: SimpleNamespace(returncode=0 if "qa-harness.fixture-shop.api" in args else 44, stdout="", stderr="")
     found = statuses(doctor.check_credentials(data, present))
-    assert found["keychain qa-harness.demo-shop.api"] == "OK" and found["keychain qa-harness.demo-shop.github"] == "FAIL"
+    assert found["keychain qa-harness.fixture-shop.api"] == "OK" and found["keychain qa-harness.fixture-shop.github"] == "FAIL"
 
 
 @pytest.mark.slow

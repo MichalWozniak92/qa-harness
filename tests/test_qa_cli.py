@@ -21,11 +21,11 @@ def run(capsys, *argv):
 
 
 def test_start_state_and_budget_through_the_cli(cli, capsys):
-    code, out = run(capsys, "start", "ABC-123")
+    code, out = run(capsys, "start", "QAT-123")
     assert code == 0 and "Run folder created" in out
     run_dir = out.splitlines()[0]
-    assert run(capsys, "state", "show", "ABC-123")[1].startswith("Run ")
-    assert "scope: in_progress" in run(capsys, "state", "step", "ABC-123", "scope", "--status", "in_progress")[1]
+    assert run(capsys, "state", "show", "QAT-123")[1].startswith("Run ")
+    assert "scope: in_progress" in run(capsys, "state", "step", "QAT-123", "scope", "--status", "in_progress")[1]
     assert "consent C1" in run(capsys, "state", "consent", run_dir, "--action", "subagent:x", "--scope", "s", "--by", "Tester")[1]
     assert "k1: planned" in run(capsys, "state", "external-write", run_dir, "--key", "k1", "--system", "app", "--action", "a", "--target", "t")[1]
     assert "order-1: planned" in run(capsys, "state", "record", run_dir, "--key", "order-1", "--type", "order",
@@ -81,6 +81,6 @@ def test_doctor_update_upgrade_version_and_later_commands(cli, monkeypatch, caps
     monkeypatch.setattr(upgrade, "upgrade", lambda root, allow_major=False: {"status": "current", "changed": []})
     assert '"current"' in run(capsys, "upgrade")[1]
     assert run(capsys, "version")[1].strip() == (cli / "VERSION").read_text().strip()
-    code, out = run(capsys, "status", "ABC-1")
+    code, out = run(capsys, "status", "QAT-1")
     assert code == 2 and "build step 3" in out
     assert qa_db.DB_PATH == ".local/db/qa.sqlite"

@@ -21,7 +21,7 @@ def add_issues(path, count, status_category="To Do", priority="P2", issue_type="
         for n in range(start, start + count):
             conn.execute("INSERT INTO jira_issues(key, issue_type, status, status_category, priority, reporter, created_at, "
                          "updated_at, title, content_hash) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                         (f"ABC-{n + 1}", issue_type, "Open", status_category, priority, "tester", iso(), iso(), f"{title} {n}", "h"))
+                         (f"QAT-{n + 1}", issue_type, "Open", status_category, priority, "tester", iso(), iso(), f"{title} {n}", "h"))
 
 
 def test_init_creates_private_database_with_fts(db, deployed):
@@ -51,10 +51,10 @@ def test_named_query_returns_rows_with_data_date_and_scope(db, deployed):
     add_issues(db, 3, priority="P1")
     add_issues(db, 2, priority="P2")
     add_issues(db, 4, status_category="Done")
-    qa_db.record_sync(db, "jira:ABC", 9, cursor="2026-11-26")
+    qa_db.record_sync(db, "jira:QAT", 9, cursor="2026-11-26")
     result = qa_db.stats(deployed, data, "open_bugs_by_priority")
     assert result["rows"] == [["P1", 3], ["P2", 2]] and result["columns"] == ["priority", "open_issues"]
-    assert result["as_of"] and not result["stale"] and result["scope"]["project"] == "ABC"
+    assert result["as_of"] and not result["stale"] and result["scope"]["project"] == "QAT"
     assert "open_bugs_by_priority: 2 rows" in qa_db.render(result)
 
 
@@ -97,21 +97,21 @@ def test_duplicates_fts_and_parameters(db, deployed):
     add_issues(db, 1, title="Profile avatar missing")
     with contextlib.closing(sqlite3.connect(db)) as conn, conn:
         conn.execute("INSERT INTO enrichment(key, summary, repro_steps, area, symptom, confidence, model, prompt_version, "
-                     "content_hash, enriched_at) VALUES ('ABC-1','App freezes on payment','[\"open\"]','checkout','ui',8,'haiku','v1','h',?)", (iso(),))
+                     "content_hash, enriched_at) VALUES ('QAT-1','App freezes on payment','[\"open\"]','checkout','ui',8,'haiku','v1','h',?)", (iso(),))
     result = qa_db.stats(deployed, data, "possible_duplicates", params={"text": "payment freezes; DROP"})
-    assert [row[0] for row in result["rows"]] == ["ABC-1"]
+    assert [row[0] for row in result["rows"]] == ["QAT-1"]
     narrowed = qa_db.stats(deployed, data, "possible_duplicates", params={"text": "payment", "area": "profile"})
     assert narrowed["rows"] == []
     with pytest.raises(HarnessError, match="needs parameters"):
         qa_db.stats(deployed, data, "affected_by_requirement")
     with pytest.raises(HarnessError, match="few words"):
         qa_db.fts_query("a b")
-    assert qa_db.stats(deployed, data, "affected_by_requirement", params={"requirement_id": "ABC-1-AC1"})["rows"] == []
+    assert qa_db.stats(deployed, data, "affected_by_requirement", params={"requirement_id": "QAT-1-AC1"})["rows"] == []
 
 
 def test_every_named_query_runs_on_an_empty_database(db, deployed):
     data = profile.load(deployed)
-    params = {"text": "checkout total", "reporter": "tester", "requirement_id": "ABC-1-AC1"}
+    params = {"text": "checkout total", "reporter": "tester", "requirement_id": "QAT-1-AC1"}
     names = [q["name"] for q in qa_db.list_queries(deployed)]
     assert {"open_bugs_by_priority", "bugs_by_area", "possible_duplicates", "retest_queue", "affected_by_requirement"} <= set(names)
     for name in names:

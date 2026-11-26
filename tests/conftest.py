@@ -58,7 +58,7 @@ def deployed(template, tmp_path) -> Path:
 def run_dir(deployed) -> Path:
     from scripts import run_folder
 
-    return run_folder.create_run(deployed, "ABC-123")
+    return run_folder.create_run(deployed, "QAT-123")
 
 
 def sample_plan_payload(case_id: str = "L-1a2b3c", platforms=("ios", "android")) -> dict:
@@ -67,10 +67,10 @@ def sample_plan_payload(case_id: str = "L-1a2b3c", platforms=("ios", "android"))
         "time_box_minutes": 60,
         "estimate_minutes": 30,
         "estimate_basis": "2 cases x 15 min",
-        "risks": [{"id": "RISK-1", "description": "Wrong total", "source": "ABC-123 AC1", "weight": "high"}],
+        "risks": [{"id": "RISK-1", "description": "Wrong total", "source": "QAT-123 AC1", "weight": "high"}],
         "cases": [{
             "id": case_id, "title": "Checkout shows the total", "suite": "checkout", "priority": "P0",
-            "technique": "equivalence partitioning", "basis": "ABC-123-AC1", "classification": "requirement",
+            "technique": "equivalence partitioning", "basis": "QAT-123-AC1", "classification": "requirement",
             "platforms": list(platforms), "executor": "agent", "assertion_scope": "ui", "automation": "none",
             "origin": "new", "steps": ["Open the cart", "Tap Checkout"], "expected": "Total is 10.00 EUR",
         }],

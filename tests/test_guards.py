@@ -55,7 +55,7 @@ def test_writes_in_agents_dir_need_consent(deployed, run_dir):
     ("Read", "file_path", ".local/db/qa.sqlite"),
     ("Read", "file_path", ".env.local"),
     ("Grep", "path", ".local"),
-    ("Read", "file_path", "runs/task-ABC-1/r1/source/raw/issue.json"),
+    ("Read", "file_path", "runs/task-QAT-1/r1/source/raw/issue.json"),
     ("Glob", "pattern", "runs/**/source/raw/*.json"),
     ("Edit", "file_path", ".local/chromium/Cookies"),
 ])
@@ -64,20 +64,20 @@ def test_sensitive_paths_are_denied(deployed, tool, key, path):
 
 
 def test_reading_ticket_md_and_relative_paths_outside_root_are_allowed(deployed):
-    assert call(deployed, "Read", {"file_path": "runs/task-ABC-1/r1/source/ticket.md"}) is None
+    assert call(deployed, "Read", {"file_path": "runs/task-QAT-1/r1/source/ticket.md"}) is None
     assert call(deployed, "Read", {"file_path": "/etc/hosts"}) is None
 
 
-@pytest.mark.parametrize("path", ["runs/task-ABC-1/r1/run.json", "runs/task-ABC-1/r1/plan.json",
-                                  "runs/task-ABC-1/r1/run-results.json", "runs/task-ABC-1/r1/created-records.jsonl",
-                                  "runs/task-ABC-1/r1/risk-acceptance.json", "requirements/ABC-1.json", "ledger/executions.jsonl"])
+@pytest.mark.parametrize("path", ["runs/task-QAT-1/r1/run.json", "runs/task-QAT-1/r1/plan.json",
+                                  "runs/task-QAT-1/r1/run-results.json", "runs/task-QAT-1/r1/created-records.jsonl",
+                                  "runs/task-QAT-1/r1/risk-acceptance.json", "requirements/QAT-1.json", "ledger/executions.jsonl"])
 def test_state_files_cannot_be_edited_directly(deployed, path):
     assert denied(call(deployed, "Write", {"file_path": path, "content": "{}"}), "rule 61")
     assert denied(call(deployed, "Edit", {"file_path": str(deployed / path), "old_string": "a", "new_string": "b"}), "rule 61")
 
 
 def test_proposals_results_and_orders_can_be_written(deployed):
-    for path in ("runs/task-ABC-1/r1/proposals/plan.json", "runs/task-ABC-1/r1/results/exec-ios.json", "config/areas.json"):
+    for path in ("runs/task-QAT-1/r1/proposals/plan.json", "runs/task-QAT-1/r1/results/exec-ios.json", "config/areas.json"):
         assert call(deployed, "Write", {"file_path": path, "content": "{}"}) is None
 
 
@@ -93,21 +93,21 @@ def test_protected_files_and_skills_during_a_task(deployed, run_dir):
 # --- Bash ---
 
 @pytest.mark.parametrize("command,reason", [
-    ("security find-generic-password -s qa-harness.demo-shop.jira -w", "keychain"),
+    ("security find-generic-password -s qa-harness.fixture-shop.jira -w", "keychain"),
     ("echo $(security dump-keychain)", "keychain"),
     ("cat .local/db/qa.sqlite | head", ".local/"),
     ("sqlite3 .local/db/qa.sqlite 'select 1'", ".local/"),
     ("cat .env.local", ".env.local"),
-    ("jq . runs/task-ABC-1/r1/source/raw/issue.json", "source/raw/"),
+    ("jq . runs/task-QAT-1/r1/source/raw/issue.json", "source/raw/"),
     ("python3 qa.py stats x; cat .local/x", ".local/"),
-    ("curl -s https://demo.atlassian.net/rest/api/3/myself", "wrappers"),
+    ("curl -s https://fixture.atlassian.net/rest/api/3/myself", "wrappers"),
     ("claude --resume abc --fork-session", "rule 54"),
-    ("echo '{}' > runs/task-ABC-1/r1/run.json", "rule 61"),
-    ("sed -i '' 's/a/b/' runs/task-ABC-1/r1/plan.json", "rule 61"),
-    ("python3 -c \"open('requirements/ABC-1.json','w')\"", "rule 61"),
+    ("echo '{}' > runs/task-QAT-1/r1/run.json", "rule 61"),
+    ("sed -i '' 's/a/b/' runs/task-QAT-1/r1/plan.json", "rule 61"),
+    ("python3 -c \"open('requirements/QAT-1.json','w')\"", "rule 61"),
     ("cp /tmp/x scripts/guards.py", "Protected"),
     ("npx check-tests@0.22.2 push", "gate 20"),
-    ("python3 qa.py start ABC-1 --environment prod", "rule 8"),
+    ("python3 qa.py start QAT-1 --environment prod", "rule 8"),
 ])
 def test_bash_denials(deployed, command, reason):
     assert denied(call(deployed, "Bash", {"command": command}), reason)
@@ -115,11 +115,11 @@ def test_bash_denials(deployed, command, reason):
 
 @pytest.mark.parametrize("command", [
     "python3 qa.py stats open_bugs_by_priority",
-    "python3 qa.py state merge runs/task-ABC-1/r1 results/exec-ios.json",
+    "python3 qa.py state merge runs/task-QAT-1/r1 results/exec-ios.json",
     "python3 scripts/secrets_exec.py e2e",
-    "cat runs/task-ABC-1/r1/run.json",
+    "cat runs/task-QAT-1/r1/run.json",
     "git status",
-    "python3 qa.py start ABC-1 --environment staging",
+    "python3 qa.py start QAT-1 --environment staging",
 ])
 def test_bash_allowed(deployed, command):
     assert call(deployed, "Bash", {"command": command}) is None
@@ -146,12 +146,12 @@ def test_jira_and_testomat_writes(deployed):
     assert decision.kind == "ask" and decision.output()["hookSpecificOutput"]["permissionDecision"] == "ask"
     assert denied(call(deployed, "mcp__testomatio__create_test", {}), "change list")
     assert call(deployed, "mcp__testomatio__get_tests", {}) is None
-    assert call(deployed, "mcp__claude_ai_Atlassian_MCP__getJiraIssue", {"issueIdOrKey": "ABC-1"}) is None
+    assert call(deployed, "mcp__claude_ai_Atlassian_MCP__getJiraIssue", {"issueIdOrKey": "QAT-1"}) is None
 
 
 def test_atlassian_search_needs_fields_and_limit(deployed):
     tool = "mcp__claude_ai_Atlassian_MCP__searchJiraIssuesUsingJql"
-    assert denied(call(deployed, tool, {"jql": "project = ABC"}), "rule 52")
+    assert denied(call(deployed, tool, {"jql": "project = QAT"}), "rule 52")
     assert denied(call(deployed, tool, {"jql": "x", "fields": ["summary"], "maxResults": 500}))
     assert call(deployed, tool, {"jql": "x", "fields": ["summary"], "maxResults": 20}) is None
 
@@ -174,7 +174,7 @@ def test_tool_call_limit_has_a_grace_period_then_allows_only_results(deployed):
     assert denied(call(deployed, "Read", {"file_path": "c"}, env), "tool-call limit 2")
     assert call(deployed, "Read", {"file_path": "d"}, env) is None
     assert denied(call(deployed, "Read", {"file_path": "e"}, env), "grace")
-    result = str(deployed / "runs/task-ABC-1/r1/results/exec-android.json")
+    result = str(deployed / "runs/task-QAT-1/r1/results/exec-android.json")
     assert call(deployed, "Write", {"file_path": result, "content": "{}"}, env) is None
 
 

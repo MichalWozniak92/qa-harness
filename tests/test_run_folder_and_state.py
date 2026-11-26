@@ -13,11 +13,11 @@ def mode(path):
 
 
 def test_start_creates_a_complete_private_run_folder(run_dir, deployed):
-    assert run_dir.parent.name == "task-ABC-123" and run_dir.parent.parent == (deployed / "runs").resolve()
+    assert run_dir.parent.name == "task-QAT-123" and run_dir.parent.parent == (deployed / "runs").resolve()
     assert mode(run_dir) == 0o700
     for folder in run_folder.RUN_DIRS:
         assert (run_dir / folder).is_dir() and mode(run_dir / folder) == 0o700, folder
-    for name in run_folder.STATE_FILES + ["usage.json", "task-ABC-123-test-plan.md"]:
+    for name in run_folder.STATE_FILES + ["usage.json", "task-QAT-123-test-plan.md"]:
         assert (run_dir / name).is_file() and mode(run_dir / name) == 0o600, name
     run = state.load(run_dir, "run.json", deployed)
     assert [s["id"] for s in run["steps"]] == ["scope", "prepare", "plan", "execute", "verify_report", "maintain", "close"]
@@ -25,44 +25,44 @@ def test_start_creates_a_complete_private_run_folder(run_dir, deployed):
     assert run["platforms"] == ["ios", "android"] and run["environment"] == "staging"
     assert run["budget"]["limits"] == {"tokens": 4000000, "cost_usd": 25, "minutes": 240}
     assert run["harness_version"] == (deployed / "VERSION").read_text().strip()
-    assert "No cases yet" in (run_dir / "task-ABC-123-test-plan.md").read_text()
+    assert "No cases yet" in (run_dir / "task-QAT-123-test-plan.md").read_text()
 
 
 def test_start_refusals(deployed, tmp_path):
     from conftest import copy_core
     with pytest.raises(HarnessError, match="qa-init"):
-        run_folder.create_run(copy_core(tmp_path / "template-only"), "ABC-1")
+        run_folder.create_run(copy_core(tmp_path / "template-only"), "QAT-1")
     for kwargs, message in [({"environment": "prod"}, "production"), ({"platforms": ["web"]}, "not enabled"),
                             ({"mode": "nope"}, "Unknown mode"), ({"mode": "retest"}, "parent"), ({"issue": None}, "issue key")]:
-        args = {"issue": "ABC-1", **kwargs}
+        args = {"issue": "QAT-1", **kwargs}
         with pytest.raises(HarnessError, match=message):
             run_folder.create_run(deployed, **args)
-    run_folder.create_run(deployed, "ABC-2")
+    run_folder.create_run(deployed, "QAT-2")
     with pytest.raises(HarnessError, match="already has an active run"):
-        run_folder.create_run(deployed, "ABC-2")
-    assert run_folder.create_run(deployed, "ABC-2", allow_parallel=True).is_dir()
+        run_folder.create_run(deployed, "QAT-2")
+    assert run_folder.create_run(deployed, "QAT-2", allow_parallel=True).is_dir()
 
 
 def test_start_needs_confirmed_policy_and_budget(template, tmp_path):
     unconfirmed = answers(ai_policy={"confirmed": False})
     init_project.apply(write_answers(tmp_path, unconfirmed), template)
     with pytest.raises(HarnessError, match="policy"):
-        run_folder.create_run(template, "ABC-1")
+        run_folder.create_run(template, "QAT-1")
     assert run_folder.create_run(template, None, mode="discovery").parent.name == "discovery"
     no_budget = answers(run_budget={"tokens": None, "cost_usd": 10, "minutes": 60})
     init_project.apply(write_answers(tmp_path, no_budget), template, change=True)
     with pytest.raises(HarnessError, match="run_budget"):
-        run_folder.create_run(template, "ABC-1")
-    assert run_folder.create_run(template, "ABC-1", mode="review").is_dir()
+        run_folder.create_run(template, "QAT-1")
+    assert run_folder.create_run(template, "QAT-1", mode="review").is_dir()
 
 
 def test_retest_folder_and_resolve(deployed):
-    parent = run_folder.create_run(deployed, "ABC-5")
-    retest = run_folder.create_run(deployed, "ABC-5", mode="retest", parent_run_id=parent.name, allow_parallel=True)
+    parent = run_folder.create_run(deployed, "QAT-5")
+    retest = run_folder.create_run(deployed, "QAT-5", mode="retest", parent_run_id=parent.name, allow_parallel=True)
     assert retest.name.startswith(f"retest_{parent.name}_")
     assert run_folder.resolve_run(deployed, str(retest)) == retest
     assert run_folder.resolve_run(deployed, retest.name.split("_")[-1]) == retest
-    assert run_folder.resolve_run(deployed, "ABC-5") == retest
+    assert run_folder.resolve_run(deployed, "QAT-5") == retest
     with pytest.raises(HarnessError):
         run_folder.resolve_run(deployed, "NOPE-1")
 
@@ -109,7 +109,7 @@ def test_created_records_are_idempotent(run_dir, deployed):
 
 
 def test_locks_conflict_across_runs(run_dir, deployed):
-    other = run_folder.create_run(deployed, "ABC-9")
+    other = run_folder.create_run(deployed, "QAT-9")
     state.lock_resource(run_dir, "iphone-1", "device", "exec-ios", deployed)
     state.lock_resource(run_dir, "iphone-1", "device", "exec-ios", deployed)  # same holder: no duplicate
     assert len(state.load(run_dir, "run.json", deployed)["locks"]) == 1
@@ -124,7 +124,7 @@ def _accepted_plan(run_dir, deployed):
                                                    "created_at": iso(), "payload": sample_plan_payload(), "summary": "first plan"})
     outcome = state.merge_proposal(run_dir, run_dir / "proposals/plan-1.json", deployed)
     assert outcome == {"target": "plan.json", "cases": 1}
-    assert "L-1a2b3c" in (run_dir / "task-ABC-123-test-plan.md").read_text()
+    assert "L-1a2b3c" in (run_dir / "task-QAT-123-test-plan.md").read_text()
     state.accept_plan(run_dir, "Tester", deployed)
 
 
@@ -150,7 +150,7 @@ def test_plan_result_and_verifier_merge(run_dir, deployed):
     assert outcome["merged"] == 1 and outcome["carry_over"] == ["Use the staging account"]
     results = state.load(run_dir, "run-results.json", deployed)
     scenario = results["scenarios"][0]
-    assert scenario["status"] == "FAIL" and scenario["requirement_id"] == "ABC-123-AC1" and not scenario["final"]
+    assert scenario["status"] == "FAIL" and scenario["requirement_id"] == "QAT-123-AC1" and not scenario["final"]
     run = state.load(run_dir, "run.json", deployed)
     assert run["first_failure"]["case_id"] == "L-1a2b3c" and run["merges"][-1]["target"] == "run-results.json"
     write_json(run_dir / "proposals/verify-1.json", {"schema_version": 1, "kind": "status", "role": "verifier", "created_at": iso(),

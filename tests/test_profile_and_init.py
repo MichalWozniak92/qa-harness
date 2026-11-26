@@ -88,22 +88,22 @@ def test_init_excludes_harness_from_app_repo(tmp_path):
 
 def test_issue_keys_environments_and_keychain_names(deployed):
     data = profile.load(deployed)
-    assert profile.issue_key("abc-12", data) == "ABC-12"
-    assert profile.issue_key("https://demo.atlassian.net/browse/ABC-7", data) == "ABC-7"
-    for bad in ("XYZ-1", "ABC-0", "https://demo.atlassian.net/browse/ABC-7?x=1", "https://evil.example/browse/ABC-7",
-                "https://demo.atlassian.net/issues/ABC-7", "http://demo.atlassian.net/browse/ABC-7"):
+    assert profile.issue_key("qat-12", data) == "QAT-12"
+    assert profile.issue_key("https://fixture.atlassian.net/browse/QAT-7", data) == "QAT-7"
+    for bad in ("XYZ-1", "QAT-0", "https://fixture.atlassian.net/browse/QAT-7?x=1", "https://evil.example/browse/QAT-7",
+                "https://fixture.atlassian.net/issues/QAT-7", "http://fixture.atlassian.net/browse/QAT-7"):
         with pytest.raises(HarnessError):
             profile.issue_key(bad, data)
-    custom = dict(data, tracker=dict(data["tracker"], issue_key_pattern=r"ABC-\d+"))
-    assert profile.issue_key("ABC-5", custom) == "ABC-5"
+    custom = dict(data, tracker=dict(data["tracker"], issue_key_pattern=r"QAT-\d+"))
+    assert profile.issue_key("QAT-5", custom) == "QAT-5"
     with pytest.raises(HarnessError):
-        profile.issue_key("ABC-x", custom)
+        profile.issue_key("QAT-x", custom)
     assert profile.check_environment(None, data) == "staging"
     for bad in ("prod", "prod-eu", "test"):
         with pytest.raises(HarnessError):
             profile.check_environment(bad, data)
     assert not profile.is_production("product-dev", data)
-    assert profile.keychain_service(data, "jira") == "qa-harness.demo-shop.jira"
+    assert profile.keychain_service(data, "jira") == "qa-harness.fixture-shop.jira"
     with pytest.raises(HarnessError):
         profile.keychain_service(data, "Jira.Token")
     with pytest.raises(HarnessError):

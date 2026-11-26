@@ -1,6 +1,6 @@
 {
-  "project_name": "Demo Shop",
-  "project_slug": "demo-shop",
+  "project_name": "Fixture Shop",
+  "project_slug": "fixture-shop",
   "project_stage": "development",
   "tester_name": "Tester",
   "platforms": ["ios", "android"],
@@ -24,10 +24,10 @@
   "default_environment": "staging",
   "run_budget": {"tokens": 4000000, "cost_usd": 25, "minutes": 240},
   "profile": {
-    "tracker": {"site": "demo.atlassian.net", "project_key": "ABC"},
+    "tracker": {"site": "fixture.atlassian.net", "project_key": "QAT"},
     "scenario_limit": 15,
     "suite_pr_max_minutes": 10,
     "critical_paths": [{"path": "Checkout", "failure_impact": "Customers cannot pay", "weight": "high", "areas": ["checkout"]}],
-    "platforms": {"ios": {"app_ids": {"staging": "com.demo.shop.staging"}}, "android": {"app_ids": {"staging": "com.demo.shop.staging"}}}
+    "platforms": {"ios": {"app_ids": {"staging": "com.fixture.shop.staging"}}, "android": {"app_ids": {"staging": "com.fixture.shop.staging"}}}
   }
 }

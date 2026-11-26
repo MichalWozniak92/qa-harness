@@ -31,9 +31,9 @@ def test_post_write_validation_of_run_files(run_dir, deployed):
 
 def test_post_write_validation_of_project_files(deployed):
     (deployed / "requirements").mkdir()
-    req = write_json(deployed / "requirements/ABC-1.json", {"schema_version": 1, "source_key": "ABC-1", "source_type": "ticket",
-                                                            "requirements": [{"id": "ABC-1-AC1", "text": "Given a cart When I pay Then I see a receipt",
-                                                                              "source": {"quote": "receipt", "location": "ABC-1 description"},
+    req = write_json(deployed / "requirements/QAT-1.json", {"schema_version": 1, "source_key": "QAT-1", "source_type": "ticket",
+                                                            "requirements": [{"id": "QAT-1-AC1", "text": "Given a cart When I pay Then I see a receipt",
+                                                                              "source": {"quote": "receipt", "location": "QAT-1 description"},
                                                                               "approved_by": None, "status": "ASSUMPTION", "updated_at": "2026-11-26"}]})
     errors = validate_written.validate(req, deployed)
     assert any("question" in e for e in errors)  # an ASSUMPTION needs a question and addressee
@@ -75,7 +75,7 @@ def fake_security(store):
 
 def test_keychain_reads_only_the_project_namespace(deployed):
     data = profile.load(deployed)
-    runner = fake_security({"qa-harness.demo-shop.jira": "tok-123456", "qa-harness.other.jira": "nope"})
+    runner = fake_security({"qa-harness.fixture-shop.jira": "tok-123456", "qa-harness.other.jira": "nope"})
     assert keychain.read_secret(data, "jira", runner) == "tok-123456"
     assert keychain.entry_exists(data, "jira", runner) and not keychain.entry_exists(data, "postman", runner)
     with pytest.raises(HarnessError, match="add-generic-password"):
@@ -85,9 +85,9 @@ def test_keychain_reads_only_the_project_namespace(deployed):
     with pytest.raises(HarnessError, match="namespace"):
         keychain.assert_namespace(data, "qa-harness.other.jira")
     with pytest.raises(HarnessError, match="namespace"):
-        keychain.assert_namespace(data, "qa-harness.demo-shop.jira.extra")
+        keychain.assert_namespace(data, "qa-harness.fixture-shop.jira.extra")
     with pytest.raises(HarnessError, match="empty"):
-        keychain.read_secret(data, "jira", fake_security({"qa-harness.demo-shop.jira": ""}))
+        keychain.read_secret(data, "jira", fake_security({"qa-harness.fixture-shop.jira": ""}))
 
 
 def test_secrets_exec_runs_only_profile_commands_and_masks_secrets(deployed):
@@ -97,7 +97,7 @@ def test_secrets_exec_runs_only_profile_commands_and_masks_secrets(deployed):
                                  "env": {"MODE": "ci"}, "secrets": {"API_TOKEN": "api"}}]
     (deployed / "config/project.json").write_text(json.dumps(project))
     out = io.StringIO()
-    runner = fake_security({"qa-harness.demo-shop.api": "s3cr3t-value"})
+    runner = fake_security({"qa-harness.fixture-shop.api": "s3cr3t-value"})
     assert secrets_exec.run(deployed, "echo-token", [], runner, out) == 0
     assert out.getvalue().strip() == "token=[REDACTED] mode=ci"
     with pytest.raises(HarnessError, match="Unknown test command"):
@@ -129,26 +129,26 @@ diff --git a/automation/maestro/checkout.yaml b/automation/maestro/checkout.yaml
 -- tapOn: "Pay"
 +- tapOn: {id: "pay"}
 """
-REGISTRY = """diff --git a/requirements/ABC-1.json b/requirements/ABC-1.json
---- a/requirements/ABC-1.json
-+++ b/requirements/ABC-1.json
+REGISTRY = """diff --git a/requirements/QAT-1.json b/requirements/QAT-1.json
+--- a/requirements/QAT-1.json
++++ b/requirements/QAT-1.json
 @@ -4 +4 @@
--      "id": "ABC-1-AC2", "text": "Given ... Then total 10.00 EUR"
-+      "id": "ABC-1-AC2", "text": "Given ... Then total 12.00 EUR"
+-      "id": "QAT-1-AC2", "text": "Given ... Then total 10.00 EUR"
++      "id": "QAT-1-AC2", "text": "Given ... Then total 12.00 EUR"
 """
-FILES = {"testcases/checkout/total.test.md": "Basis: ABC-1-AC2\n## Expected result\nTotal is 12.00 EUR\n",
+FILES = {"testcases/checkout/total.test.md": "Basis: QAT-1-AC2\n## Expected result\nTotal is 12.00 EUR\n",
          "automation/maestro/checkout.yaml": "# L-1a2b3c checkout total\n- tapOn: {id: pay}\n"}
 
 
 def test_assertion_changes_without_registry_change_need_a_decision():
-    items = assertion_guard.findings(DIFF, FILES.get, lambda case: {"ABC-1-AC2"})
+    items = assertion_guard.findings(DIFF, FILES.get, lambda case: {"QAT-1-AC2"})
     assert [(i["kind"], i["verdict"]) for i in items] == [("expected", "needs_decision"), ("assertion", "needs_decision")]
     assert items[1]["changed_lines"] == ['-- assertVisible: "10.00 EUR"', '+- assertVisible: "12.00 EUR"']
     assert assertion_guard.exit_code(items) == 1
 
 
 def test_assertion_changes_with_registry_change_are_covered_and_healer_is_rejected():
-    items = assertion_guard.findings(DIFF + REGISTRY, FILES.get, lambda case: {"ABC-1-AC2"})
+    items = assertion_guard.findings(DIFF + REGISTRY, FILES.get, lambda case: {"QAT-1-AC2"})
     assert all(i["verdict"] == "covered" for i in items) and assertion_guard.exit_code(items) == 0
     healer = assertion_guard.findings(DIFF + REGISTRY, FILES.get, lambda case: set(), author="healer")
     assert {i["verdict"] for i in healer} == {"rejected"} and assertion_guard.exit_code(healer) == 2
@@ -168,14 +168,14 @@ def test_assertion_guard_cli_on_a_git_repo(tmp_path, capsys):
     repo = tmp_path / "repo"
     (repo / "automation").mkdir(parents=True)
     (repo / "testcases").mkdir()
-    (repo / "testcases/c.test.md").write_text("L-1a2b3c basis ABC-1-AC1\n")
+    (repo / "testcases/c.test.md").write_text("L-1a2b3c basis QAT-1-AC1\n")
     flow = repo / "automation/flow.yaml"
     flow.write_text("# L-1a2b3c\n- assertVisible: 'A'\n")
     for cmd in (["git", "init", "-q"], ["git", "add", "."], ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]):
         subprocess.run(cmd, cwd=repo, check=True)
     flow.write_text("# L-1a2b3c\n- assertVisible: 'B'\n")
     assert assertion_guard.main(["--json"], root=repo) == 1
-    assert json.loads(capsys.readouterr().out)[0]["linked_requirements"] == ["ABC-1-AC1"]
+    assert json.loads(capsys.readouterr().out)[0]["linked_requirements"] == ["QAT-1-AC1"]
     assert assertion_guard.main(["--author", "healer"], root=repo) == 2
     flow.write_text("# L-1a2b3c\n- assertVisible: 'A'\n")
     assert assertion_guard.main([], root=repo) == 0
