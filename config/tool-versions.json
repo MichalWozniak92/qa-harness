@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "checked_at": "2026-11-26",
+  "checked_by": "build step 0 (assumption and version check)",
+  "stable_rule": "Release without alpha, beta, rc, nightly, canary or preview tags, published at least 7 days before the check. Security fixes are exempt.",
+  "update_policy_values": {
+    "auto_stable": "qa.py update --apply may install the newest stable release between tasks, one tool at a time, after harness tests, doctor and smoke.",
+    "major_needs_consent": "Like auto_stable for patch/minor releases; a major release (0.x: second number) needs Michal's consent.",
+    "notify_only": "The harness only reports a newer version; Michal updates it (client project requirements or manual action).",
+    "self_updating": "The tool updates itself; the harness records the version and re-runs the step 0 assumption checks after a change."
+  },
+  "tools": {
+    "claude-code": {
+      "pinned": "2.1.332",
+      "installed": "2.1.332",
+      "version_command": "claude --version",
+      "update_policy": "self_updating",
+      "required_by": "core"
+    },
+    "herdr": {
+      "pinned": "0.9.5",
+      "installed": "0.9.5",
+      "version_command": "herdr --version",
+      "install": "brew install herdr && herdr integration install claude",
+      "update_policy": "major_needs_consent",
+      "required_by": "core",
+      "notes": "Claude integration hook v11 present (~/.claude/hooks/herdr-agent-state.sh). Toasts are off by default ([ui.toast] delivery = \"off\")."
+    },
+    "agent-device": {
+      "pinned": "0.21.39",
+      "installed": "0.21.39 (npx cache only)",
+      "version_command": "agent-device --version",
+      "install": "npm i -g agent-device@0.21.39 (the /usr/local npm prefix is root-owned on this Mac)",
+      "update_policy": "major_needs_consent",
+      "required_by": "core",
+      "notes": "Newest stable >= 7 days on 2026-11-26 (latest 0.21.43). Needs Node >= 22.12. iOS runner signing: AGENT_DEVICE_IOS_TEAM_ID, AGENT_DEVICE_IOS_BUNDLE_ID."
+    },
+    "maestro": {
+      "pinned": "2.10.0",
+      "installed": "2.10.0",
+      "candidate": "2.12.1",
+      "version_command": "maestro --version",
+      "update_policy": "major_needs_consent",
+      "required_by": "core",
+      "notes": "2.12.0 adds simulator start on Xcode 27 (no Simulator.app). Upgrade to 2.12.1 waits for Michal's consent (decision log, step 0)."
+    },
+    "xcode": {
+      "pinned": "27.2 (27B52)",
+      "installed": "27.2 (27B52)",
+      "version_command": "xcodebuild -version",
+      "update_policy": "notify_only",
+      "required_by": "core"
+    },
+    "xcode-command-line-tools": {
+      "pinned": "27.2.0.0.1792721180",
+      "installed": "27.2.0.0.1792721180",
+      "version_command": "pkgutil --pkg-info=com.apple.pkg.CLTools_Executables",
+      "update_policy": "notify_only",
+      "required_by": "core"
+    },
+    "macos": {
+      "pinned": "27.0.1",
+      "installed": "27.0.1",
+      "version_command": "sw_vers -productVersion",
+      "update_policy": "notify_only",
+      "required_by": "core"
+    },
+    "libimobiledevice": {
+      "pinned": "1.4.0",
+      "installed": "1.4.0",
+      "version_command": "idevicesyslog --version",
+      "update_policy": "major_needs_consent",
+      "required_by": "core",
+      "notes": "Physical iPhone system log (idevicesyslog). idevicecrashreport moves reports off the device unless -k is passed."
+    },
+    "android-platform-tools": {
+      "pinned": "36.0.0",
+      "installed": "36.0.0",
+      "version_command": "adb version",
+      "update_policy": "major_needs_consent",
+      "required_by": "core"
+    },
+    "android-emulator": {
+      "pinned": "37.2.12.0",
+      "installed": "37.2.12.0",
+      "version_command": "emulator -version",
+      "update_policy": "notify_only",
+      "required_by": "core"
+    },
+    "java": {
+      "pinned": "26.0.2",
+      "installed": "26.0.2",
+      "version_command": "java -version",
+      "update_policy": "notify_only",
+      "required_by": "core",
+      "notes": "Runtime for Maestro."
+    },
+    "node": {
+      "pinned": "24.13.0",
+      "installed": "24.13.0",
+      "version_command": "node --version",
+      "update_policy": "major_needs_consent",
+      "required_by": "core"
+    },
+    "python": {
+      "pinned": "3.14.0",
+      "installed": "3.14.0",
+      "version_command": "python3 --version",
+      "update_policy": "major_needs_consent",
+      "required_by": "core",
+      "notes": "Homebrew python3; bundled SQLite 3.51.0 with FTS5 (verified)."
+    },
+    "ffmpeg": {
+      "pinned": "9.0.1",
+      "installed": "9.0.1",
+      "version_command": "ffmpeg -version",
+      "update_policy": "auto_stable",
+      "required_by": "core"
+    },
+    "gh": {
+      "pinned": "2.92.0",
+      "installed": "2.92.0",
+      "version_command": "gh --version",
+      "update_policy": "auto_stable",
+      "required_by": "core"
+    },
+    "jq": {
+      "pinned": "1.7.1",
+      "installed": "1.7.1 (jq-1.7.1-apple, /usr/bin/jq)",
+      "version_command": "jq --version",
+      "update_policy": "notify_only",
+      "required_by": "core"
+    },
+    "proxyman": {
+      "pinned": "26.6.1",
+      "installed": "26.6.1",
+      "version_command": "defaults read /Applications/Proxyman.app/Contents/Info.plist CFBundleShortVersionString",
+      "update_policy": "notify_only",
+      "required_by": "core",
+      "notes": "Numbering jumped from 6.x to 26.x. Bundled proxyman-cli 1.11.0 and mcp-server (protocol 2025-06-18, 119 tools)."
+    },
+    "check-tests": {
+      "pinned": "0.22.2",
+      "installed": "0.22.2 (npx cache only)",
+      "version_command": "npx check-tests@0.22.2 --version",
+      "update_policy": "major_needs_consent",
+      "required_by": "core"
+    },
+    "testomatio-reporter": {
+      "package": "@testomatio/reporter",
+      "pinned": "2.24.0",
+      "installed": "not installed",
+      "version_command": "npm view @testomatio/reporter@2.24.0 version",
+      "update_policy": "major_needs_consent",
+      "required_by": "module:automation",
+      "notes": "JUnit import. Latest 2.25.0 is younger than 7 days."
+    },
+    "testomatio-mcp": {
+      "package": "@testomatio/mcp",
+      "pinned": "3.2.0",
+      "installed": "3.2.0 (npx cache only)",
+      "version_command": "npm view @testomatio/mcp@3.2.0 version",
+      "update_policy": "major_needs_consent",
+      "required_by": "core",
+      "notes": "Needs TESTOMATIO_PROJECT_TOKEN and TESTOMATIO_PROJECT_ID; TESTOMATIO_TOOLS=read for read-only. Latest 3.4.0 is younger than 7 days."
+    },
+    "playwright": {
+      "package": "@playwright/test",
+      "pinned": "1.65.1",
+      "installed": "not installed",
+      "version_command": "npx playwright --version",
+      "update_policy": "major_needs_consent",
+      "required_by": "module:web",
+      "notes": "Newest stable >= 7 days (2026-11-13). Chromium build 1223 already in ~/Library/Caches/ms-playwright. After an update: npx playwright init-agents."
+    },
+    "miro-mcp": {
+      "endpoint": "https://mcp.miro.com/",
+      "pinned": "remote",
+      "installed": "remote (OAuth 2.1, HTTP 401 without login verified)",
+      "update_policy": "notify_only",
+      "required_by": "core"
+    },
+    "lucid-mcp": {
+      "endpoint": "https://mcp.lucid.app/mcp/readonly",
+      "pinned": "remote",
+      "installed": "remote (OAuth 2.0, HTTP 401 without login verified)",
+      "update_policy": "notify_only",
+      "required_by": "core"
+    }
+  }
+}
