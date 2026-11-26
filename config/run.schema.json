@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "run.json: run state. Changed only by qa.py state (rule 61).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "revision", "run_id", "kind", "mode", "issue", "created_at", "updated_at", "status", "steps", "consents", "budget", "external_writes", "locks", "first_failure", "failed_fixes", "sessions", "merges"],
+  "$defs": {
+    "timestamp": {"type": "string", "format": "date-time"},
+    "nullableTimestamp": {"type": ["string", "null"], "format": "date-time"}
+  },
+  "properties": {
+    "schema_version": {"const": 1},
+    "revision": {"type": "integer", "minimum": 1},
+    "run_id": {"type": "string", "pattern": "^[0-9]{8}T[0-9]{6}Z(-[a-z0-9]{4})?$"},
+    "kind": {"enum": ["task", "discovery", "review", "static"]},
+    "mode": {"enum": ["lite", "full", "retest", "regression", "automation", "review", "static", "discovery"]},
+    "issue": {"type": ["string", "null"]},
+    "parent_run_id": {"type": ["string", "null"]},
+    "harness_version": {"type": "string"},
+    "created_at": {"$ref": "#/$defs/timestamp"},
+    "updated_at": {"$ref": "#/$defs/timestamp"},
+    "status": {"enum": ["active", "paused", "stopped", "closed"]},
+    "environment": {"type": ["string", "null"]},
+    "platforms": {"type": "array", "items": {"enum": ["ios", "android", "web", "api"]}, "uniqueItems": true},
+    "modules": {"type": "array", "items": {"type": "string"}},
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "status", "owner"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z_]+$"},
+          "name": {"type": "string"},
+          "status": {"enum": ["pending", "in_progress", "done", "skipped", "failed", "blocked"]},
+          "owner": {"type": "string"},
+          "started_at": {"$ref": "#/$defs/nullableTimestamp"},
+          "finished_at": {"$ref": "#/$defs/nullableTimestamp"},
+          "outputs": {"type": "array", "items": {"type": "string"}},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "consents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "action", "scope", "granted_by", "granted_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "action": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(:[A-Za-z0-9._/@-]+)?$"},
+          "scope": {"type": "string"},
+          "granted_by": {"type": "string"},
+          "granted_at": {"$ref": "#/$defs/timestamp"},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limits", "usage", "exceeded"],
+      "properties": {
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tokens", "cost_usd", "minutes"],
+          "properties": {
+            "tokens": {"type": ["integer", "null"]},
+            "cost_usd": {"type": ["number", "null"]},
+            "minutes": {"type": ["integer", "null"]}
+          }
+        },
+        "usage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tokens", "cost_usd", "minutes", "measured_at"],
+          "properties": {
+            "tokens": {"type": "integer", "minimum": 0},
+            "cost_usd": {"type": "number", "minimum": 0},
+            "minutes": {"type": "number", "minimum": 0},
+            "measured_at": {"$ref": "#/$defs/nullableTimestamp"},
+            "source": {"type": "string"}
+          }
+        },
+        "exceeded": {"type": "array", "items": {"enum": ["tokens", "cost_usd", "minutes"]}}
+      }
+    },
+    "first_failure": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["case_id", "step", "at"],
+          "properties": {"case_id": {"type": "string"}, "step": {"type": "string"}, "at": {"$ref": "#/$defs/timestamp"}}
+        }
+      ]
+    },
+    "external_writes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "system", "action", "target", "status", "planned_at"],
+        "properties": {
+          "key": {"type": "string", "minLength": 1},
+          "system": {"enum": ["app", "jira", "testomatio", "proxyman", "postman", "other"]},
+          "action": {"type": "string"},
+          "target": {"type": "string"},
+          "status": {"enum": ["planned", "done", "verified", "failed", "cancelled"]},
+          "planned_at": {"$ref": "#/$defs/timestamp"},
+          "done_at": {"$ref": "#/$defs/nullableTimestamp"},
+          "result": {"type": "string"}
+        }
+      }
+    },
+    "locks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resource", "kind", "holder", "since"],
+        "properties": {
+          "resource": {"type": "string"},
+          "kind": {"enum": ["device", "account", "simulator", "emulator", "browser-profile"]},
+          "holder": {"type": "string"},
+          "since": {"$ref": "#/$defs/timestamp"}
+        }
+      }
+    },
+    "failed_fixes": {"type": "integer", "minimum": 0},
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "session_id", "kind"],
+        "properties": {
+          "role": {"type": "string"},
+          "session_id": {"type": "string"},
+          "kind": {"enum": ["main", "subagent", "pane", "print"]},
+          "transcript": {"type": "string"},
+          "started_at": {"$ref": "#/$defs/nullableTimestamp"}
+        }
+      }
+    },
+    "merges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "target", "at"],
+        "properties": {"source": {"type": "string"}, "target": {"type": "string"}, "at": {"$ref": "#/$defs/timestamp"}, "note": {"type": "string"}}
+      }
+    },
+    "sizes": {"type": "object", "additionalProperties": {"type": "integer"}}
+  }
+}

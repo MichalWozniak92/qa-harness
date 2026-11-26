@@ -1,0 +1,12 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --cov=scripts --cov=qa --cov-report=term-missing:skip-covered --cov-fail-under=80"
+markers = ["slow: tests that run git or subprocesses heavily (skipped by the pre-commit hook)"]
+
+[tool.coverage.run]
+branch = false
+omit = ["scripts/__init__.py"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true

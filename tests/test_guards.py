@@ -1,0 +1,227 @@
+import json
+import subprocess
+import sys
+
+import pytest
+
+from conftest import REPO
+from scripts import guards, state
+
+
+def call(root, tool, tool_input, env=None, **extra):
+    payload = {"tool_name": tool, "tool_input": tool_input, "cwd": str(root), "session_id": "s1", **extra}
+    return guards.pre_tool_use(payload, root, env or {})
+
+
+def denied(decision, text=""):
+    return decision is not None and decision.kind == "deny" and text in decision.reason
+
+
+# --- forks and subagents (rules 43 and 54, gate 24) ---
+
+@pytest.mark.parametrize("agent_input", [{}, {"subagent_type": "fork"}, {"subagent_type": ""}])
+def test_forks_and_untyped_agent_calls_are_denied(deployed, agent_input):
+    assert denied(call(deployed, "Agent", agent_input), "rule 54")
+    assert denied(call(deployed, "Task", agent_input), "rule 54")
+
+
+def test_subagents_need_a_registered_definition_or_consent(deployed, run_dir):
+    assert denied(call(deployed, "Agent", {"subagent_type": "general-purpose"}), "built-in")
+    assert denied(call(deployed, "Agent", {"subagent_type": "planner"}), "rule 43")  # role without a definition yet
+    agents = deployed / ".claude/agents"
+    agents.mkdir(exist_ok=True)
+    (agents / "planner.md").write_text("---\nname: planner\n---\n")
+    assert call(deployed, "Agent", {"subagent_type": "planner"}) is None
+    (agents / "project-helper.md").write_text("---\nname: project-helper\n---\n")
+    assert denied(call(deployed, "Agent", {"subagent_type": "project-helper"}), "agents-registry")
+    registry = deployed / "docs/agents-registry.md"
+    registry.write_text(registry.read_text() + "| `project-helper` | goal | sonnet | Read | a | b | 2026-11-26 | 2027-02-26 |\n")
+    assert call(deployed, "Agent", {"subagent_type": "project-helper"}) is None
+    state.add_consent(run_dir, "subagent:Explore", "one-off search", "Tester", root=deployed)
+    assert call(deployed, "Agent", {"subagent_type": "Explore"}) is None
+
+
+def test_writes_in_agents_dir_need_consent(deployed, run_dir):
+    target = str(deployed / ".claude/agents/project-x.md")
+    assert denied(call(deployed, "Write", {"file_path": target, "content": "x"}), "agent-definition:project-x")
+    state.add_consent(run_dir, "agent-definition:project-x", "new role", "Tester", root=deployed)
+    assert call(deployed, "Write", {"file_path": target, "content": "x"}) is None
+    assert denied(call(deployed, "Bash", {"command": "echo x > .claude/agents/project-y.md"}), "rule 43")
+
+
+# --- sensitive paths and state files ---
+
+@pytest.mark.parametrize("tool,key,path", [
+    ("Read", "file_path", ".local/db/qa.sqlite"),
+    ("Read", "file_path", ".env.local"),
+    ("Grep", "path", ".local"),
+    ("Read", "file_path", "runs/task-ABC-1/r1/source/raw/issue.json"),
+    ("Glob", "pattern", "runs/**/source/raw/*.json"),
+    ("Edit", "file_path", ".local/chromium/Cookies"),
+])
+def test_sensitive_paths_are_denied(deployed, tool, key, path):
+    assert denied(call(deployed, tool, {key: path}))
+
+
+def test_reading_ticket_md_and_relative_paths_outside_root_are_allowed(deployed):
+    assert call(deployed, "Read", {"file_path": "runs/task-ABC-1/r1/source/ticket.md"}) is None
+    assert call(deployed, "Read", {"file_path": "/etc/hosts"}) is None
+
+
+@pytest.mark.parametrize("path", ["runs/task-ABC-1/r1/run.json", "runs/task-ABC-1/r1/plan.json",
+                                  "runs/task-ABC-1/r1/run-results.json", "runs/task-ABC-1/r1/created-records.jsonl",
+                                  "runs/task-ABC-1/r1/risk-acceptance.json", "requirements/ABC-1.json", "ledger/executions.jsonl"])
+def test_state_files_cannot_be_edited_directly(deployed, path):
+    assert denied(call(deployed, "Write", {"file_path": path, "content": "{}"}), "rule 61")
+    assert denied(call(deployed, "Edit", {"file_path": str(deployed / path), "old_string": "a", "new_string": "b"}), "rule 61")
+
+
+def test_proposals_results_and_orders_can_be_written(deployed):
+    for path in ("runs/task-ABC-1/r1/proposals/plan.json", "runs/task-ABC-1/r1/results/exec-ios.json", "config/areas.json"):
+        assert call(deployed, "Write", {"file_path": path, "content": "{}"}) is None
+
+
+def test_protected_files_and_skills_during_a_task(deployed, run_dir):
+    for path in (".claude/settings.json", ".claude/hooks/pre_tool_use.py", "scripts/keychain.py", "config/roles.json"):
+        assert denied(call(deployed, "Edit", {"file_path": path}), "protected")
+    skill = ".claude/skills/qa-init/SKILL.md"
+    assert denied(call(deployed, "Edit", {"file_path": skill}), "rules 33 and 48")
+    state.set_status(run_dir, "closed", deployed)
+    assert call(deployed, "Edit", {"file_path": skill}) is None
+
+
+# --- Bash ---
+
+@pytest.mark.parametrize("command,reason", [
+    ("security find-generic-password -s qa-harness.demo-shop.jira -w", "keychain"),
+    ("echo $(security dump-keychain)", "keychain"),
+    ("cat .local/db/qa.sqlite | head", ".local/"),
+    ("sqlite3 .local/db/qa.sqlite 'select 1'", ".local/"),
+    ("cat .env.local", ".env.local"),
+    ("jq . runs/task-ABC-1/r1/source/raw/issue.json", "source/raw/"),
+    ("python3 qa.py stats x; cat .local/x", ".local/"),
+    ("curl -s https://demo.atlassian.net/rest/api/3/myself", "wrappers"),
+    ("claude --resume abc --fork-session", "rule 54"),
+    ("echo '{}' > runs/task-ABC-1/r1/run.json", "rule 61"),
+    ("sed -i '' 's/a/b/' runs/task-ABC-1/r1/plan.json", "rule 61"),
+    ("python3 -c \"open('requirements/ABC-1.json','w')\"", "rule 61"),
+    ("cp /tmp/x scripts/guards.py", "Protected"),
+    ("npx check-tests@0.22.2 push", "gate 20"),
+    ("python3 qa.py start ABC-1 --environment prod", "rule 8"),
+])
+def test_bash_denials(deployed, command, reason):
+    assert denied(call(deployed, "Bash", {"command": command}), reason)
+
+
+@pytest.mark.parametrize("command", [
+    "python3 qa.py stats open_bugs_by_priority",
+    "python3 qa.py state merge runs/task-ABC-1/r1 results/exec-ios.json",
+    "python3 scripts/secrets_exec.py e2e",
+    "cat runs/task-ABC-1/r1/run.json",
+    "git status",
+    "python3 qa.py start ABC-1 --environment staging",
+])
+def test_bash_allowed(deployed, command):
+    assert call(deployed, "Bash", {"command": command}) is None
+
+
+def test_testomat_push_from_superagent_needs_consent(deployed, run_dir):
+    assert denied(call(deployed, "Bash", {"command": "check-tests push --dir testcases"}))
+    state.add_consent(run_dir, "testomatio-publish", "accepted change list", "Tester", root=deployed)
+    assert call(deployed, "Bash", {"command": "check-tests push --dir testcases"}) is None
+    assert denied(call(deployed, "Bash", {"command": "check-tests push --dir testcases"}, agent_id="a1", agent_type="reporter"))
+    assert denied(call(deployed, "Bash", {"command": "check-tests push"}, env={"QA_ROLE": "exec-ios"}))
+
+
+# --- MCP ---
+
+def test_jira_and_testomat_writes(deployed):
+    jira_write = "mcp__claude_ai_Atlassian_MCP__addCommentToJiraIssue"
+    assert denied(call(deployed, jira_write, {}), "draft")
+    assert denied(call(deployed, jira_write, {}, agent_id="a", agent_type="reporter"), "Only the superagent")
+    project = json.loads((deployed / "config/project.json").read_text())
+    project["tracker"]["jira_comment_publish"] = "after_consent"
+    (deployed / "config/project.json").write_text(json.dumps(project))
+    decision = call(deployed, jira_write, {})
+    assert decision.kind == "ask" and decision.output()["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert denied(call(deployed, "mcp__testomatio__create_test", {}), "change list")
+    assert call(deployed, "mcp__testomatio__get_tests", {}) is None
+    assert call(deployed, "mcp__claude_ai_Atlassian_MCP__getJiraIssue", {"issueIdOrKey": "ABC-1"}) is None
+
+
+def test_atlassian_search_needs_fields_and_limit(deployed):
+    tool = "mcp__claude_ai_Atlassian_MCP__searchJiraIssuesUsingJql"
+    assert denied(call(deployed, tool, {"jql": "project = ABC"}), "rule 52")
+    assert denied(call(deployed, tool, {"jql": "x", "fields": ["summary"], "maxResults": 500}))
+    assert call(deployed, tool, {"jql": "x", "fields": ["summary"], "maxResults": 20}) is None
+
+
+# --- pane limits (rule 65) ---
+
+def test_loop_guard_stops_three_identical_calls(deployed):
+    env = {"QA_ROLE": "exec-ios"}
+    command = {"command": "agent-device snapshot"}
+    assert call(deployed, "Bash", command, env) is None
+    assert call(deployed, "Bash", command, env) is None
+    assert denied(call(deployed, "Bash", command, env), "Loop detected")
+    assert call(deployed, "Bash", command, env) is None  # counter restarts after the stop
+
+
+def test_tool_call_limit_has_a_grace_period_then_allows_only_results(deployed):
+    env = {"QA_ROLE": "exec-android", "QA_MAX_TOOL_CALLS": "2", "QA_GRACE_CALLS": "1"}
+    assert call(deployed, "Read", {"file_path": "a"}, env) is None
+    assert call(deployed, "Read", {"file_path": "b"}, env) is None
+    assert denied(call(deployed, "Read", {"file_path": "c"}, env), "tool-call limit 2")
+    assert call(deployed, "Read", {"file_path": "d"}, env) is None
+    assert denied(call(deployed, "Read", {"file_path": "e"}, env), "grace")
+    result = str(deployed / "runs/task-ABC-1/r1/results/exec-android.json")
+    assert call(deployed, "Write", {"file_path": result, "content": "{}"}, env) is None
+
+
+def test_context_threshold_from_statusline_metrics_and_transcript(deployed, tmp_path):
+    env = {"QA_ROLE": "exec-ios", "QA_CONTEXT_THRESHOLD_PCT": "60"}
+    status = guards.statusline({"session_id": "s1", "model": {"display_name": "Sonnet"},
+                                "context_window": {"used_percentage": 72, "context_window_size": 1000000},
+                                "cost": {"total_cost_usd": 0.5}}, deployed)
+    assert status == "Sonnet · ctx 72% · $0.50"
+    assert denied(call(deployed, "Read", {"file_path": "x"}, env), "context 72%")
+    transcript = tmp_path / "t.jsonl"
+    transcript.write_text(json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": 700000}}}) + "\n")
+    payload = {"tool_name": "Read", "tool_input": {"file_path": "y"}, "session_id": "s2", "transcript_path": str(transcript)}
+    assert denied(guards.pre_tool_use(payload, deployed, env), "context 70%")
+    quiet = {"tool_name": "Read", "tool_input": {"file_path": "z"}, "session_id": "s3", "transcript_path": str(tmp_path / "none")}
+    assert guards.pre_tool_use(quiet, deployed, env) is None
+    assert guards.statusline({"session_id": "s4"}, deployed) == "? · ctx ?%"
+
+
+def test_role_detection_and_session_start():
+    assert guards.role_of({}, {}) == "superagent"
+    assert guards.role_of({"agent_id": "a"}, {}) == "subagent:unknown"
+    assert guards.role_of({}, {"QA_ROLE": "exec-web"}) == "pane:exec-web"
+    assert guards.session_start({"source": "fork"})["continue"] is False
+    assert guards.session_start({"source": "clear"}) is None
+
+
+# --- hook entry points (run as Claude Code runs them) ---
+
+def run_hook(name, payload, env=None):
+    proc = subprocess.run([sys.executable, "-I", str(REPO / ".claude/hooks" / name)], input=json.dumps(payload),
+                          capture_output=True, text=True, timeout=30, env=env)
+    return proc
+
+
+def test_hook_entry_points():
+    proc = run_hook("pre_tool_use.py", {"tool_name": "Agent", "tool_input": {"subagent_type": "fork"}, "cwd": str(REPO)})
+    assert proc.returncode == 0 and json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    proc = run_hook("pre_tool_use.py", {"tool_name": "Read", "tool_input": {"file_path": "README.md"}, "cwd": str(REPO)})
+    assert proc.returncode == 0 and proc.stdout == ""
+    proc = run_hook("pre_tool_use.py", {"tool_name": "Write", "tool_input": {"file_path": "x"}, "cwd": 5})
+    assert "guard error" in json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecisionReason"]  # fails closed
+    proc = run_hook("pre_tool_use.py", {"tool_name": "Read", "tool_input": {"file_path": "x"}, "cwd": 5})
+    assert proc.stdout == ""  # reads fail open
+    proc = run_hook("session_start.py", {"source": "fork"})
+    assert json.loads(proc.stdout)["continue"] is False
+    proc = run_hook("post_tool_use.py", {"tool_name": "Write", "tool_input": {"file_path": str(REPO / "README.md")}})
+    assert proc.returncode == 0 and proc.stdout == ""
+    proc = run_hook("statusline.py", {"session_id": 5})
+    assert proc.returncode == 0 and proc.stdout

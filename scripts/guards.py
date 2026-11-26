@@ -1,0 +1,362 @@
+"""Guard logic for the harness hooks (rule 24: a rule without exceptions is a hook or a deny rule).
+
+.claude/hooks/*.py are thin entry points; the decisions live here so tests cover them. Context:
+- superagent: the interactive main session (no agent_id in the hook input, no QA_ROLE),
+- subagent: a background subagent (agent_id or agent_type in the hook input),
+- pane: a herdr pane session started with QA_ROLE=<role> (exec-ios, exec-android, ...).
+Unexpected errors fail closed for tools that change things (see hook entry points).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+
+from scripts.common import ROOT, read_json, write_json_atomic
+
+WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
+AGENT_TOOLS = {"Agent", "Task"}
+STATE_NAMES = {"run.json", "plan.json", "run-results.json", "created-records.jsonl", "risk-acceptance.json"}
+PROJECT_STATE = [re.compile(r"^requirements/[^/]+\.json$"), re.compile(r"^ledger/executions\.jsonl$")]
+PROTECTED_PATHS = (".claude/settings.json", ".claude/settings.local.json", ".claude/hooks/", "scripts/guards.py",
+                   "scripts/keychain.py", "scripts/secrets_exec.py", "config/roles.json", "config/core-paths.txt", ".githooks/")
+EXTERNAL_HOSTS = re.compile(r"(atlassian\.net|api\.atlassian\.com|testomat\.io|getpostman\.com|postman\.com|postman\.co)\b", re.I)
+SHELL_META = re.compile(r"[;&|`$<>(){}\n]")
+HARNESS_ENTRY = re.compile(r"^python3 (qa\.py|scripts/[a-z_]+\.py)(\s|$)")
+WRITE_HINT = re.compile(r"(>|\btee\b|\bsed\b.*\s-i|\bperl\b.*\s-i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bdd\b|\binstall\b|"
+                        r"\bln\b|\bchmod\b|\btouch\b|python3?\s+-c|\bnode\s+-e|\bjq\b.*>|\bwrite_text\b|\bopen\()")
+KEYCHAIN = re.compile(r"\bsecurity\s+(find-generic-password|find-internet-password|dump-keychain|export|unlock-keychain|"
+                      r"show-keychain-info|find-certificate)", re.I)
+BUILTIN_AGENTS = {"general-purpose", "Explore", "Plan", "claude", "statusline-setup", "web-fetch", "claude-code-guide"}
+WRITE_VERB = r"(create|add|edit|update|transition|delete|assign|link|upload|move|set|import|push|run)"
+ATLASSIAN_WRITE = re.compile(rf"^mcp__.*atlassian.*__{WRITE_VERB}", re.I)
+TESTOMAT_WRITE = re.compile(rf"^mcp__.*testomat.*__{WRITE_VERB}", re.I)
+ATLASSIAN_SEARCH = re.compile(r"^mcp__.*atlassian.*__.*search", re.I)
+DEFAULT_GRACE_CALLS = 15
+
+
+class Decision:
+    def __init__(self, kind: str, reason: str):
+        self.kind, self.reason = kind, reason  # kind: deny | ask
+
+    def output(self, event: str = "PreToolUse") -> dict:
+        return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": self.kind,
+                                       "permissionDecisionReason": self.reason}}
+
+    def __repr__(self):
+        return f"Decision({self.kind!r}, {self.reason!r})"
+
+
+def deny(reason: str) -> Decision:
+    return Decision("deny", reason)
+
+
+# --- context -------------------------------------------------------------------------------------
+
+def role_of(payload: dict, env: dict) -> str:
+    if env.get("QA_ROLE"):
+        return "pane:" + env["QA_ROLE"]
+    if payload.get("agent_id") or payload.get("agent_type"):
+        return "subagent:" + str(payload.get("agent_type") or "unknown")
+    return "superagent"
+
+
+def _profile(root: Path) -> dict:
+    from scripts import profile as profile_mod
+    try:
+        return profile_mod.load(root, require_project=False)
+    except Exception:  # an invalid profile must not disable unrelated guards
+        return read_json(Path(root) / "config/project.defaults.json")
+
+
+def active_runs(root: Path) -> list[dict]:
+    data = _profile(root)
+    base = Path(root) / data.get("artifact_root", "runs")
+    runs = []
+    for path in list(base.glob("*/*/run.json")):
+        try:
+            run = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if run.get("status") == "active":
+            runs.append(run)
+    return runs
+
+
+def consented(root: Path, action: str) -> bool:
+    return any(c.get("action") == action for run in active_runs(root) for c in run.get("consents", []))
+
+
+# --- paths ---------------------------------------------------------------------------------------
+
+def _paths(tool: str, tool_input: dict) -> list[str]:
+    keys = ("file_path", "notebook_path", "path")
+    found = [tool_input[k] for k in keys if isinstance(tool_input.get(k), str)]
+    if tool in {"Glob", "Grep"}:
+        found += [tool_input[k] for k in ("pattern", "glob") if isinstance(tool_input.get(k), str) and "/" in tool_input[k]]
+    return found
+
+
+def rel(root: Path, path: str, cwd: str | None) -> str | None:
+    """Path relative to the harness root, or None when it is outside."""
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = Path(cwd or root) / candidate
+    try:
+        return Path(os.path.normpath(candidate)).relative_to(Path(root).resolve()).as_posix()
+    except ValueError:
+        try:
+            return Path(os.path.normpath(candidate)).relative_to(Path(root)).as_posix()
+        except ValueError:
+            return None
+
+
+def is_sensitive(relpath: str | None, raw: str) -> str | None:
+    text = relpath if relpath is not None else raw
+    if relpath is not None and (relpath == ".local" or relpath.startswith(".local/")):
+        return ".local/ holds client data and credentials; only harness scripts read it (brief section 4)"
+    if re.search(r"(^|/)\.env\.local$", text):
+        return ".env.local holds secrets; only harness scripts read it (rule 9)"
+    if re.search(r"(^|/)source/raw(/|$)", text):
+        return "source/raw/ keeps raw tracker JSON for audit only; read source/ticket.md instead (rule 51)"
+    return None
+
+
+def is_state_file(relpath: str | None) -> bool:
+    if relpath is None:
+        return False
+    parts = relpath.split("/")
+    if parts[-1] in STATE_NAMES and len(parts) >= 3 and (parts[-3].startswith("task-") or parts[-3] == "discovery"):
+        return True
+    return any(p.match(relpath) for p in PROJECT_STATE)
+
+
+# --- checks --------------------------------------------------------------------------------------
+
+def check_agent(tool_input: dict, root: Path) -> Decision | None:
+    kind = tool_input.get("subagent_type")
+    if not kind or kind == "fork":
+        return deny("Forks and untyped Agent calls are disabled: they copy the conversation (rule 54). "
+                    "Start a role from config/roles.json, or ask the Consultant with a list of files.")
+    roles = read_json(Path(root) / "config/roles.json")["roles"]
+    defined = (Path(root) / ".claude/agents" / f"{kind}.md").is_file()
+    registry = Path(root) / "docs/agents-registry.md"
+    registered = registry.is_file() and re.search(rf"\|\s*`?{re.escape(kind)}`?\s*\|", registry.read_text(encoding="utf-8"))
+    if defined and (roles.get(kind, {}).get("kind") == "subagent" or registered):
+        return None
+    if consented(root, f"subagent:{kind}"):
+        return None
+    why = "a built-in agent" if kind in BUILTIN_AGENTS else "not in the role table or docs/agents-registry.md"
+    return deny(f"Subagent {kind!r} is {why}. Ask the tester first (goal, model, tools, files, savings); "
+                f"after consent record it with qa.py state consent --action subagent:{kind} (rule 43, gate 24).")
+
+
+def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None) -> Decision | None:
+    for raw in _paths(tool, tool_input):
+        relpath = rel(root, raw, cwd)
+        reason = is_sensitive(relpath, raw)
+        if reason:
+            return deny(reason)
+        if tool not in WRITE_TOOLS or relpath is None:
+            continue
+        if is_state_file(relpath):
+            return deny(f"{relpath} is a state file: change it only with python3 qa.py state (rule 61). "
+                        "Write a proposal in proposals/ or a result in results/ instead.")
+        if relpath.startswith(".claude/agents/"):
+            name = Path(relpath).stem
+            if not consented(root, f"agent-definition:{name}"):
+                return deny("Writing in .claude/agents/ needs the tester's consent recorded with "
+                            f"qa.py state consent --action agent-definition:{name} (rule 43, gate 24).")
+        if relpath.startswith(".claude/skills/") and active_runs(root):
+            return deny("Skills do not change during a task; propose the change on a branch with golden-ticket results "
+                        "after the task (rules 33 and 48).")
+        if any(relpath == p or (p.endswith("/") and relpath.startswith(p)) for p in PROTECTED_PATHS):
+            return deny(f"{relpath} is a protected harness file (hooks, settings, wrappers, role table). "
+                        "Change it in the template repository through a pull request.")
+    return None
+
+
+def is_harness_invocation(command: str) -> bool:
+    command = command.strip()
+    return bool(HARNESS_ENTRY.match(command)) and not SHELL_META.search(command)
+
+
+def check_bash(command: str, root: Path, role: str) -> Decision | None:
+    if KEYCHAIN.search(command):
+        return deny("Reading the keychain from the shell is refused. Harness wrappers inject secrets into the test process (rule 9, rule 64).")
+    if "--fork-session" in command:
+        return deny("Session forks copy the conversation and are disabled (rule 54).")
+    harness = is_harness_invocation(command)
+    if not harness:
+        for match in re.finditer(r"[^\s'\"]+", command):
+            reason = is_sensitive(rel(root, match.group(0), None), match.group(0))
+            if reason:
+                return deny(reason + " Use the harness script for it.")
+        if EXTERNAL_HOSTS.search(command):
+            return deny("Jira, testomat.io and Postman are reached only through harness wrappers (brief section 4).")
+        if WRITE_HINT.search(command):
+            if any(re.search(rf"(^|[/\s'\"]){re.escape(name)}\b", command) for name in STATE_NAMES) or \
+                    re.search(r"(^|[\s'\"])(requirements/[^\s]+\.json|ledger/executions\.jsonl)", command):
+                return deny("State files change only through python3 qa.py state (rule 61).")
+            if ".claude/agents" in command:
+                return deny("Writing in .claude/agents/ needs consent and goes through the Write tool (rule 43).")
+            if any(p.rstrip("/") in command for p in PROTECTED_PATHS):
+                return deny("Protected harness files change only in the template repository.")
+    if re.search(r"\bcheck-tests\b.*\bpush\b", command):
+        if role != "superagent" or not consented(root, "testomatio-publish"):
+            return deny("testomat.io writes need the tester's acceptance of the change list and run only from the "
+                        "superagent (rule 6, gate 20).")
+    for match in re.finditer(r"--(?:environment|env)[= ](\S+)", command):
+        from scripts.profile import is_production
+        if is_production(match.group(1).strip("'\""), _profile(root)):
+            return deny("Production is never a QA target (rule 8).")
+    return None
+
+
+def check_mcp(tool: str, tool_input: dict, root: Path, role: str) -> Decision | None:
+    if TESTOMAT_WRITE.match(tool):
+        return deny("testomat.io writes go through check-tests after the tester accepts the change list (rule 6, gate 20).")
+    if ATLASSIAN_WRITE.match(tool):
+        if role != "superagent":
+            return deny("Only the superagent may write to Jira, after consent (rule 6).")
+        if _profile(root).get("tracker", {}).get("jira_comment_publish", "draft") == "draft":
+            return deny("jira_comment_publish is 'draft': prepare the comment locally; the tester copies it (rule 6, gate 16).")
+        return Decision("ask", "Jira write: confirm this exact action (rule 6, gate 16).")
+    if ATLASSIAN_SEARCH.match(tool):
+        limit = _profile(root).get("tracker", {}).get("mcp_search_max_results", 50)
+        fields = tool_input.get("fields")
+        size = tool_input.get("maxResults", tool_input.get("limit"))
+        if not fields or not isinstance(size, int) or size > limit:
+            return deny(f"Atlassian search needs an explicit field list and maxResults <= {limit}; for counts use "
+                        "qa.py stats (rule 52).")
+    return None
+
+
+# --- pane limits (rule 65) -----------------------------------------------------------------------
+
+def _context_pct(payload: dict, root: Path, env: dict) -> float | None:
+    session = payload.get("session_id", "")
+    metrics = Path(root) / ".cache/context" / f"{session}.json"
+    if session and metrics.is_file():
+        try:
+            value = read_json(metrics).get("used_percentage")
+            if value is not None:
+                return float(value)
+        except Exception:
+            pass
+    transcript = payload.get("transcript_path")
+    if not transcript or not Path(transcript).is_file():
+        return None
+    with open(transcript, "rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        handle.seek(max(0, handle.tell() - 400_000))
+        tail = handle.read().decode("utf-8", "ignore").splitlines()
+    for line in reversed(tail):
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        usage = (entry.get("message") or {}).get("usage")
+        if entry.get("type") == "assistant" and usage:
+            used = sum(usage.get(k, 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
+            return 100.0 * used / float(env.get("QA_CONTEXT_WINDOW", 1_000_000))
+    return None
+
+
+def _signature(tool: str, tool_input: dict) -> str:
+    return hashlib.sha1((tool + json.dumps(tool_input, sort_keys=True, default=str)).encode()).hexdigest()
+
+
+def _writes_result(tool: str, tool_input: dict) -> bool:
+    path = tool_input.get("file_path", "")
+    return tool in WRITE_TOOLS and bool(re.search(r"/results/exec-[a-z]+\.json$", path))
+
+
+def check_pane_limits(payload: dict, root: Path, env: dict) -> Decision | None:
+    """Loop guard (three identical calls) and context or tool-call limits with a grace period."""
+    tool, tool_input = payload.get("tool_name", ""), payload.get("tool_input") or {}
+    session = payload.get("session_id") or "unknown"
+    store = Path(root) / ".cache/hooks" / f"{re.sub(r'[^A-Za-z0-9_-]', '_', session)}.json"
+    store.parent.mkdir(parents=True, exist_ok=True)
+    data = read_json(store) if store.is_file() else {"calls": 0, "recent": [], "limit_hit_at": None}
+    data["calls"] += 1
+    signature = _signature(tool, tool_input)
+    data["recent"] = (data["recent"] + [signature])[-3:]
+    decision = None
+    if len(data["recent"]) == 3 and len(set(data["recent"])) == 1:
+        data["recent"] = []
+        decision = deny("Loop detected: the same tool call three times in a row. Stop, write your result file with "
+                        "carry_over and the remaining cases in returned[], and end the batch (rule 65).")
+    else:
+        reasons = []
+        max_calls = int(env.get("QA_MAX_TOOL_CALLS", "0") or 0)
+        if max_calls and data["calls"] > max_calls:
+            reasons.append(f"tool-call limit {max_calls}")
+        threshold = float(env.get("QA_CONTEXT_THRESHOLD_PCT", "0") or 0) or float(_profile(root).get("context_threshold_pct", 60))
+        pct = _context_pct(payload, root, env)
+        if pct is not None and pct >= threshold:
+            reasons.append(f"context {pct:.0f}% >= {threshold:.0f}%")
+        if reasons:
+            grace = int(env.get("QA_GRACE_CALLS", DEFAULT_GRACE_CALLS))
+            if data["limit_hit_at"] is None:
+                data["limit_hit_at"] = data["calls"]
+                decision = deny(f"Batch limit reached ({', '.join(reasons)}). Finish only the current case, write "
+                                f"results with carry_over and the rest in returned[], then end the batch. "
+                                f"You have {grace} more tool calls (rule 65).")
+            elif data["calls"] - data["limit_hit_at"] > grace and not _writes_result(tool, tool_input):
+                decision = deny("Batch limit grace is used up: only writing results/exec-<role>.json is allowed now (rule 65).")
+    write_json_atomic(store, data)
+    return decision
+
+
+# --- entry points --------------------------------------------------------------------------------
+
+def pre_tool_use(payload: dict, root: Path = ROOT, env: dict | None = None) -> Decision | None:
+    env = dict(os.environ if env is None else env)
+    tool = payload.get("tool_name", "")
+    tool_input = payload.get("tool_input") or {}
+    role = role_of(payload, env)
+    if tool in AGENT_TOOLS:
+        decision = check_agent(tool_input, root)
+        if decision:
+            return decision
+    decision = check_paths(tool, tool_input, root, payload.get("cwd"))
+    if decision:
+        return decision
+    if tool == "Bash":
+        decision = check_bash(tool_input.get("command", ""), root, role)
+        if decision:
+            return decision
+    if tool.startswith("mcp__"):
+        decision = check_mcp(tool, tool_input, root, role)
+        if decision:
+            return decision
+    if role.startswith("pane:"):
+        return check_pane_limits(payload, root, env)
+    return None
+
+
+def session_start(payload: dict) -> dict | None:
+    if payload.get("source") == "fork":
+        return {"continue": False, "stopReason": "Forked sessions are disabled in the QA harness (rule 54)."}
+    return None
+
+
+def statusline(payload: dict, root: Path = ROOT) -> str:
+    """Write context metrics for the guards and return a one-line status (step 0, A18)."""
+    session = payload.get("session_id") or "unknown"
+    window = payload.get("context_window") or {}
+    metrics = {"used_percentage": window.get("used_percentage"), "context_window_size": window.get("context_window_size"),
+               "cost_usd": (payload.get("cost") or {}).get("total_cost_usd")}
+    target = Path(root) / ".cache/context"
+    target.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(target / f"{re.sub(r'[^A-Za-z0-9_-]', '_', session)}.json", metrics)
+    model = (payload.get("model") or {}).get("display_name", "?")
+    pct = metrics["used_percentage"]
+    cost = metrics["cost_usd"]
+    return f"{model} · ctx {pct if pct is not None else '?'}% · ${cost:.2f}" if cost is not None else \
+        f"{model} · ctx {pct if pct is not None else '?'}%"
+

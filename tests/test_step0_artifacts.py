@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL_VERSIONS = ROOT / "config" / "tool-versions.json"
-DECISION_LOG = ROOT / "docs" / "decision-log.md"
+DECISION_LOG = ROOT / "docs" / "harness" / "decision-log.md"
 
 STATUSES = {"CONFIRMED", "DOCUMENTED", "CHANGED", "OPEN"}
 ASSUMPTION_ID = re.compile(r"^[A-Z]\d+$")

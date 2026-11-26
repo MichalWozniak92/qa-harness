@@ -1,0 +1,113 @@
+"""qa.py upgrade: bring core files of a deployment up to the template (brief section 15, versioning).
+
+Steps: clean working tree, fetch the template remote, refuse when the template changed a project path
+(a template error), merge without committing, apply pending profile migrations, run the harness tests
+and doctor --versions, then commit; any failure aborts the merge and leaves the clone as it was.
+A major version change needs the tester's consent (--allow-major).
+"""
+from __future__ import annotations
+
+import importlib.util
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from scripts import core_paths, profile as profile_mod
+from scripts.common import ROOT, HarnessError, dumps, read_json, write_text_atomic
+
+MIGRATIONS = "migrations/profile"
+
+
+def git(root: Path, *args: str, check: bool = True) -> str:
+    proc = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
+    if check and proc.returncode != 0:
+        raise HarnessError(f"git {' '.join(args)} failed: {proc.stderr.strip() or proc.stdout.strip()}")
+    return proc.stdout
+
+
+def pending_migrations(root: Path, applied: list[str]) -> list[Path]:
+    folder = Path(root) / MIGRATIONS
+    found = sorted(p for p in folder.glob("*.py") if re.fullmatch(r"\d{4}_[a-z0-9_]+\.py", p.name)) if folder.is_dir() else []
+    return [p for p in found if p.stem not in applied]
+
+
+def apply_migrations(root: Path) -> list[str]:
+    """Run migrations/profile/NNNN_name.py: each defines migrate(project: dict, root: Path) -> dict."""
+    path = Path(root) / profile_mod.PROJECT
+    project = read_json(path)
+    applied = list(project.get("applied_migrations", []))
+    done = []
+    for migration in pending_migrations(root, applied):
+        spec = importlib.util.spec_from_file_location(f"migration_{migration.stem}", migration)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        project = module.migrate(project, Path(root))
+        applied.append(migration.stem)
+        done.append(migration.stem)
+    if done:
+        project["applied_migrations"] = applied
+        write_text_atomic(path, dumps(project), 0o644)
+        profile_mod.load(root)  # the migrated profile must validate
+    return done
+
+
+def _major(version: str) -> tuple[int, int]:
+    match = re.match(r"(\d+)\.(\d+)", version.strip())
+    if not match:
+        raise HarnessError(f"Bad VERSION {version!r}")
+    return int(match.group(1)), int(match.group(2))
+
+
+def major_change(old: str, new: str) -> bool:
+    a, b = _major(old), _major(new)
+    return a[0] != b[0] if a[0] or b[0] else a[1] != b[1]
+
+
+def default_checks(root: Path) -> list[list[str]]:
+    python = str(Path(root) / ".venv/bin/python") if (Path(root) / ".venv/bin/python").is_file() else sys.executable
+    return [[python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"], [sys.executable, "qa.py", "doctor", "--versions"]]
+
+
+def upgrade(root: Path = ROOT, allow_major: bool = False, checks: list[list[str]] | None = None) -> dict:
+    root = Path(root)
+    data = profile_mod.load(root)
+    remote, branch = data["template_remote"]["name"], data["template_remote"].get("branch", "main")
+    url = git(root, "remote", "get-url", remote, check=False).strip()
+    if not url:
+        raise HarnessError(f"No git remote named {remote!r}; add the template repository as that remote")
+    if not re.match(data["template_remote"]["pattern"], url, re.I) and not Path(url).exists():
+        raise HarnessError(f"Remote {remote} ({url}) does not match the template pattern")
+    if git(root, "status", "--porcelain").strip():
+        raise HarnessError("The working tree has uncommitted changes; commit or stash them first")
+    git(root, "fetch", remote, branch)
+    target = f"{remote}/{branch}"
+    base = git(root, "merge-base", "HEAD", target).strip()
+    changed = [p for p in git(root, "diff", "--name-only", base, target).splitlines() if p]
+    if not changed:
+        return {"status": "current", "changed": []}
+    sections = core_paths.parse(git(root, "show", f"{target}:{core_paths.FILE}"))
+    outside = [p for p in changed if core_paths.classify(sections, p) != "core"]
+    if outside:
+        raise HarnessError("Template error: the template changed paths outside the core, upgrade refused: " + ", ".join(outside))
+    old_version = (root / "VERSION").read_text(encoding="utf-8").strip()
+    new_version = git(root, "show", f"{target}:VERSION").strip()
+    if major_change(old_version, new_version) and not allow_major:
+        raise HarnessError(f"{old_version} -> {new_version} is a major change; it needs the tester's consent (--allow-major)")
+    proc = subprocess.run(["git", "merge", "--no-ff", "--no-commit", target], cwd=root, capture_output=True, text=True)
+    if proc.returncode != 0:
+        git(root, "merge", "--abort", check=False)
+        raise HarnessError("Merge conflict in core files (a core file was changed in the project); upgrade aborted. "
+                           "Send the project change to the template as a pull request first.")
+    try:
+        migrations = apply_migrations(root)
+        for command in (checks if checks is not None else default_checks(root)):
+            result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+            if result.returncode != 0:
+                tail = (result.stdout + result.stderr).strip().splitlines()[-15:]
+                raise HarnessError(f"Check failed after the upgrade: {' '.join(command)}\n" + "\n".join(tail))
+    except Exception:
+        git(root, "merge", "--abort", check=False)
+        raise
+    git(root, "commit", "-q", "-m", f"chore: upgrade harness core {old_version} -> {new_version}")
+    return {"status": "upgraded", "from": old_version, "to": new_version, "changed": changed, "migrations": migrations}

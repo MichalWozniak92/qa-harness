@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "description": "Harness modules (brief section 3). A disabled module loads no subagent, skill, reference, MCP server or herdr pane, and doctor does not check it. qa.py init resolves the interview answers against this file.",
+  "modules": {
+    "core": {
+      "enable": "always",
+      "summary": "Superagent, Requirements, Planner, Verifier, Reporter, run folder, validators, hooks, qa-test-design and qa-bug-report skills, testomat.io sync, daily summary, Consultant, budget control, tool update checks, SQLite database with Jira sync, enrichment and qa.py stats, env_check.py, exec-manual pane, qa.py status.",
+      "mcp_servers": [],
+      "panes": ["exec-manual"]
+    },
+    "discovery": {
+      "enable": "always",
+      "summary": "/qa-init, static analysis subagent, docs_ingest.py, project-context skill, test plan rendering.",
+      "mcp_servers": [],
+      "panes": []
+    },
+    "test-data": {
+      "enable": "always",
+      "summary": "qa-test-data skill and seeded data generators.",
+      "mcp_servers": [],
+      "panes": []
+    },
+    "postman": {
+      "enable": "always",
+      "summary": "Postman collection generator from OpenAPI or Proxyman traffic. No tests while the api module is off.",
+      "mcp_servers": [],
+      "panes": []
+    },
+    "mobile-ios": {
+      "enable": "interview",
+      "platform": "ios",
+      "summary": "Provenance, device and environment, exec-ios pane, agent-device, Maestro on the iOS simulator, iOS simulator build from the app repo (build_sim.py).",
+      "mcp_servers": [],
+      "panes": ["exec-ios"]
+    },
+    "mobile-android": {
+      "enable": "interview",
+      "platform": "android",
+      "summary": "Provenance, device and environment, exec-android pane, agent-device, Maestro on the physical phone and the emulator.",
+      "mcp_servers": [],
+      "panes": ["exec-android"]
+    },
+    "proxy": {
+      "enable": "derived",
+      "enabled_when_any": ["mobile-ios", "mobile-android"],
+      "summary": "Proxyman MCP, proxy_ctl.py, qa-mocks skill.",
+      "mcp_servers": ["proxyman"],
+      "panes": []
+    },
+    "web": {
+      "enable": "interview",
+      "platform": "web",
+      "summary": "exec-web pane, Playwright Test Agents, browser matrix.",
+      "mcp_servers": [],
+      "panes": ["exec-web"]
+    },
+    "api": {
+      "enable": "interview",
+      "platform": "api",
+      "summary": "Background API executor, API test framework, contracts, mock payloads.",
+      "mcp_servers": [],
+      "panes": []
+    },
+    "automation": {
+      "enable": "default_on",
+      "summary": "Automation agent, automation reviewer, execution ledger.",
+      "mcp_servers": [],
+      "panes": ["exec-auto"]
+    },
+    "log-triage": {
+      "enable": "derived",
+      "enabled_when_any": ["mobile-ios", "mobile-android", "web"],
+      "summary": "Log triage subagent: grep first, then the model.",
+      "mcp_servers": [],
+      "panes": []
+    },
+    "miro": {
+      "enable": "links",
+      "links_field": "miro_links",
+      "summary": "Official Miro MCP (read tools only).",
+      "mcp_servers": ["miro"],
+      "panes": []
+    },
+    "lucid": {
+      "enable": "links",
+      "links_field": "lucid_links",
+      "summary": "Official Lucid MCP, read-only endpoint (Lucidchart and Lucidspark).",
+      "mcp_servers": ["lucid"],
+      "panes": []
+    },
+    "design": {
+      "enable": "interview",
+      "summary": "Figma frame import from the design inbox (manual export), scripted UI comparison, Figma comparison subagent, qa-design-compare skill.",
+      "mcp_servers": [],
+      "panes": []
+    },
+    "ux-a11y": {
+      "enable": "interview",
+      "summary": "qa-ux-a11y-review skill: UX/UI and WCAG review with VoiceOver and TalkBack on physical phones.",
+      "mcp_servers": [],
+      "panes": []
+    }
+  },
+  "mcp_servers": {
+    "proxyman": {
+      "type": "stdio",
+      "command": "/Applications/Proxyman.app/Contents/MacOS/mcp-server",
+      "args": []
+    },
+    "miro": {
+      "type": "http",
+      "url": "https://mcp.miro.com/"
+    },
+    "lucid": {
+      "type": "http",
+      "url": "https://mcp.lucid.app/mcp/readonly"
+    }
+  }
+}

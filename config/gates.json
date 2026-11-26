@@ -1,0 +1,420 @@
+{
+  "schema_version": 1,
+  "description": "Quality gates from brief section 13. Architecture tests require a script and a test for every automatic (yes or partial) gate whose build_step is reached, and skip gates of disabled modules at run time.",
+  "implemented_through_step": 1,
+  "gates": [
+    {
+      "number": 1,
+      "name": "Connection preflight",
+      "when": "Run start",
+      "condition": "One small read from Jira, testomat.io, Figma (automated export only), Proxyman get_proxy_status, provenance sources and enabled Miro/Lucid; incremental Jira sync finished. Missing access or a failed sync is recorded as a limitation.",
+      "owner": "superagent",
+      "automation": "partial",
+      "modules": [
+        "core"
+      ],
+      "build_step": 2
+    },
+    {
+      "number": 2,
+      "name": "Build provenance",
+      "when": "Before the first app launch",
+      "condition": "Known version, build number and commit (CI, then distribution, else stated_by_tester); unverified context when no match; harness-built simulator build for iOS simulator; green sut-branch-check.json for local builds.",
+      "owner": "provenance",
+      "automation": "yes",
+      "modules": [
+        "mobile-ios",
+        "mobile-android",
+        "web"
+      ],
+      "build_step": 3,
+      "script": "scripts/provenance.py",
+      "test": "tests/test_provenance.py"
+    },
+    {
+      "number": 3,
+      "name": "Baseline boot",
+      "when": "Before the detailed plan",
+      "condition": "The app starts to the start or login screen without a crash.",
+      "owner": "device-env",
+      "automation": "partial",
+      "modules": [
+        "mobile-ios",
+        "mobile-android"
+      ],
+      "build_step": 3
+    },
+    {
+      "number": 4,
+      "name": "Plan acceptance",
+      "when": "Before execution",
+      "condition": "The tester accepts the cases with automation status and the list of new and changed cases.",
+      "owner": "superagent",
+      "automation": "no",
+      "modules": [
+        "core"
+      ],
+      "build_step": 2
+    },
+    {
+      "number": 5,
+      "name": "Phone network",
+      "when": "Session start and before claiming a timeout",
+      "condition": "Recorded Wi-Fi and proxy (off or Proxyman) on every phone; Proxyman recording on.",
+      "owner": "device-env",
+      "automation": "partial",
+      "modules": [
+        "mobile-ios",
+        "mobile-android"
+      ],
+      "build_step": 3
+    },
+    {
+      "number": 6,
+      "name": "Mock use proof",
+      "when": "Before a Mocked FE pass",
+      "condition": "A flow handled by a qa- rule in Proxyman and a visible effect in the UI.",
+      "owner": "executor, verifier",
+      "automation": "yes",
+      "modules": [
+        "proxy"
+      ],
+      "build_step": 8,
+      "script": "scripts/proxy_ctl.py",
+      "test": "tests/test_proxy_ctl.py"
+    },
+    {
+      "number": 7,
+      "name": "Screenshot quality",
+      "when": "Every visual evidence item",
+      "condition": "The screenshot shows the asserted state: no loader, nothing off screen, readable.",
+      "owner": "verifier",
+      "automation": "no",
+      "modules": [
+        "core"
+      ],
+      "build_step": 5
+    },
+    {
+      "number": 8,
+      "name": "Additional verification",
+      "when": "Before a pass for P0 and P1",
+      "condition": "A layer matched to the risk (reload, payload, platform comparison, another role); for P0 an independent end-state check by the API executor or a script.",
+      "owner": "planner, verifier",
+      "automation": "partial",
+      "modules": [
+        "core"
+      ],
+      "build_step": 5
+    },
+    {
+      "number": 9,
+      "name": "Failure interpretation",
+      "when": "Before every fail",
+      "condition": "Assertion target, requirement source (registry ID), evidence boundary, contradiction check; otherwise INCONCLUSIVE/clarification_needed. A fail from execution has collector-summary.json.",
+      "owner": "verifier",
+      "automation": "partial",
+      "modules": [
+        "core"
+      ],
+      "build_step": 5
+    },
+    {
+      "number": 10,
+      "name": "Pass gate",
+      "when": "Before the final result",
+      "condition": "The 14-point list from the original; the whole is PASS only when every requirement, platform and P0 case is PASS or NOT_APPLICABLE; risk acceptances shown separately; automation counts only on this build.",
+      "owner": "verifier",
+      "automation": "partial",
+      "modules": [
+        "core"
+      ],
+      "build_step": 5
+    },
+    {
+      "number": 11,
+      "name": "Handoff check",
+      "when": "After every change of results, manifest, draft or evidence",
+      "condition": "The generator builds the 4 report pages and the validator ends without errors.",
+      "owner": "reporter",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 5,
+      "script": "scripts/handoff_gallery.py",
+      "test": "tests/test_handoff_gallery.py"
+    },
+    {
+      "number": 12,
+      "name": "Cleanup",
+      "when": "Before handing over the result",
+      "condition": "Proxy, flags, AssistiveTouch and processes restored; qa- Proxyman rules removed or listed; exec-auto simulators closed; created records deleted or listed (rule 60).",
+      "owner": "device-env",
+      "automation": "partial",
+      "modules": [
+        "core"
+      ],
+      "build_step": 3
+    },
+    {
+      "number": 13,
+      "name": "Run scope",
+      "when": "Run start",
+      "condition": "The tester confirmed platforms and modules of the ticket.",
+      "owner": "superagent",
+      "automation": "no",
+      "modules": [
+        "core"
+      ],
+      "build_step": 2
+    },
+    {
+      "number": 14,
+      "name": "AC coverage",
+      "when": "Before plan acceptance",
+      "condition": "Every AC has a case or a reason; cases without AC and risk marked for removal; limit kept; source and technique for every case; basis in the registry, never file:line; computed values marked; expected-result changes without a registry change marked for the tester.",
+      "owner": "planner, superagent",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 2,
+      "script": "scripts/validate_testcases.py",
+      "test": "tests/test_validate_testcases.py"
+    },
+    {
+      "number": 15,
+      "name": "Citations and references",
+      "when": "Every requirements review, static analysis, code map, log triage and defect",
+      "condition": "Quotes exist verbatim, log lines exist, code references are file:line@commit with an existing symbol, error codes have evidence.",
+      "owner": "hook validate_citations.py",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 2,
+      "script": "scripts/validate_citations.py",
+      "test": "tests/test_validate_citations.py"
+    },
+    {
+      "number": 16,
+      "name": "Jira publication",
+      "when": "Before every Jira write",
+      "condition": "Publication enabled by the profile flag and consent for the exact action; for a defect, reproduced_by_tester.",
+      "owner": "superagent",
+      "automation": "partial",
+      "modules": [
+        "core"
+      ],
+      "build_step": 5
+    },
+    {
+      "number": 17,
+      "name": "Automation",
+      "when": "Before the tester's review",
+      "condition": "automation_lint.py green, mutation probe failed in the assertion or has a reason, assertion_guard.py clean or approved, reviewer verdict, fixed-defect automation fails before and passes after the fix.",
+      "owner": "automation, reviewer",
+      "automation": "yes",
+      "modules": [
+        "automation"
+      ],
+      "build_step": 6,
+      "script": "scripts/automation_lint.py",
+      "test": "tests/test_automation_lint.py"
+    },
+    {
+      "number": 18,
+      "name": "Quick stop",
+      "when": "After the first batch and after every red result on a critical path",
+      "condition": "A failure on a critical path pauses further batches; the superagent shows triage and asks.",
+      "owner": "superagent, log-triage",
+      "automation": "partial",
+      "modules": [
+        "core"
+      ],
+      "build_step": 3
+    },
+    {
+      "number": 19,
+      "name": "Maintenance",
+      "when": "Before closing the task",
+      "condition": "maintenance_check.py: testcase-changes.md (also 'no changes' with a reason), regression-delta.md, candidate decisions, affected automation fixed or marked.",
+      "owner": "superagent, reporter",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 5,
+      "script": "scripts/maintenance_check.py",
+      "test": "tests/test_maintenance_check.py"
+    },
+    {
+      "number": 20,
+      "name": "testomat.io publication",
+      "when": "Before every testomat.io write",
+      "condition": "Tester consent in run.json for the listed items, no conflict with the base version, verifying read after the write.",
+      "owner": "superagent, hook",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 5,
+      "script": "scripts/testomat_sync.sh",
+      "test": "tests/test_testomat_sync.py"
+    },
+    {
+      "number": 21,
+      "name": "Automation first",
+      "when": "When composing orders",
+      "condition": "No case with automation full goes to the agent without a reason; partial has a prefix path and a continuation point.",
+      "owner": "superagent, order validator",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 3,
+      "script": "scripts/validate_orders.py",
+      "test": "tests/test_validate_orders.py"
+    },
+    {
+      "number": 22,
+      "name": "Design comparison",
+      "when": "Before the final result of a task implementing designs",
+      "condition": "Every screen and state in scope has side-by-side, diff map and a design-review.md entry or a reason; every difference has crops from both images.",
+      "owner": "figma-compare, verifier",
+      "automation": "partial",
+      "modules": [
+        "design"
+      ],
+      "build_step": 7
+    },
+    {
+      "number": 23,
+      "name": "Run budget",
+      "when": "At every batch boundary and during a batch",
+      "condition": "Tokens, cost and time below the profile limits; after exceeding, stop and ask. During a batch herdr_ctl.sh and the loop and context hooks keep batch limits (rule 65).",
+      "owner": "superagent, herdr_ctl.sh, hooks",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 1,
+      "script": "scripts/usage_report.py",
+      "test": "tests/test_usage_report.py"
+    },
+    {
+      "number": 24,
+      "name": "New subagent",
+      "when": "Before writing in .claude/agents/ or starting a subagent outside the registry",
+      "condition": "Tester consent in run.json for goal, model, tools and files.",
+      "owner": "superagent, hook",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 1,
+      "script": "scripts/guards.py",
+      "test": "tests/test_guards.py"
+    },
+    {
+      "number": 25,
+      "name": "Tool versions and repository",
+      "when": "Session start",
+      "condition": "doctor --versions matches config/tool-versions.json, last update check within 7 days, remote matches the profile pattern, project isolation: keychain namespace, auto memory off, no global Claude content (rule 64).",
+      "owner": "superagent, doctor",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 1,
+      "script": "scripts/doctor.py",
+      "test": "tests/test_doctor.py"
+    },
+    {
+      "number": 26,
+      "name": "Golden tickets",
+      "when": "Before showing a skill, prompt or role model change",
+      "condition": "eval_k runs on the changed version, comparison with the baseline (pass@k, pass^k, rubric means); pass^k of the regression set did not drop.",
+      "owner": "superagent, hook",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 2,
+      "script": "scripts/eval_golden.py",
+      "test": "tests/test_eval_golden.py"
+    },
+    {
+      "number": 27,
+      "name": "Pass evidence checked by a script",
+      "when": "Before every pass from agent execution",
+      "condition": "validate_evidence.py: creation time, unique hash, assertion text in the accessibility tree, mock proof for Mocked FE.",
+      "owner": "verifier",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 5,
+      "script": "scripts/validate_evidence.py",
+      "test": "tests/test_validate_evidence.py"
+    },
+    {
+      "number": 28,
+      "name": "Device health",
+      "when": "Session start of every device",
+      "condition": "Battery, storage, OS version, Developer Mode, runner signature, screen lock and connection within device_health thresholds.",
+      "owner": "device-env, doctor",
+      "automation": "yes",
+      "modules": [
+        "mobile-ios",
+        "mobile-android"
+      ],
+      "build_step": 3,
+      "script": "scripts/doctor.py",
+      "test": "tests/test_doctor_devices.py"
+    },
+    {
+      "number": 29,
+      "name": "Numbers from a query",
+      "when": "Before every answer with numbers, readiness report and daily summary",
+      "condition": "The number comes from qa.py stats or jira_count.py with a data date within db_max_staleness_hours and a scope; approximate-count marked; at most stats_max_rows rows reached the model.",
+      "owner": "superagent, qa.py stats",
+      "automation": "partial",
+      "modules": [
+        "core"
+      ],
+      "build_step": 1,
+      "script": "scripts/qa_db.py",
+      "test": "tests/test_qa_db.py"
+    },
+    {
+      "number": 30,
+      "name": "Enrichment",
+      "when": "After every enrich.py run",
+      "condition": "Every record matches the schema, area from the dictionary or unknown, steps only with a non-empty description, run budget kept; invalid records are not stored.",
+      "owner": "enrich.py",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 2,
+      "script": "scripts/enrich.py",
+      "test": "tests/test_enrich.py"
+    },
+    {
+      "number": 31,
+      "name": "Application environment readiness",
+      "when": "Before the first batch and after resuming",
+      "condition": "env_check.py: every real or sandbox dependency answers its check and every account in the batch has the role and data state; dependent cases BLOCKED before the batch.",
+      "owner": "device-env, superagent",
+      "automation": "yes",
+      "modules": [
+        "core"
+      ],
+      "build_step": 3,
+      "script": "scripts/env_check.py",
+      "test": "tests/test_env_check.py"
+    }
+  ]
+}

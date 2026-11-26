@@ -1,0 +1,263 @@
+"""qa.py doctor: local setup checks for the enabled modules only (gate 25; device health, gate 28, in step 3).
+
+Each check returns (status, name, detail) with status OK, WARN or FAIL. Doctor never changes the
+system: version commands and DevToolsSecurity -status are read-only (memory: no bare system tool calls).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+from scripts import keychain, profile as profile_mod, tool_versions
+from scripts.common import ROOT, HarnessError, read_json
+
+HOME = Path.home()
+CORE_DENY = ["Agent(fork)", "Bash(security find-generic-password:*)", "Read(./.local/**)", "Read(**/source/raw/**)"]
+CORE_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_FORK_SUBAGENT": "0", "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"}
+
+
+def _git(root: Path, *args: str) -> str:
+    proc = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=20)
+    return proc.stdout if proc.returncode == 0 else ""
+
+
+def check_python() -> list:
+    ok = sys.version_info >= (3, 11)
+    return [("OK" if ok else "FAIL", "python", f"{sys.version.split()[0]} (needs 3.11+, sqlite FTS5)")]
+
+
+def check_profile(root: Path) -> tuple[list, dict | None]:
+    if not profile_mod.has_project(root):
+        return [("WARN", "profile", "template mode: config/project.json is missing; /qa-init creates it in a deployment")], None
+    try:
+        data = profile_mod.load(root)
+    except HarnessError as exc:
+        return [("FAIL", "profile", str(exc))], None
+    results = [("OK", "profile", f"modules: {', '.join(data['modules'])}")]
+    required = {
+        "project_slug": data["project_slug"], "project_name": data["project_name"],
+        "tracker.project_key": data["tracker"]["project_key"], "environments": data["environments"],
+        "default_environment": data["default_environment"],
+    }
+    missing = [name for name, value in required.items() if not value]
+    if data["project_slug"] in profile_mod.RESERVED_SLUGS:
+        results.append(("FAIL", "profile.project_slug", f"{data['project_slug']!r} is reserved for building the template"))
+    if missing:
+        results.append(("FAIL", "profile.required", "empty: " + ", ".join(missing)))
+    if not data["ai_policy"]["confirmed"]:
+        results.append(("FAIL", "profile.ai_policy", "the client's AI and data policy is not confirmed (rule 25)"))
+    if any(v is None for v in data["run_budget"].values()):
+        results.append(("FAIL", "profile.run_budget", "tokens, cost_usd and minutes must be set (rule 44)"))
+    later = {"scenario_limit": data["scenario_limit"], "suite_pr_max_minutes": data["suite_pr_max_minutes"]}
+    unset = [name for name, value in later.items() if value is None]
+    if unset:
+        results.append(("WARN", "profile.interview", "not set yet: " + ", ".join(unset)))
+    return results, data
+
+
+def check_versions(root: Path, modules: list[str], runner=tool_versions.run_version_command) -> list:
+    data = tool_versions.load(root)
+    results = []
+    for row in tool_versions.compare_installed(data, modules, root, runner):
+        if row["state"] == "ok":
+            results.append(("OK", f"version {row['tool']}", row["installed"]))
+        elif row["state"] == "skipped":
+            results.append(("OK", f"version {row['tool']}", f"pinned {row['pinned']} (not checked locally)"))
+        elif row["state"] == "missing":
+            results.append(("FAIL", f"version {row['tool']}", f"not found; pinned {row['pinned']}"))
+        else:
+            results.append(("FAIL", f"version {row['tool']}", f"installed {row['installed']}, pinned {row['pinned']}"))
+    age = tool_versions.last_check_age_days(root)
+    if age is None or age > 7:
+        results.append(("WARN", "update check", "no qa.py update --check in the last 7 days; run it between tasks"))
+    return results
+
+
+def remotes(root: Path) -> dict:
+    found = {}
+    for line in _git(root, "remote", "-v").splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            found[parts[0]] = parts[1]
+    return found
+
+
+def check_remotes(root: Path, data: dict | None, defaults: dict, listing: dict | None = None) -> list:
+    listing = remotes(root) if listing is None else listing
+    template = (data or defaults)["template_remote"]
+    deployment_pattern = (data or defaults)["allowed_remote_pattern"]
+    if not listing:
+        return [("WARN", "remote", "no git remote configured; nothing leaves this Mac")]
+    results = []
+    for name, url in sorted(listing.items()):
+        if data is None:
+            ok = re.match(template["pattern"], url, re.I)
+            expected = "template account"
+        elif name == template["name"]:
+            ok = re.match(template["pattern"], url, re.I)
+            expected = "template account"
+        else:
+            ok = re.match(deployment_pattern, url, re.I)
+            expected = "company organization (allowed_remote_pattern)"
+        results.append(("OK" if ok else "FAIL", f"remote {name}", url if ok else f"{url} does not match the {expected}"))
+    return results
+
+
+def _read_json_quiet(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def check_isolation(root: Path, home: Path = HOME) -> list:
+    """Rule 64: no auto memory, no global Claude content acting in every project."""
+    results = []
+    project = _read_json_quiet(Path(root) / ".claude/settings.json")
+    local = _read_json_quiet(Path(root) / ".claude/settings.local.json")
+    memory_off = project.get("autoMemoryEnabled") is False and local.get("autoMemoryEnabled") is not True \
+        and project.get("env", {}).get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"
+    results.append(("OK" if memory_off else "FAIL", "auto memory", "disabled in project settings and env" if memory_off
+                    else "auto memory must be off in .claude/settings.json (autoMemoryEnabled false and env) and not re-enabled locally"))
+    user = _read_json_quiet(home / ".claude/settings.json")
+    if user.get("autoMemoryEnabled", True) is not False:
+        results.append(("WARN", "auto memory (user)", "on at user level; project settings override it in harness sessions"))
+    claude_md = home / ".claude/CLAUDE.md"
+    if claude_md.is_file() and claude_md.read_text(encoding="utf-8", errors="ignore").strip():
+        results.append(("WARN", "global CLAUDE.md", f"{claude_md} applies to every project"))
+    for kind in ("skills", "agents"):
+        folder = home / ".claude" / kind
+        names = sorted(p.name for p in folder.iterdir() if not p.name.startswith(".")) if folder.is_dir() else []
+        if names:
+            results.append(("WARN", f"global {kind}", f"{len(names)} active in every project: {', '.join(names)}"))
+    servers = sorted((_read_json_quiet(home / ".claude.json").get("mcpServers") or {}).keys())
+    if servers:
+        results.append(("WARN", "global MCP servers", ", ".join(servers)))
+    plugins = sorted(k for k, v in (user.get("enabledPlugins") or {}).items() if v)
+    if plugins:
+        results.append(("WARN", "global plugins", ", ".join(plugins)))
+    hooks = sorted((user.get("hooks") or {}).keys())
+    if hooks:
+        results.append(("WARN", "global hooks", f"user hooks on {', '.join(hooks)} (the herdr integration hook is expected)"))
+    needle = re.compile("[\"']find-generic" + "-password[\"']")
+    readers = sorted(p.relative_to(root).as_posix() for p in Path(root).glob("scripts/**/*.py")
+                     if needle.search(p.read_text(encoding="utf-8")))
+    ok = readers == ["scripts/keychain.py"]
+    results.append(("OK" if ok else "FAIL", "keychain readers", "only scripts/keychain.py reads the keychain, inside the project namespace"
+                    if ok else f"unexpected keychain readers: {readers}"))
+    return results
+
+
+def check_settings(root: Path) -> list:
+    settings = _read_json_quiet(Path(root) / ".claude/settings.json")
+    problems = []
+    deny = settings.get("permissions", {}).get("deny", [])
+    problems += [f"missing deny rule {rule}" for rule in CORE_DENY if rule not in deny]
+    env = settings.get("env", {})
+    problems += [f"env {k} must be {v}" for k, v in CORE_ENV.items() if env.get(k) != v]
+    if not settings.get("sandbox", {}).get("enabled"):
+        problems.append("sandbox is off")
+    if not settings.get("permissions", {}).get("defaultMode"):
+        problems.append("no explicit permissions.defaultMode (step 0, A22)")
+    return [("FAIL" if problems else "OK", "harness settings", "; ".join(problems) or "deny rules, env, sandbox and mode present")]
+
+
+def check_workspace(root: Path, home: Path = HOME) -> list:
+    """Claude Code keys workspace trust by the git top level (live check, build step 1)."""
+    projects = _read_json_quiet(home / ".claude.json").get("projects") or {}
+    candidates = {str(Path(root).resolve())}
+    top = _git(Path(root), "rev-parse", "--show-toplevel").strip()
+    if top:
+        candidates.add(str(Path(top).resolve()))
+    if any((projects.get(c) or {}).get("hasTrustDialogAccepted") for c in candidates):
+        return [("OK", "workspace trust", "accepted")]
+    return [("WARN", "workspace trust", "start claude here once and accept the trust dialog; until then project allow rules are ignored")]
+
+
+def check_git_hooks(root: Path) -> list:
+    path = _git(root, "config", "--get", "core.hooksPath").strip()
+    if path == ".githooks":
+        return [("OK", "git hooks", "pre-commit runs the fast harness tests")]
+    return [("WARN", "git hooks", "run: git config core.hooksPath .githooks")]
+
+
+def check_dev_venv(root: Path) -> list:
+    ok = (Path(root) / ".venv/bin/python").is_file()
+    return [("OK" if ok else "WARN", "test venv", ".venv present" if ok else
+             "python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt")]
+
+
+def check_herdr(home: Path = HOME) -> list:
+    config = home / ".config/herdr/config.toml"
+    text = config.read_text(encoding="utf-8") if config.is_file() else ""
+    ok = re.search(r"\[ui\.toast\][^\[]*delivery\s*=\s*\"system\"", text, re.S) is not None
+    results = [("OK" if ok else "WARN", "herdr notifications", "[ui.toast] delivery = \"system\"" if ok
+                else "set [ui.toast] delivery = \"system\" in ~/.config/herdr/config.toml (step 0, B4)")]
+    if os.environ.get("HERDR_ENV") != "1":
+        results.append(("WARN", "herdr session", "not inside herdr; the superagent refuses to run a task outside herdr"))
+    return results
+
+
+def check_mobile(modules: list[str], runner=subprocess.run) -> list:
+    results = []
+    if "mobile-ios" in modules:
+        proc = runner(["/usr/sbin/DevToolsSecurity", "-status"], capture_output=True, text=True, timeout=20)
+        ok = "enabled" in (proc.stdout + proc.stderr).lower() and "disabled" not in (proc.stdout + proc.stderr).lower()
+        results.append(("OK" if ok else "FAIL", "Developer Tools security", "enabled" if ok else
+                        "disabled: run /usr/sbin/DevToolsSecurity -enable as an admin user without sudo (step 0, C2)"))
+    results.append(("WARN", "device health", "checked from build step 3 (gate 28)"))
+    return results
+
+
+def check_proxy(home: Path = HOME) -> list:
+    path = home / "Library/Application Support/com.proxyman.NSProxy/mcp-handshake.json"
+    if not path.is_file():
+        return [("WARN", "Proxyman MCP", "handshake file not found: enable MCP in Proxyman")]
+    mode = stat.S_IMODE(path.stat().st_mode)
+    return [("OK" if mode == 0o600 else "FAIL", "Proxyman MCP handshake", f"mode {oct(mode)} (expected 0o600, step 0 D5)")]
+
+
+def check_credentials(data: dict, runner=subprocess.run) -> list:
+    suffixes = sorted({s for c in data.get("test_commands", []) for s in c.get("secrets", {}).values()}
+                      | {p["keychain_service"] for p in data.get("provenance_sources", []) if p.get("keychain_service")})
+    results = []
+    for suffix in suffixes:
+        present = keychain.entry_exists(data, suffix, runner)
+        service = keychain.service_name(data, suffix)
+        results.append(("OK" if present else "FAIL", f"keychain {service}", "present" if present else
+                        "missing; add it yourself: " + keychain.ADD_HINT.format(service=service)))
+    return results
+
+
+def run(root: Path = ROOT, versions_only: bool = False) -> list:
+    root = Path(root)
+    results = check_python()
+    profile_results, data = check_profile(root)
+    results += profile_results
+    defaults = read_json(root / profile_mod.DEFAULTS)
+    modules = (data or defaults)["modules"]
+    results += check_versions(root, modules)
+    results += check_remotes(root, data, defaults)
+    if versions_only:
+        return results
+    results += check_settings(root) + check_isolation(root) + check_workspace(root) + check_git_hooks(root)
+    results += check_dev_venv(root) + check_herdr()
+    if {"mobile-ios", "mobile-android"} & set(modules):
+        results += check_mobile(modules)
+    if "proxy" in modules:
+        results += check_proxy()
+    if data:
+        results += check_credentials(data)
+    return results
+
+
+def render(results: list) -> tuple[str, int]:
+    lines = [f"{status} {name}: {detail}" for status, name, detail in results]
+    failed = sum(1 for status, _, _ in results if status == "FAIL")
+    lines.append(f"{failed} failed, {sum(1 for s, _, _ in results if s == 'WARN')} warnings")
+    return "\n".join(lines), int(failed > 0)

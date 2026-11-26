@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "requirements/<KEY>.json: the requirements registry, the test oracle (rule 58). Changed only by qa.py state.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "source_key", "source_type", "requirements"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "source_key": {"type": "string", "minLength": 1},
+    "source_type": {"enum": ["ticket", "document"]},
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text", "source", "approved_by", "status", "updated_at"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^([A-Z][A-Z0-9_]*-[1-9][0-9]*-AC[1-9][0-9]*|[A-Z0-9][A-Z0-9_-]*-R[1-9][0-9]*)$"},
+          "version": {"type": "integer", "minimum": 1},
+          "text": {"type": "string", "pattern": "(?i)\\bgiven\\b.*\\bwhen\\b.*\\bthen\\b"},
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["quote", "location"],
+            "properties": {
+              "quote": {"type": "string", "minLength": 1},
+              "location": {"type": "string", "minLength": 1},
+              "author": {"type": "string"},
+              "date": {"type": "string"},
+              "url": {"type": "string"}
+            }
+          },
+          "approved_by": {
+            "oneOf": [
+              {"type": "null"},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["person", "link"],
+                "properties": {"person": {"type": "string", "minLength": 1}, "link": {"type": "string", "minLength": 1}}
+              }
+            ]
+          },
+          "status": {"enum": ["accepted", "outdated", "ASSUMPTION", "removed"]},
+          "superseded_by": {"type": "string"},
+          "question": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "addressee"],
+            "properties": {"text": {"type": "string"}, "addressee": {"type": "string"}}
+          },
+          "computed_values": {"type": "object"},
+          "updated_at": {"type": "string", "format": "date"}
+        },
+        "allOf": [
+          {"if": {"properties": {"status": {"const": "accepted"}}}, "then": {"properties": {"approved_by": {"type": "object"}}}},
+          {"if": {"properties": {"status": {"const": "outdated"}}}, "then": {"required": ["superseded_by"]}},
+          {"if": {"properties": {"status": {"const": "ASSUMPTION"}}}, "then": {"required": ["question"]}}
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,158 @@
+"""Token, cost and time per role from Claude Code transcripts, and the run budget check (rule 44, gate 23).
+
+Sources (step 0, A17): main and pane sessions write ~/.claude/projects/<cwd-slug>/<session_id>.jsonl,
+background subagents write <session_id>/subagents/agent-<id>.jsonl with agentType in a .meta.json,
+and claude -p runs report total_cost_usd, which harness scripts append to <run>/usage-print.jsonl.
+Plan B when no transcript is found: the budget runs on elapsed time only.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from scripts.common import ROOT, iso, now_utc, parse_iso, read_json, write_json_atomic
+
+PROJECTS = Path.home() / ".claude" / "projects"
+
+
+def project_slug_dir(cwd: str, projects: Path = PROJECTS) -> Path:
+    return projects / re.sub(r"[/.]", "-", cwd)
+
+
+def prices(root: Path = ROOT) -> dict:
+    return read_json(Path(root) / "config/model-prices.json")
+
+
+def _model_prices(model: str, table: dict) -> dict | None:
+    model = table["aliases"].get(model, model)
+    for name, entry in table["models"].items():
+        if model == name or model.startswith(name):
+            return entry
+    return None
+
+
+def message_cost(model: str, usage: dict, table: dict) -> float | None:
+    entry = _model_prices(model, table)
+    if entry is None:
+        return None
+    cache = usage.get("cache_creation") or {}
+    write_1h = cache.get("ephemeral_1h_input_tokens", 0)
+    write_5m = cache.get("ephemeral_5m_input_tokens", usage.get("cache_creation_input_tokens", 0) - write_1h)
+    prompt = usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0) + write_5m + write_1h
+    rates = entry
+    if "long_prompt_threshold" in entry and prompt > entry["long_prompt_threshold"]:
+        rates = dict(entry, **entry["long"])
+    mult = table["cache_write_multipliers"]
+    cost = (usage.get("input_tokens", 0) * rates["input"]
+            + usage.get("output_tokens", 0) * rates["output"]
+            + usage.get("cache_read_input_tokens", 0) * rates["cache_read"]
+            + write_5m * rates["input"] * mult["5m"]
+            + write_1h * rates["input"] * mult["1h"])
+    return cost / 1_000_000
+
+
+def transcript_usage(path: Path, table: dict) -> dict:
+    """Sum usage of one transcript; streamed entries repeat a message ID, so the last one per ID counts."""
+    messages, times = {}, []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if entry.get("timestamp"):
+            times.append(entry["timestamp"])
+        message = entry.get("message") or {}
+        if entry.get("type") == "assistant" and message.get("usage") and message.get("id"):
+            messages[message["id"]] = (message.get("model", ""), message["usage"])
+    totals = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "tokens": 0, "cost_usd": 0.0,
+              "unpriced_models": [], "messages": len(messages), "minutes": 0.0}
+    for model, usage in messages.values():
+        totals["input"] += usage.get("input_tokens", 0)
+        totals["output"] += usage.get("output_tokens", 0)
+        totals["cache_read"] += usage.get("cache_read_input_tokens", 0)
+        totals["cache_write"] += usage.get("cache_creation_input_tokens", 0)
+        cost = message_cost(model, usage, table)
+        if cost is None:
+            if model not in totals["unpriced_models"]:
+                totals["unpriced_models"].append(model)
+        else:
+            totals["cost_usd"] += cost
+    totals["tokens"] = totals["input"] + totals["output"] + totals["cache_read"] + totals["cache_write"]
+    if len(times) > 1:
+        totals["minutes"] = (parse_iso(max(times)) - parse_iso(min(times))).total_seconds() / 60
+    return totals
+
+
+def _add(role_totals: dict, role: str, usage: dict, session: str) -> None:
+    slot = role_totals.setdefault(role, {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "tokens": 0,
+                                         "cost_usd": 0.0, "minutes": 0.0, "sessions": [], "unpriced_models": []})
+    for key in ("input", "output", "cache_read", "cache_write", "tokens", "cost_usd", "minutes"):
+        slot[key] += usage.get(key, 0)
+    slot["sessions"].append(session)
+    slot["unpriced_models"] = sorted(set(slot["unpriced_models"]) | set(usage.get("unpriced_models", [])))
+
+
+def collect(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> dict:
+    run_dir = Path(run_dir)
+    run = read_json(run_dir / "run.json")
+    table = prices(root)
+    roles: dict = {}
+    found = 0
+    for session in run.get("sessions", []):
+        path = Path(session["transcript"]) if session.get("transcript") else None
+        if path is None:
+            matches = list(projects.glob(f"*/{session['session_id']}.jsonl"))
+            path = matches[0] if matches else None
+        if path is None or not path.is_file():
+            continue
+        found += 1
+        _add(roles, session["role"], transcript_usage(path, table), session["session_id"])
+        sub_dir = path.parent / session["session_id"] / "subagents"
+        for sub in sorted(sub_dir.glob("agent-*.jsonl")) if sub_dir.is_dir() else []:
+            meta_path = sub.with_suffix(".meta.json")
+            meta = read_json(meta_path) if meta_path.is_file() else {}
+            _add(roles, meta.get("agentType", "subagent"), transcript_usage(sub, table), sub.stem)
+    print_log = run_dir / "usage-print.jsonl"
+    if print_log.is_file():
+        for line in print_log.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                entry = json.loads(line)
+                _add(roles, entry["role"], {"tokens": entry.get("tokens", 0), "cost_usd": entry.get("cost_usd", 0.0),
+                                            "minutes": entry.get("minutes", 0.0)}, entry.get("label", "claude -p"))
+                found += 1
+    elapsed = (now_utc() - parse_iso(run["created_at"])).total_seconds() / 60
+    totals = {
+        "tokens": sum(r["tokens"] for r in roles.values()),
+        "cost_usd": round(sum(r["cost_usd"] for r in roles.values()), 4),
+        "minutes": round(elapsed, 1),
+    }
+    for slot in roles.values():
+        slot["cost_usd"] = round(slot["cost_usd"], 4)
+        slot["minutes"] = round(slot["minutes"], 1)
+    return {"run_id": run["run_id"], "measured_at": iso(), "source": "transcripts" if found else "time_only",
+            "roles": roles, "totals": totals}
+
+
+def budget_check(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> tuple[dict, list[str]]:
+    """Write usage.json and the usage block of run.json; return the report and exceeded limits."""
+    from scripts import state
+
+    report = collect(run_dir, root, projects)
+    write_json_atomic(Path(run_dir) / "usage.json", report)
+    usage = {"tokens": int(report["totals"]["tokens"]), "cost_usd": float(report["totals"]["cost_usd"]),
+             "minutes": float(report["totals"]["minutes"]), "measured_at": report["measured_at"],
+             "source": report["source"]}
+    exceeded = state.set_budget_usage(run_dir, usage, root)
+    return report, exceeded
+
+
+def render(report: dict, exceeded: list[str]) -> str:
+    lines = [f"Usage for run {report['run_id']} (source: {report['source']}): {report['totals']['tokens']} tokens, "
+             f"${report['totals']['cost_usd']:.2f} list-price estimate, {report['totals']['minutes']} min elapsed"]
+    for role, slot in sorted(report["roles"].items()):
+        lines.append(f"  {role}: {slot['tokens']} tokens, ${slot['cost_usd']:.2f}, {len(slot['sessions'])} sessions"
+                     + (f", unpriced models {slot['unpriced_models']}" if slot["unpriced_models"] else ""))
+    if exceeded:
+        lines.append(f"BUDGET EXCEEDED: {', '.join(exceeded)}. Stop and ask the tester whether to continue (rule 44).")
+    return "\n".join(lines)

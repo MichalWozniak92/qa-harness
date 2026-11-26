@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "risk-acceptance.json: risk acceptances. They never change test statuses (brief section 7).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "revision", "acceptances"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "revision": {"type": "integer", "minimum": 1},
+    "acceptances": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["risk", "scope", "accepted_by", "accepted_at", "link"],
+        "properties": {
+          "risk": {"type": "string", "minLength": 1},
+          "scope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["cases", "platforms"],
+            "properties": {
+              "cases": {"type": "array", "items": {"type": "string"}},
+              "platforms": {"type": "array", "items": {"enum": ["ios", "android", "web", "api"]}}
+            }
+          },
+          "accepted_by": {"type": "string", "minLength": 1},
+          "accepted_at": {"type": "string", "format": "date-time"},
+          "link": {"type": "string"}
+        }
+      }
+    }
+  }
+}

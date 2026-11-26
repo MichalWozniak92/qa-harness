@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "proposals/<name>.json: a role's proposed change to a state file. qa.py state merge validates and applies it (rule 61).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "role", "created_at", "payload"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"enum": ["plan", "status"]},
+    "role": {"type": "string", "minLength": 1},
+    "created_at": {"type": "string", "format": "date-time"},
+    "base_revision": {"type": "integer", "minimum": 1, "description": "Revision of the target file the role read; a newer target rejects the proposal as stale."},
+    "summary": {"type": "string"},
+    "payload": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "status"}}},
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["updates"],
+            "properties": {
+              "updates": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "platform", "status"],
+                  "properties": {
+                    "id": {"type": "string", "pattern": "^L-[0-9a-f]{6,12}$"},
+                    "platform": {"enum": ["ios", "android", "web", "api"]},
+                    "status": {"enum": ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE"]},
+                    "subtype": {"type": "string"},
+                    "reason": {"type": "string"},
+                    "final": {"type": "boolean"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

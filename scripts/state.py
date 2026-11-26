@@ -1,0 +1,440 @@
+"""qa.py state: the only writer of run state files (rule 61).
+
+Roles write proposals (proposals/), executor results (results/) and requests (requests/) in the run
+folder. The superagent calls qa.py state, which validates them against the schemas, merges them into
+run.json, plan.json, run-results.json, created-records.jsonl and risk-acceptance.json, bumps the
+revision and records the merge. A per-run file lock serialises concurrent calls (for example qa.py stop
+from a second terminal).
+"""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+from pathlib import Path
+
+from scripts.common import ROOT, HarnessError, dumps, iso, read_json, write_json_atomic, write_text_atomic
+from scripts.jsonschema_lite import validate
+
+SCHEMAS = {
+    "run.json": "config/run.schema.json",
+    "plan.json": "config/plan.schema.json",
+    "run-results.json": "config/run-results.schema.json",
+    "risk-acceptance.json": "config/risk-acceptance.schema.json",
+}
+RECORD_SCHEMA = "config/created-records.schema.json"
+STEP_STATUSES = {"pending", "in_progress", "done", "skipped", "failed", "blocked"}
+RUN_STATUSES = {"active", "paused", "stopped", "closed"}
+FINAL_STEP = {"done", "skipped", "failed"}
+
+
+def schema(name: str, root: Path = ROOT) -> dict:
+    return read_json(Path(root) / name)
+
+
+def check(data, schema_path: str, label: str, root: Path = ROOT) -> None:
+    errors = validate(data, schema(schema_path, root))
+    if errors:
+        raise HarnessError(f"{label} is invalid:\n  " + "\n  ".join(errors[:20]))
+
+
+def load(run_dir: Path, name: str, root: Path = ROOT) -> dict:
+    data = read_json(Path(run_dir) / name)
+    check(data, SCHEMAS[name], name, root)
+    return data
+
+
+def save(run_dir: Path, name: str, data: dict, root: Path = ROOT) -> None:
+    data["revision"] = data.get("revision", 0) + 1
+    if name == "run.json":
+        data["updated_at"] = iso()
+    check(data, SCHEMAS[name], name, root)
+    write_json_atomic(Path(run_dir) / name, data)
+
+
+@contextlib.contextmanager
+def locked(run_dir: Path):
+    lock = Path(run_dir) / ".state.lock"
+    with open(lock, "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _run(run_dir: Path, root: Path):
+    return load(run_dir, "run.json", root)
+
+
+# --- run.json operations -------------------------------------------------------------------------
+
+def set_step(run_dir: Path, step_id: str, status: str, note: str | None = None, output: str | None = None,
+             root: Path = ROOT) -> dict:
+    if status not in STEP_STATUSES:
+        raise HarnessError(f"Step status must be one of {sorted(STEP_STATUSES)}")
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        step = next((s for s in run["steps"] if s["id"] == step_id), None)
+        if step is None:
+            raise HarnessError(f"Unknown step {step_id!r}; steps: {', '.join(s['id'] for s in run['steps'])}")
+        now = iso()
+        if status == "in_progress" and not step.get("started_at"):
+            step["started_at"] = now
+        if status in FINAL_STEP:
+            step["started_at"] = step.get("started_at") or now
+            step["finished_at"] = now
+        step["status"] = status
+        if note:
+            step["note"] = note
+        if output:
+            step.setdefault("outputs", []).append(output)
+        save(run_dir, "run.json", run, root)
+        return step
+
+
+def set_status(run_dir: Path, status: str, root: Path = ROOT) -> None:
+    if status not in RUN_STATUSES:
+        raise HarnessError(f"Run status must be one of {sorted(RUN_STATUSES)}")
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        run["status"] = status
+        save(run_dir, "run.json", run, root)
+
+
+def add_consent(run_dir: Path, action: str, scope: str, granted_by: str, note: str | None = None, root: Path = ROOT) -> dict:
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        entry = {"id": f"C{len(run['consents']) + 1}", "action": action, "scope": scope, "granted_by": granted_by,
+                 "granted_at": iso()}
+        if note:
+            entry["note"] = note
+        run["consents"].append(entry)
+        save(run_dir, "run.json", run, root)
+        return entry
+
+
+def has_consent(run: dict, action: str) -> bool:
+    return any(c["action"] == action for c in run.get("consents", []))
+
+
+def external_write(run_dir: Path, key: str, system: str | None = None, action: str | None = None,
+                   target: str | None = None, status: str = "planned", result: str | None = None,
+                   root: Path = ROOT) -> dict:
+    """Record a write outside the harness before it runs, then its outcome (rule 60). Planning is idempotent."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        entry = next((w for w in run["external_writes"] if w["key"] == key), None)
+        if entry is None:
+            if status != "planned":
+                raise HarnessError(f"External write {key!r} was never planned; plan it before running it (rule 60)")
+            if not (system and action and target):
+                raise HarnessError("Planning an external write needs --system, --action and --target")
+            entry = {"key": key, "system": system, "action": action, "target": target, "status": "planned",
+                     "planned_at": iso(), "done_at": None}
+            run["external_writes"].append(entry)
+        elif status != "planned":
+            entry["status"] = status
+            entry["done_at"] = iso()
+            if result:
+                entry["result"] = result
+        save(run_dir, "run.json", run, root)
+        return entry
+
+
+def _all_active_locks(root: Path, run_dir: Path) -> list[tuple[Path, dict]]:
+    base = Path(run_dir).resolve().parents[1]  # <artifact_root>/<task-KEY|discovery>/<run>
+    found = []
+    for run_json in base.glob("**/run.json"):
+        try:
+            data = json.loads(run_json.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if data.get("status") in {"active", "paused"}:
+            found += [(run_json.parent, lock) for lock in data.get("locks", [])]
+    return found
+
+
+def lock_resource(run_dir: Path, resource: str, kind: str, holder: str, root: Path = ROOT) -> dict:
+    for other, lock in _all_active_locks(root, run_dir):
+        if lock["resource"] == resource and (other.resolve() != Path(run_dir).resolve() or lock["holder"] != holder):
+            raise HarnessError(f"{resource} is locked by {lock['holder']} in run {other.name}")
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        entry = {"resource": resource, "kind": kind, "holder": holder, "since": iso()}
+        if not any(l["resource"] == resource for l in run["locks"]):
+            run["locks"].append(entry)
+            save(run_dir, "run.json", run, root)
+        return entry
+
+
+def unlock_resource(run_dir: Path, resource: str, root: Path = ROOT) -> None:
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        run["locks"] = [l for l in run["locks"] if l["resource"] != resource]
+        save(run_dir, "run.json", run, root)
+
+
+def add_session(run_dir: Path, role: str, session_id: str, kind: str, transcript: str | None = None,
+                root: Path = ROOT) -> None:
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        if not any(s["session_id"] == session_id for s in run["sessions"]):
+            entry = {"role": role, "session_id": session_id, "kind": kind, "started_at": iso()}
+            if transcript:
+                entry["transcript"] = transcript
+            run["sessions"].append(entry)
+            save(run_dir, "run.json", run, root)
+
+
+def failed_fix(run_dir: Path, root: Path = ROOT) -> int:
+    """Count failed fix attempts; at two, the superagent stops and proposes /clear with a better prompt (rule 34)."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        run["failed_fixes"] += 1
+        save(run_dir, "run.json", run, root)
+        return run["failed_fixes"]
+
+
+def set_budget_usage(run_dir: Path, usage: dict, root: Path = ROOT) -> list[str]:
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        run["budget"]["usage"] = usage
+        limits = run["budget"]["limits"]
+        exceeded = [k for k in ("tokens", "cost_usd", "minutes") if limits.get(k) is not None and usage[k] > limits[k]]
+        run["budget"]["exceeded"] = exceeded
+        save(run_dir, "run.json", run, root)
+        return exceeded
+
+
+# --- created-records.jsonl -----------------------------------------------------------------------
+
+def read_records(run_dir: Path, root: Path = ROOT) -> list[dict]:
+    path = Path(run_dir) / "created-records.jsonl"
+    records = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.strip():
+            record = json.loads(line)
+            check(record, RECORD_SCHEMA, f"created-records.jsonl line {number}", root)
+            records.append(record)
+    return records
+
+
+def record(run_dir: Path, fields: dict, root: Path = ROOT) -> dict:
+    """Add or update a created record by its idempotency key (rule 60)."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        records = read_records(run_dir, root)
+        existing = next((r for r in records if r["key"] == fields["key"]), None)
+        if existing is None:
+            entry = {"marker": f"qa-{run['run_id']}", "created_at": iso(), "state": "planned", "cleanup": "pending",
+                     "cleanup_at": None, "id": None}
+            entry.update({k: v for k, v in fields.items() if v is not None})
+            records.append(entry)
+        else:
+            entry = existing
+            entry.update({k: v for k, v in fields.items() if v is not None})
+            if fields.get("cleanup") and fields["cleanup"] != "pending":
+                entry["cleanup_at"] = iso()
+        for item in records:
+            check(item, RECORD_SCHEMA, "created record", root)
+        write_text_atomic(Path(run_dir) / "created-records.jsonl", "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+        return entry
+
+
+# --- risk acceptance -----------------------------------------------------------------------------
+
+def accept_risk(run_dir: Path, risk: str, cases: list[str], platforms: list[str], accepted_by: str, link: str,
+                root: Path = ROOT) -> dict:
+    with locked(run_dir):
+        data = load(run_dir, "risk-acceptance.json", root)
+        entry = {"risk": risk, "scope": {"cases": cases, "platforms": platforms}, "accepted_by": accepted_by,
+                 "accepted_at": iso(), "link": link}
+        data["acceptances"].append(entry)
+        save(run_dir, "risk-acceptance.json", data, root)
+        return entry
+
+
+# --- plan ----------------------------------------------------------------------------------------
+
+def _plan_view(run_dir: Path, plan: dict, run: dict) -> None:
+    from scripts.run_folder import render_plan_view
+    if run.get("issue"):
+        write_text_atomic(Path(run_dir) / f"task-{run['issue']}-test-plan.md", render_plan_view(plan, run["issue"]))
+
+
+def accept_plan(run_dir: Path, accepted_by: str, root: Path = ROOT) -> dict:
+    """Gate 4: the tester accepts the proposed plan. Settings make this command ask for confirmation."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        plan = load(run_dir, "plan.json", root)
+        if plan["status"] != "proposed":
+            raise HarnessError(f"Only a proposed plan can be accepted; plan status is {plan['status']}")
+        plan.update(status="accepted", accepted_by=accepted_by, accepted_at=iso())
+        save(run_dir, "plan.json", plan, root)
+        _plan_view(run_dir, plan, run)
+        return plan
+
+
+# --- merges --------------------------------------------------------------------------------------
+
+def _inside(run_dir: Path, path: Path, folder: str) -> Path:
+    path = Path(path)
+    if not path.is_absolute():
+        path = Path(run_dir) / path
+    path = path.resolve()
+    if path.parent != (Path(run_dir) / folder).resolve():
+        raise HarnessError(f"{path.name} must be a file directly in {folder}/ of the run")
+    return path
+
+
+def _record_merge(run: dict, source: Path, target: str, run_dir: Path, note: str = "") -> None:
+    entry = {"source": str(source.relative_to(Path(run_dir).resolve())), "target": target, "at": iso()}
+    if note:
+        entry["note"] = note
+    run["merges"].append(entry)
+
+
+def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
+    """Merge results/exec-<role>.json into run-results.json. Executors never edit run-results.json."""
+    run_dir = Path(run_dir).resolve()
+    source = _inside(run_dir, result_path, "results")
+    result = read_json(source)
+    check(result, "config/exec-result.schema.json", source.name, root)
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        if result["run_id"] != run["run_id"]:
+            raise HarnessError("Result belongs to another run")
+        plan = load(run_dir, "plan.json", root)
+        if plan["status"] != "accepted":
+            raise HarnessError("Results merge only into a run with an accepted plan (gate 4)")
+        cases = {c["id"]: c for c in plan["cases"]}
+        results = load(run_dir, "run-results.json", root)
+        index = {(s["id"], s["platform"]): s for s in results["scenarios"]}
+        for item in result["cases"]:
+            case = cases.get(item["id"])
+            if case is None:
+                raise HarnessError(f"{item['id']} is not in plan.json")
+            if result["platform"] not in case["platforms"]:
+                raise HarnessError(f"{item['id']} is not planned for {result['platform']}")
+            scenario = index.get((item["id"], result["platform"]))
+            if scenario is None:
+                scenario = {"id": item["id"], "platform": result["platform"]}
+                results["scenarios"].append(scenario)
+                index[(item["id"], result["platform"])] = scenario
+            if scenario.get("final"):
+                raise HarnessError(f"{item['id']} on {result['platform']} already has a final status")
+            scenario.update({
+                "title": case["title"], "classification": case["classification"], "status": item["status"],
+                "status_source": "executor", "final": False, "data_mode": scenario.get("data_mode", "Live"),
+                "assertion_scope": case["assertion_scope"], "evidence": item["evidence"],
+                "executed_by": item["executed_by"], "automation_status": case["automation"],
+                "build": result["device"]["build"], "batch": result["batch"], "expected": case["expected"],
+            })
+            if case["classification"] == "requirement":
+                scenario["requirement_id"] = case["basis"]
+            for key in ("subtype", "reason", "observed"):
+                if key in item:
+                    scenario[key] = item[key]
+            if item["status"] == "FAIL" and run["first_failure"] is None:
+                attempt = item["attempts"][-1]
+                run["first_failure"] = {"case_id": item["id"], "step": attempt.get("first_failure_step", "unknown"),
+                                        "at": attempt["end"]}
+        save(run_dir, "run-results.json", results, root)
+        _record_merge(run, source, "run-results.json", run_dir, f"{len(result['cases'])} cases, {len(result['returned'])} returned")
+        save(run_dir, "run.json", run, root)
+        return {"merged": len(result["cases"]), "returned": result["returned"], "carry_over": result["carry_over"]}
+
+
+def merge_proposal(run_dir: Path, proposal_path: Path, root: Path = ROOT) -> dict:
+    run_dir = Path(run_dir).resolve()
+    source = _inside(run_dir, proposal_path, "proposals")
+    proposal = read_json(source)
+    check(proposal, "config/proposal.schema.json", source.name, root)
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        if proposal["kind"] == "plan":
+            target = "plan.json"
+            plan = load(run_dir, target, root)
+            if plan["status"] == "accepted":
+                raise HarnessError("The plan is already accepted; a change needs a new proposal round with the tester")
+            _stale(proposal, plan)
+            payload = dict(proposal["payload"])
+            for fixed in ("schema_version", "revision", "run_id", "issue", "status", "accepted_by", "accepted_at"):
+                payload.pop(fixed, None)
+            plan.update(payload)
+            plan["status"] = "proposed"
+            save(run_dir, target, plan, root)
+            _plan_view(run_dir, plan, run)
+            outcome = {"target": target, "cases": len(plan["cases"])}
+        else:
+            target = "run-results.json"
+            results = load(run_dir, target, root)
+            _stale(proposal, results)
+            index = {(s["id"], s["platform"]): s for s in results["scenarios"]}
+            for update in proposal["payload"]["updates"]:
+                scenario = index.get((update["id"], update["platform"]))
+                if scenario is None:
+                    raise HarnessError(f"{update['id']} on {update['platform']} has no executor result yet")
+                scenario["status"] = update["status"]
+                scenario["status_source"] = "verifier" if proposal["role"] == "verifier" else "tester"
+                scenario["final"] = bool(update.get("final"))
+                for key in ("subtype", "reason"):
+                    if key in update:
+                        scenario[key] = update[key]
+            save(run_dir, target, results, root)
+            outcome = {"target": target, "updates": len(proposal["payload"]["updates"])}
+        _record_merge(run, source, target, run_dir, proposal.get("summary", ""))
+        save(run_dir, "run.json", run, root)
+        return outcome
+
+
+def _stale(proposal: dict, target: dict) -> None:
+    base = proposal.get("base_revision")
+    if base is not None and base != target["revision"]:
+        raise HarnessError(f"Stale proposal: written against revision {base}, target is at {target['revision']}")
+
+
+# --- requests ------------------------------------------------------------------------------------
+
+def list_requests(run_dir: Path, root: Path = ROOT, status: str = "open") -> list[tuple[str, dict]]:
+    found = []
+    for path in sorted((Path(run_dir) / "requests").glob("*.json")):
+        data = read_json(path)
+        check(data, "config/request.schema.json", path.name, root)
+        if status is None or data["status"] == status:
+            found.append((path.name, data))
+    return found
+
+
+def resolve_request(run_dir: Path, name: str, status: str, resolution: str, root: Path = ROOT) -> dict:
+    path = _inside(Path(run_dir).resolve(), Path("requests") / name, "requests")
+    data = read_json(path)
+    check(data, "config/request.schema.json", name, root)
+    if status not in {"done", "rejected"}:
+        raise HarnessError("A request resolves as done or rejected")
+    data.update(status=status, resolution=resolution)
+    check(data, "config/request.schema.json", name, root)
+    write_json_atomic(path, data)
+    return data
+
+
+def summary(run_dir: Path, root: Path = ROOT) -> str:
+    run = _run(run_dir, root)
+    plan = load(run_dir, "plan.json", root)
+    results = load(run_dir, "run-results.json", root)
+    steps = ", ".join(f"{s['id']}={s['status']}" for s in run["steps"])
+    budget = run["budget"]
+    lines = [
+        f"Run {run['run_id']} ({run['mode']}, {run['status']}) issue={run['issue']} platforms={','.join(run['platforms']) or '-'}",
+        f"Steps: {steps}",
+        f"Plan: {plan['status']}, {len(plan['cases'])} cases; results: {len(results['scenarios'])} scenarios",
+        f"Budget: {budget['usage']['tokens']} tokens, ${budget['usage']['cost_usd']:.2f}, {budget['usage']['minutes']:.0f} min"
+        f" of limits {budget['limits']}" + (f"; EXCEEDED {budget['exceeded']}" if budget["exceeded"] else ""),
+        f"Open requests: {len(list_requests(run_dir, root))}; consents: {len(run['consents'])}; locks: {len(run['locks'])}",
+    ]
+    return "\n".join(lines)
+
+
+def to_json(data) -> str:
+    return dumps(data)

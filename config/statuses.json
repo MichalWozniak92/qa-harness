@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "description": "The single status dictionary for plan.json, run-results.json, executor results, reports, comments and the execution ledger (brief section 7). Schemas copy these values; tests/test_schemas.py keeps them in sync.",
+  "statuses": {
+    "PASS": {
+      "meaning": "Confirmed agreement with the oracle, with evidence (rule 2).",
+      "example": "Assertion text found in the accessibility tree and, for ui+state, the effect checked.",
+      "requires": ["evidence"],
+      "subtypes": []
+    },
+    "FAIL": {
+      "meaning": "Observed disagreement with the oracle, with evidence.",
+      "example": "A detected defect.",
+      "requires": ["evidence"],
+      "subtypes": []
+    },
+    "BLOCKED": {
+      "meaning": "An obstacle prevented execution; record the attempts and what would unblock it (rule 10).",
+      "example": "Disconnected phone, unavailable service (gate 31).",
+      "requires": ["reason", "unblock"],
+      "subtypes": []
+    },
+    "INCONCLUSIVE": {
+      "meaning": "An observation without grounds for a verdict.",
+      "example": "An unresolved requirement.",
+      "requires": ["reason", "subtype"],
+      "subtypes": ["no_evidence", "clarification_needed"]
+    },
+    "NOT_RUN": {
+      "meaning": "Not executed, with a reason.",
+      "example": "A case cut from scope with its risk recorded (rule 56).",
+      "requires": ["reason", "subtype"],
+      "subtypes": ["out_of_scope", "over_budget", "over_time", "batch_limit", "skipped_by_tester"]
+    },
+    "NOT_APPLICABLE": {
+      "meaning": "The case does not apply to this platform or configuration, with a reason.",
+      "example": "An iOS-only feature.",
+      "requires": ["reason"],
+      "subtypes": []
+    }
+  },
+  "executed_by": ["agent", "maestro", "playwright", "api-framework", "tester"],
+  "executed_by_labels": {
+    "agent": "Agent",
+    "maestro": "Maestro",
+    "playwright": "Playwright",
+    "api-framework": "API framework",
+    "tester": "Tester (profile tester.name when set)"
+  },
+  "data_modes": ["Live", "Mocked FE", "Mixed"],
+  "assertion_scopes": ["ui", "ui+state"],
+  "classifications": ["requirement", "extended"],
+  "risk_acceptance_note": "Risk acceptance is not a status. It lives in risk-acceptance.json and reports show it in a separate section."
+}

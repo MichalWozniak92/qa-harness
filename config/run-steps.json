@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "description": "Step templates for run.json per run kind (brief section 3). qa.py start copies them; qa.py state step updates them.",
+  "kinds": {
+    "task": [
+      {"id": "scope", "name": "Scope: platforms, plan level, time box", "owner": "superagent"},
+      {"id": "prepare", "name": "Preparation: sync, requirements, provenance, devices, env check, existing cases", "owner": "superagent"},
+      {"id": "plan", "name": "Plan and acceptance (gate 4)", "owner": "planner"},
+      {"id": "execute", "name": "Execution: automation first, then agent, then tester batch", "owner": "superagent"},
+      {"id": "verify_report", "name": "Verification and report", "owner": "verifier"},
+      {"id": "maintain", "name": "Maintenance: change list, regression delta, candidates (gate 19)", "owner": "superagent"},
+      {"id": "close", "name": "Closure: cleanup, panes closed, /rename and /clear proposed", "owner": "superagent"}
+    ],
+    "discovery": [
+      {"id": "stage", "name": "Project stage", "owner": "superagent"},
+      {"id": "data_policy", "name": "Client AI and data policy confirmed before any reading", "owner": "superagent"},
+      {"id": "recon", "name": "Reconnaissance of repo, tickets and doctor --detect", "owner": "superagent"},
+      {"id": "materials", "name": "Materials requested and ingested", "owner": "superagent"},
+      {"id": "integrations", "name": "Integrations checked with one small read each (gate 1)", "owner": "superagent"},
+      {"id": "static_analysis", "name": "Code map and static analysis", "owner": "static-analysis"},
+      {"id": "interview", "name": "Interview and profile", "owner": "superagent"},
+      {"id": "test_plan", "name": "Business test plan draft and review", "owner": "planner"}
+    ],
+    "review": [
+      {"id": "scope", "name": "Scope of the review", "owner": "superagent"},
+      {"id": "requirements_review", "name": "Requirements review with citations", "owner": "requirements"},
+      {"id": "registry", "name": "Accepted entries written to the requirements registry", "owner": "superagent"}
+    ],
+    "static": [
+      {"id": "scope", "name": "Scope: documents, code or diff", "owner": "superagent"},
+      {"id": "static_analysis", "name": "Static analysis findings with references", "owner": "static-analysis"}
+    ]
+  },
+  "modes": {
+    "lite": "task",
+    "full": "task",
+    "retest": "task",
+    "regression": "task",
+    "automation": "task",
+    "review": "review",
+    "static": "static",
+    "discovery": "discovery"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "$comment": "Extra settings for herdr pane sessions, passed with --settings on top of .claude/settings.json (build step 3 wires it into herdr_ctl.sh, which also sets QA_ROLE, QA_MAX_TOOL_CALLS and QA_CONTEXT_THRESHOLD_PCT and passes --permission-mode, --model and --disallowedTools). With QA_ROLE set, the PreToolUse guard applies the loop guard and the context and tool-call limits (rule 65).",
+  "autoMemoryEnabled": false,
+  "permissions": {
+    "deny": [
+      "Agent",
+      "Bash(check-tests push:*)",
+      "Bash(npx check-tests:*)",
+      "Bash(security:*)",
+      "Read(./.local/**)",
+      "Read(**/source/raw/**)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false
+  }
+}

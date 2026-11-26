@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fast harness tests before every commit (brief section 14). Enable once: git config core.hooksPath .githooks
+ROOT="$(git rev-parse --show-toplevel)"
+PY="$ROOT/.venv/bin/python"
+if [ ! -x "$PY" ]; then
+  echo "pre-commit: .venv missing; run: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
+  exit 1
+fi
+cd "$ROOT" && "$PY" -m pytest -q -m "not slow" --no-cov -p no:cacheprovider

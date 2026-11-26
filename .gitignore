@@ -1,2 +1,27 @@
 .DS_Store
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.venv/
+node_modules/
+*.log
+
+# Secrets and client data (deny rules and the sandbox keep roles out of .local/)
+.env
+.env.*
+!.env.example
+.local/
+*.local.json
+*.local.toml
+*.local.md
+*.local.txt
+
+# Builds, worktrees, caches (roles may read .cache/)
+.cache/
+
+# Private run folders and the design inbox
+runs/
+design-inbox/

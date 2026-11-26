@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "project_name": "",
+  "project_slug": "",
+  "project_stage": null,
+  "tester": {
+    "name": ""
+  },
+  "modules": ["core", "discovery", "test-data", "postman", "automation"],
+  "artifact_language": "en",
+  "ai_policy": {
+    "confirmed": false,
+    "confirmed_by": null,
+    "confirmed_at": null,
+    "code": "unconfirmed",
+    "documents": "unconfirmed",
+    "recordings": "unconfirmed",
+    "network_traffic": "unconfirmed",
+    "screenshots": "unconfirmed",
+    "ticket_text": "unconfirmed"
+  },
+  "environments": [],
+  "default_environment": null,
+  "production_markers": ["prod", "production", "live"],
+  "artifact_root": "runs",
+  "source_policy": "feature-branch",
+  "default_test_context": {
+    "feature_config": "default",
+    "language": "en",
+    "authentication": "authenticated",
+    "entry_point": "home"
+  },
+  "allowed_remote_pattern": "^(git@github\\.com:|https://github\\.com/)DroidsOnRoids/[A-Za-z0-9._-]+?(\\.git)?$",
+  "template_remote": {
+    "name": "template",
+    "pattern": "^(git@github\\.com:|https://github\\.com/)MichalWozniak92/[A-Za-z0-9._-]+?(\\.git)?$",
+    "branch": "main"
+  },
+  "tracker": {
+    "type": "jira",
+    "site": "",
+    "cloud_id": "",
+    "project_key": "",
+    "issue_key_pattern": "",
+    "jql_scope": "",
+    "comment_format": "markdown",
+    "jira_comment_publish": "draft",
+    "mcp_search_max_results": 50
+  },
+  "ac_location": {
+    "type": "description_section",
+    "value": "Acceptance Criteria"
+  },
+  "jira_sync_window_months": 24,
+  "db_max_staleness_hours": 4,
+  "stats_max_rows": 50,
+  "enrich_issue_types": ["Bug"],
+  "enrich_backfill_limit": 500,
+  "enrich_batch_size": 20,
+  "enrich_budget_usd": null,
+  "retest_statuses": [],
+  "ui_work_labels": [],
+  "testomatio": {
+    "project_id": ""
+  },
+  "postman": {
+    "workspace_id": ""
+  },
+  "proxyman": {
+    "port": 9090
+  },
+  "platforms": {
+    "ios": {
+      "app_ids": {},
+      "simulator_build": {
+        "workspace": "",
+        "project": "",
+        "scheme": "",
+        "configuration": "",
+        "destination": "generic/platform=iOS Simulator"
+      },
+      "settings_language": "en"
+    },
+    "android": {
+      "app_ids": {}
+    }
+  },
+  "web": {
+    "base_urls": {},
+    "allowed_hosts": [],
+    "browsers": ["chromium"]
+  },
+  "api": {
+    "base_urls": {},
+    "allowed_hosts": [],
+    "allowed_write_methods": [],
+    "framework": null,
+    "redact_keys": ["password", "token", "secret", "authorization", "cookie", "apikey", "api_key", "refresh_token", "access_token"]
+  },
+  "ios_settings_labels": {
+    "en": {
+      "wifi": "Wi-Fi",
+      "configure_proxy": "Configure Proxy",
+      "proxy_manual": "Manual",
+      "proxy_off": "Off",
+      "proxy_server": "Server",
+      "proxy_port": "Port",
+      "save": "Save",
+      "accessibility": "Accessibility",
+      "touch": "Touch",
+      "assistive_touch": "AssistiveTouch"
+    }
+  },
+  "validator_labels": {
+    "open_risks": "Open risks",
+    "executed_by": "Executed by",
+    "known_and_accepted": "Known and accepted",
+    "requirement_failure": "Requirement failure",
+    "extended_failure": "Extended test plan failure",
+    "mocked_fe": "Mocked FE",
+    "unverified": "UNVERIFIED",
+    "assumption": "ASSUMPTION"
+  },
+  "critical_paths": [],
+  "env_dependencies": [],
+  "provenance_sources": [],
+  "device_health": {
+    "battery_min_pct": 30,
+    "free_space_min_gb": 2,
+    "os_versions": {
+      "ios": [],
+      "android": []
+    },
+    "require_developer_mode": true,
+    "require_runner_signature_valid": true,
+    "require_unlocked": true,
+    "require_connection": true
+  },
+  "test_commands": [],
+  "regression_criteria": [
+    "P0 and P1 cases on critical paths from the profile",
+    "Area with a defect history",
+    "Component used by many features",
+    "Verification of a fixed defect",
+    "Legal, payment and personal-data areas"
+  ],
+  "scenario_limit": null,
+  "run_budget": {
+    "tokens": null,
+    "cost_usd": null,
+    "minutes": null
+  },
+  "batch_limits": {},
+  "context_threshold_pct": 60,
+  "suite_pr_max_minutes": null,
+  "artifact_keep_on_pass": "critical",
+  "retention_days": 30,
+  "eval_k": 3,
+  "traces_pass_sample": 5,
+  "figma_export": "manual",
+  "lucid_links": [],
+  "miro_links": []
+}

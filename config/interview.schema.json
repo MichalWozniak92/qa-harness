@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Interview answers that /qa-init collects and qa.py init applies. No secrets: credentials stay in the keychain.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["project_name", "project_slug", "project_stage", "platforms", "ai_policy", "environments", "default_environment", "run_budget"],
+  "properties": {
+    "project_name": {"type": "string", "minLength": 1},
+    "project_slug": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"},
+    "project_stage": {"enum": ["pre-development", "development", "stabilization", "maintenance"]},
+    "tester_name": {"type": "string"},
+    "platforms": {"type": "array", "items": {"enum": ["ios", "android", "web", "api"]}, "uniqueItems": true},
+    "automation": {"type": "boolean", "default": true},
+    "design": {"type": "boolean", "default": false},
+    "ux_a11y": {"type": "boolean", "default": false},
+    "miro_links": {"type": "array", "items": {"type": "string"}},
+    "lucid_links": {"type": "array", "items": {"type": "string"}},
+    "ai_policy": {"type": "object"},
+    "environments": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "default_environment": {"type": "string"},
+    "run_budget": {"type": "object"},
+    "profile": {"type": "object", "description": "Any other profile fields (tracker, ac_location, critical_paths, env_dependencies, test_commands, ...)."}
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "autoMemoryEnabled": false,
+  "env": {
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+    "CLAUDE_CODE_FORK_SUBAGENT": "0",
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1",
+    "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false"
+  },
+  "permissions": {
+    "defaultMode": "auto",
+    "allow": [
+      "Bash(python3 qa.py doctor:*)",
+      "Bash(python3 qa.py start:*)",
+      "Bash(python3 qa.py stats:*)",
+      "Bash(python3 qa.py budget:*)",
+      "Bash(python3 qa.py version)",
+      "Bash(python3 qa.py state show:*)",
+      "Bash(python3 qa.py state step:*)",
+      "Bash(python3 qa.py state merge:*)",
+      "Bash(python3 qa.py state requests:*)",
+      "Bash(python3 qa.py state session:*)",
+      "Bash(python3 qa.py state lock:*)",
+      "Bash(python3 qa.py state unlock:*)",
+      "Bash(python3 qa.py state record:*)",
+      "Bash(python3 qa.py state external-write:*)",
+      "Bash(python3 qa.py state failed-fix:*)",
+      "Bash(python3 qa.py update --check)",
+      "Write(./runs/**)",
+      "Edit(./runs/**)"
+    ],
+    "ask": [
+      "Bash(python3 qa.py state consent:*)",
+      "Bash(python3 qa.py state accept-plan:*)",
+      "Bash(python3 qa.py state accept-risk:*)",
+      "Bash(python3 qa.py state status:*)",
+      "Bash(python3 qa.py state resolve-request:*)",
+      "Bash(python3 qa.py init:*)",
+      "Bash(python3 qa.py upgrade:*)",
+      "Bash(git push:*)"
+    ],
+    "deny": [
+      "Agent(fork)",
+      "Bash(security find-generic-password:*)",
+      "Bash(security find-internet-password:*)",
+      "Bash(security dump-keychain:*)",
+      "Bash(security export:*)",
+      "Read(./.local/**)",
+      "Edit(./.local/**)",
+      "Write(./.local/**)",
+      "Read(./.env.local)",
+      "Edit(./.env.local)",
+      "Write(./.env.local)",
+      "Read(**/source/raw/**)",
+      "Edit(**/source/raw/**)",
+      "Write(**/source/raw/**)",
+      "Edit(./.claude/settings.json)",
+      "Write(./.claude/settings.json)",
+      "Edit(./.claude/settings.local.json)",
+      "Write(./.claude/settings.local.json)",
+      "Edit(./.claude/hooks/**)",
+      "Write(./.claude/hooks/**)",
+      "Edit(./scripts/guards.py)",
+      "Write(./scripts/guards.py)",
+      "Edit(./scripts/keychain.py)",
+      "Write(./scripts/keychain.py)",
+      "Edit(./scripts/secrets_exec.py)",
+      "Write(./scripts/secrets_exec.py)",
+      "Edit(./config/roles.json)",
+      "Write(./config/roles.json)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": false,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": [
+      "python3 qa.py",
+      "python3 scripts/secrets_exec.py"
+    ],
+    "filesystem": {
+      "denyRead": ["./.local", "./.env.local"],
+      "denyWrite": ["./.claude/settings.json", "./.claude/hooks", "./scripts/guards.py", "./scripts/keychain.py",
+                    "./scripts/secrets_exec.py", "./config/roles.json", "./.githooks"]
+    },
+    "network": {
+      "allowedDomains": ["github.com", "localhost", "127.0.0.1"]
+    }
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/statusline.py\""
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/pre_tool_use.py\"", "timeout": 20}]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/post_tool_use.py\"", "timeout": 60}]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [{"type": "command", "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_start.py\"", "timeout": 10}]
+      }
+    ]
+  }
+}

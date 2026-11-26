@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "run-results.json v2: merged results of a run. Changed only by qa.py state (rule 61).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "revision", "run_id", "issue", "scope", "requirements", "context", "timing", "limitations", "open_risks", "scenarios"],
+  "$defs": {
+    "status": {"enum": ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE"]}
+  },
+  "properties": {
+    "schema_version": {"const": 2},
+    "revision": {"type": "integer", "minimum": 1},
+    "run_id": {"type": "string"},
+    "issue": {"type": ["string", "null"]},
+    "issue_title": {"type": "string"},
+    "scope": {"type": "string"},
+    "test_plan": {"type": ["string", "null"]},
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "source"],
+        "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "source": {"type": "string"}}
+      }
+    },
+    "context": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "value", "verification"],
+        "properties": {
+          "label": {"type": "string"},
+          "value": {"type": "string"},
+          "verification": {"enum": ["verified", "unverified", "stated_by_tester"]}
+        }
+      }
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actual", "estimated"],
+      "properties": {"actual": {"type": "string"}, "estimated": {"type": "string"}}
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}},
+    "open_risks": {"type": "array", "items": {"type": "string"}},
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "platform", "title", "classification", "status", "data_mode", "assertion_scope", "evidence", "executed_by"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^L-[0-9a-f]{6,12}$"},
+          "platform": {"enum": ["ios", "android", "web", "api"]},
+          "title": {"type": "string"},
+          "classification": {"enum": ["requirement", "extended"]},
+          "requirement_id": {"type": "string"},
+          "source": {"type": "string"},
+          "expected": {"type": "string"},
+          "observed": {"type": "string"},
+          "status": {"$ref": "#/$defs/status"},
+          "subtype": {"type": "string"},
+          "reason": {"type": "string"},
+          "status_source": {"enum": ["executor", "verifier", "tester"]},
+          "final": {"type": "boolean"},
+          "data_mode": {"enum": ["Live", "Mocked FE", "Mixed"]},
+          "assertion_scope": {"enum": ["ui", "ui+state"]},
+          "evidence": {"type": "array", "items": {"type": "string"}},
+          "executed_by": {"enum": ["agent", "maestro", "playwright", "api-framework", "tester"]},
+          "automation_status": {"enum": ["full", "partial", "none"]},
+          "build": {"type": "string"},
+          "batch": {"type": "integer"},
+          "timing": {"type": "object"},
+          "open_questions": {"type": "array", "items": {"type": "string"}},
+          "defects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["jira_key"],
+              "properties": {"jira_key": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*-[1-9][0-9]*$"}, "linked_at": {"type": "string"}}
+            }
+          },
+          "retest_of": {"type": ["string", "null"]},
+          "mock": {"type": "object"}
+        }
+      }
+    }
+  }
+}

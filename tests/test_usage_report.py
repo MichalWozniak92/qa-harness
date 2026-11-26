@@ -1,0 +1,73 @@
+import json
+
+import pytest
+
+from scripts import state, usage_report
+from scripts.common import read_json
+
+
+def assistant(msg_id, model, usage, ts="2026-11-26T10:00:00Z"):
+    return json.dumps({"type": "assistant", "timestamp": ts, "message": {"id": msg_id, "model": model, "usage": usage}})
+
+
+def write_transcript(path, lines):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\nnot json\n", encoding="utf-8")
+
+
+def test_message_cost_uses_cache_ttl_and_haiku_long_prompt_rates(deployed):
+    table = usage_report.prices(deployed)
+    usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "cache_read_input_tokens": 1_000_000,
+             "cache_creation_input_tokens": 2_000_000,
+             "cache_creation": {"ephemeral_1h_input_tokens": 1_000_000, "ephemeral_5m_input_tokens": 1_000_000}}
+    # opus: 4 + 20 + 0.2 + 4*1.25 + 4*2
+    assert usage_report.message_cost("claude-opus-5-5", usage, table) == pytest.approx(37.2)
+    assert usage_report.message_cost("sonnet", {"output_tokens": 1_000_000}, table) == pytest.approx(10.0)
+    short = {"input_tokens": 1000, "output_tokens": 1000}
+    long = {"input_tokens": 200_000, "output_tokens": 1000}
+    assert usage_report.message_cost("claude-haiku-5-5", short, table) == pytest.approx((1000 * 0.1 + 1000 * 0.5) / 1e6)
+    assert usage_report.message_cost("claude-haiku-5-5", long, table) == pytest.approx((200_000 * 0.5 + 1000 * 2.5) / 1e6)
+    assert usage_report.message_cost("gpt-x", short, table) is None
+
+
+def test_collect_per_role_with_subagents_print_runs_and_budget(run_dir, deployed, tmp_path):
+    projects = tmp_path / "projects"
+    main = projects / "-slug" / "s-main.jsonl"
+    usage = {"input_tokens": 10, "output_tokens": 100, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 0}
+    write_transcript(main, [assistant("m1", "claude-opus-5-5", usage, "2026-11-26T10:00:00Z"),
+                            assistant("m1", "claude-opus-5-5", usage, "2026-11-26T10:00:01Z"),  # streamed duplicate
+                            assistant("m2", "claude-unknown", usage, "2026-11-26T10:30:00Z")])
+    sub = projects / "-slug" / "s-main" / "subagents" / "agent-a1.jsonl"
+    write_transcript(sub, [assistant("x1", "claude-sonnet-5-5", {"input_tokens": 5, "output_tokens": 5})])
+    sub.with_suffix(".meta.json").write_text(json.dumps({"agentType": "verifier"}))
+    other = projects / "-slug" / "s-pane.jsonl"
+    write_transcript(other, [assistant("p1", "claude-sonnet-5-5", {"input_tokens": 1, "output_tokens": 1})])
+    state.add_session(run_dir, "superagent", "s-main", "main", root=deployed)
+    state.add_session(run_dir, "exec-ios", "s-pane", "pane", str(other), deployed)
+    state.add_session(run_dir, "exec-android", "s-missing", "pane", root=deployed)
+    (run_dir / "usage-print.jsonl").write_text(json.dumps({"role": "enrichment", "cost_usd": 0.01, "tokens": 500}) + "\n\n")
+    report = usage_report.collect(run_dir, deployed, projects)
+    roles = report["roles"]
+    assert report["source"] == "transcripts"
+    assert roles["superagent"]["tokens"] == 2 * 1110 and roles["superagent"]["unpriced_models"] == ["claude-unknown"]
+    assert roles["superagent"]["minutes"] == pytest.approx(30.0, abs=0.1)
+    assert roles["verifier"]["tokens"] == 10 and roles["exec-ios"]["tokens"] == 2 and roles["enrichment"]["tokens"] == 500
+    assert "exec-android" not in roles
+    report, exceeded = usage_report.budget_check(run_dir, deployed, projects)
+    assert exceeded == [] and read_json(run_dir / "usage.json")["run_id"] == run_dir.name
+    run = state.load(run_dir, "run.json", deployed)
+    assert run["budget"]["usage"]["tokens"] == report["totals"]["tokens"] and run["budget"]["usage"]["source"] == "transcripts"
+    text = usage_report.render(report, ["cost_usd"])
+    assert "BUDGET EXCEEDED: cost_usd" in text and "unpriced models" in text
+
+
+def test_time_only_plan_b_and_exceeded_budget(run_dir, deployed, tmp_path):
+    report = usage_report.collect(run_dir, deployed, tmp_path / "none")
+    assert report["source"] == "time_only" and report["totals"]["tokens"] == 0
+    run = read_json(run_dir / "run.json")
+    run["budget"]["limits"]["minutes"] = 1
+    run["created_at"] = "2026-01-01T00:00:00Z"
+    (run_dir / "run.json").write_text(json.dumps(run))
+    _, exceeded = usage_report.budget_check(run_dir, deployed, tmp_path / "none")
+    assert exceeded == ["minutes"]
+    assert usage_report.project_slug_dir("/a/b.c", tmp_path).name == "-a-b-c"

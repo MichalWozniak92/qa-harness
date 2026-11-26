@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One line of created-records.jsonl: a record a run created outside the harness (rule 60).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "key", "case_id", "environment", "marker", "created_at", "state", "cleanup"],
+  "properties": {
+    "type": {"type": "string", "minLength": 1},
+    "key": {"type": "string", "minLength": 1, "description": "Idempotency key, written before the action runs."},
+    "id": {"type": ["string", "null"], "description": "Record ID once known."},
+    "case_id": {"type": "string", "pattern": "^L-[0-9a-f]{6,12}$"},
+    "step": {"type": "string"},
+    "environment": {"type": "string"},
+    "marker": {"type": "string", "pattern": "^qa-[0-9]{8}T[0-9]{6}Z(-[a-z0-9]{4})?$"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "state": {"enum": ["planned", "created", "failed"]},
+    "cleanup": {"enum": ["pending", "deleted", "listed_for_tester", "kept"]},
+    "cleanup_at": {"type": ["string", "null"], "format": "date-time"}
+  }
+}

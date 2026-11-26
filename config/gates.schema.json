@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "config/gates.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "implemented_through_step",
+    "gates"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "implemented_through_step": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9
+    },
+    "gates": {
+      "type": "array",
+      "minItems": 31,
+      "maxItems": 31,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "number",
+          "name",
+          "when",
+          "condition",
+          "owner",
+          "automation",
+          "modules",
+          "build_step"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "when": {
+            "type": "string"
+          },
+          "condition": {
+            "type": "string",
+            "minLength": 1
+          },
+          "owner": {
+            "type": "string"
+          },
+          "automation": {
+            "enum": [
+              "yes",
+              "partial",
+              "no"
+            ]
+          },
+          "modules": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "build_step": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9
+          },
+          "script": {
+            "type": "string",
+            "pattern": "^scripts/"
+          },
+          "test": {
+            "type": "string",
+            "pattern": "^tests/test_[a-z0-9_]+\\.py$"
+          }
+        }
+      }
+    }
+  }
+}
