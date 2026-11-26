@@ -494,7 +494,7 @@ def test_postman_client_sync_and_errors():
     assert client.workspaces()[0]["id"] == "w1"
 
 
-def test_ingest_applies_the_project_data_rules(deployed):
+def test_ingest_applies_the_project_data_rules(deployed, tmp_path):
     from scripts import docs_ingest
     project = deployed / "config/project.json"
     data = json.loads(project.read_text())
@@ -509,4 +509,5 @@ def test_ingest_applies_the_project_data_rules(deployed):
     project.write_text(json.dumps(data))
     with pytest.raises(HarnessError, match="documents"):
         docs_ingest.project_sanitizer(deployed)
-    assert docs_ingest.project_sanitizer(REPO) is None  # template mode
+    from conftest import copy_core
+    assert docs_ingest.project_sanitizer(copy_core(tmp_path / "template")) is None  # template mode
