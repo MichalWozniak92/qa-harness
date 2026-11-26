@@ -94,6 +94,28 @@ flowchart TB
   in panes, tool-call loops and context or tool-call limits. A post-write hook validates JSON files against
   their schemas at once.
 
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `qa.py` | The only command line of the harness (`python3 qa.py <command>`); it is also the only writer of state files. |
+| `CLAUDE.md` | Hard rules every session reads (under 200 lines). |
+| `.claude/settings.json`, `.claude/hooks/` | Permissions (allow, ask, deny), sandbox, hooks; protected, changed only through template pull requests. |
+| `.claude/agents/` | Role subagent definitions (`requirements`, `static-analysis`, `planner`, `consultant`); project additions are `project-*.md`. |
+| `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), role skills `qa-*`; `project-context` is generated per project. |
+| `config/` | Core configuration: profile defaults and schemas, modules, roles, gates, rules, statuses, tool versions, database schema and named queries, capabilities catalogue. `config/project.json` and `config/areas.json` are the project's. |
+| `scripts/` | Deterministic scripts (standard library only): Jira sync and fetch, enrichment, validators, test design, test data, ingest, renderer, evals. |
+| `prompts/`, `templates/`, `evals/rubrics/` | Model prompts for print jobs, the business test plan template, judge rubrics. |
+| `docs/harness/decision-log.md` | Template decisions and build checks; `docs/decision-log.md` holds the project's own decisions. |
+| `docs/` (project) | Profile, process map, data rules, roles matrix, code map, capabilities, `source/` (ingested materials), `test-plan/`. |
+| `requirements/` (project) | Requirements registry, the test oracle, one JSON per ticket or document. |
+| `testcases/` (project) | Cases in check-tests Markdown, one file per case named by its local ID `L-<hex>`. |
+| `evals/golden/` (project) | Golden tickets: sources from before the fix and the tester's `expected.json`. |
+| `runs/` (ignored) | Private run folders (0700): orders, results, proposals, sources, evidence, state. |
+| `.local/` (ignored) | Client data and credentials: the SQLite database, review sheets, browser profile. Roles cannot read it. |
+| `.cache/` (ignored) | Builds, worktrees, hook state; roles may read it. |
+| `tests/` | Deterministic harness tests (no model, devices or network) with a coverage gate of 80%. |
+
 ## Requirements
 
 ### Hardware
@@ -127,6 +149,7 @@ flowchart TB
 | node | 24.13.0 | core | `node --version` |
 | python | 3.14.0 | core | `python3 --version` |
 | ffmpeg | 9.0.1 | core | `ffmpeg -version` |
+| poppler | 26.11.0 | discovery | brew install poppler |
 | gh | 2.92.0 | core | `gh --version` |
 | jq | 1.7.1 | core | `jq --version` |
 | proxyman | 26.6.1 | proxy | `defaults read /Applications/Proxyman.app/Contents/Info.plist CFBundleShortVersionString` |
@@ -183,3 +206,129 @@ flowchart TB
 Develop the harness itself from a working folder outside the repository (the build uses
 `qa-harness-build/` with the repository added as a directory): the repository's own settings protect
 hooks, settings and wrappers from edits by the session that runs inside it.
+
+## Deploying to a project
+
+1. In the application repository: `git clone -o template <template URL> qa` (the template is the remote
+   `template`; a private deployment repository in the company organization becomes `origin` later). Never point
+   `origin` at the template: a push would send client data there. Optionally disable pushes to the template:
+   `git -C qa remote set-url --push template DISABLED-no-push`.
+2. `cd qa && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && git config core.hooksPath .githooks`.
+3. Start Claude Code in `qa/` once and accept the workspace trust dialog (until then project allow rules and
+   additional directories are ignored, also in `claude -p`).
+4. Run `/qa-init`. The first round confirms the client's AI and data policy; nothing from the application or the
+   materials is read before that (rule 25). Prepare: Jira site and project key, where acceptance criteria live,
+   links to Figma, Miro and Lucid, client materials (specs, statement of work, designs, API docs), test account
+   identifiers (no passwords), devices, the run budget, who resolves requirement, design and implementation
+   questions, and 5-10 closed tickets with known defects for the golden set.
+5. Add the keychain entries `doctor` lists (`qa-harness.<project_slug>.jira|testomat|postman`).
+6. `qa.py init` writes `config/project.json`, `.mcp.json` (servers of enabled modules only), `docs/` files and the
+   `.git/info/exclude` line of the application repository; nothing reaches the client repository.
+
+Discovery results: profile, process map, data rules, roles matrix, code map, `config/areas.json`, capabilities,
+`project-context`, the Jira database with enriched defects, the business test plan (HTML and PDF), decision-log
+entries. Core updates later come from the template with `python3 qa.py upgrade` (tests and `doctor` run before the
+merge is committed; any failure aborts it).
+
+## Working with the harness
+
+Start herdr, then Claude Code in `qa/` (the superagent). Talk in Polish; every file is English.
+
+**Discovery (`/qa-init`).** Rounds of at most four questions with options. Useful commands the superagent runs:
+`python3 qa.py ingest --input <materials>` (Markdown with page markers in `docs/source/`), `python3 qa.py preflight`
+(one read per integration), `python3 qa.py sync` (Jira into the database, no model), `python3 qa.py enrich --backfill`
+(pilot of two batches, then a budget proposal), `python3 qa.py enrich --sample 10` (a review sheet for you in
+`.local/review/`), `python3 qa.py state promote <run> <artifact> --by <you>` (code map, areas, project context,
+critical paths, test plan), `python3 qa.py testplan render --plan docs/test-plan/test-plan.json --out docs/test-plan`,
+`python3 qa.py capabilities`.
+
+**A ticket (`/qa-ticket <KEY>`), steps 1-3.**
+1. Scope: the superagent proposes platforms and plan level (lite, or full for risky tickets); you confirm with one
+   choice and may give a time box ("2 h").
+2. Preparation: preflight and sync, `python3 qa.py jira fetch <run>` (`source/ticket.md` with all comments and the
+   AC change history), the Requirements role (review table with citations, questions per addressee, registry
+   proposal), existing cases (`python3 qa.py testomat pull --run <run>`), defect history and duplicates.
+3. Plan: the Planner proposes cases (technique, registry basis, coverage item, automation status, executor);
+   `python3 qa.py validate testcases <run>` must pass; you accept the plan and its requirement IDs
+   (`python3 qa.py state accept-plan <run> --by <you>`, which also writes `requirements/<KEY>.json`).
+Execution, verification, reports and closure follow in later build steps.
+
+**Modes available now.** `review` (`python3 qa.py start <KEY> --mode review`, Requirements only, accept entries with
+`python3 qa.py state accept-requirements <run> --by <you>`), `static` (`--mode static`, the static analysis role on
+documents, code or a diff), `stats` (below), `eval` (`python3 qa.py eval run [--ticket KEY] [--k 3]`, golden
+tickets with pass@k and pass^k against the baseline; `python3 qa.py eval compare --current <result>` blocks a skill
+change when regression pass^k drops), rubric judge (`python3 qa.py judge sheet|calibrate|score`).
+
+**Numbers.** Ask the superagent "how many open bugs by priority and area"; it runs
+`python3 qa.py stats bugs_by_area` (a count or at most 50 rows, with the data date and scope; stale data is synced
+first). Other named queries: `python3 qa.py stats --list`. Counts outside the sync window:
+`python3 qa.py jira count "<JQL>"` (approximate).
+
+**Places where the harness waits for you:** data policy and every interview round, keychain entries, workspace
+trust, promotions with `--by`, the enrichment budget and the 10-record sample, plan and requirement acceptance,
+rubric calibration scores, golden-ticket `expected.json`, every write to Jira, testomat.io or Postman.
+
+## Configuration
+
+`config/project.json` holds only the values that differ from `config/project.defaults.json` (schema:
+`config/project.schema.json`). The main fields:
+
+| Field | Meaning |
+| --- | --- |
+| `modules` | Enabled modules (`/qa-init --change` switches them between tasks). |
+| `project_slug` | Keychain namespace `qa-harness.<slug>.<service>`. |
+| `project_stage`, `ai_policy`, `data_rules` | Stage; what may reach Claude and how text is sanitized (rule 25). |
+| `environments`, `default_environment`, `production_markers` | Test environments; production is always refused. |
+| `tracker` | Jira site, cloud ID, project key, JQL scope, `jira_comment_publish` (`draft` until you switch to `after_consent`). |
+| `ac_location` | Where acceptance criteria live: a description section or a custom field. |
+| `jira_sync_window_months`, `db_max_staleness_hours`, `stats_max_rows` | Sync window (24), staleness before a counting query syncs first (4 h), row cap (50). |
+| `enrich_issue_types`, `enrich_batch_size`, `enrich_backfill_limit`, `enrich_budget_usd` | Enrichment scope and budget (the budget comes from the pilot measurement). |
+| `critical_paths`, `env_dependencies`, `test_commands`, `user_roles`, `process_map` | From discovery and the interview. |
+| `run_budget`, `scenario_limit`, `batch_limits`, `context_threshold_pct` | Task limits (rules 44, 56, 65). |
+| `figma_export`, `figma_links`, `miro_links`, `lucid_links` | Design and board sources (`figma_export: manual` by default). |
+| `retention_days`, `allowed_remote_pattern`, `artifact_language`, `eval_k` | Retention, remote check, artifact language, eval repetitions. |
+
+## Data flow
+
+```mermaid
+flowchart LR
+  JIRA["Jira REST API"] -->|search/jql, field list, no model| SYNC["jira_sync.py<br/>ADF to Markdown, sanitize"]
+  SYNC --> DB[(".local/db/qa.sqlite<br/>jira_issues, jira_links")]
+  DB -->|title, description, environment, components| ENR["enrich.py<br/>claude -p Haiku, no tools"]
+  ENR -->|summary, steps, area, symptom| DB
+  SA["Superagent"] -->|qa.py stats: count or <= 50 rows| DB
+  JIRA -->|one ticket, all comments, changelog| FETCH["jira_fetch.py"]
+  FETCH -->|raw JSON, audit only| RAW["source/raw/ (denied to roles)"]
+  FETCH -->|filtered| TMD["source/ticket.md"] --> REQ["Requirements role"]
+  MAT["Client materials"] -->|docs_ingest.py, page markers| SRC["docs/source/"] --> REQ
+```
+
+- Raw API data never reaches a model: scripts fetch, filter and store; the model gets selected fields or a query
+  result (rules 51-53). The sync costs zero tokens; enrichment sends one issue's title, sanitized description,
+  environment and components, and re-runs only when the content hash changes.
+- Tables: `jira_issues`, `jira_links`, `enrichment` (with the FTS index `issues_fts`), `testcases`, `executions`,
+  `run_results`, `defect_links`, `sync_state`. The database is rebuilt from Jira with `python3 qa.py sync --full`.
+- Conversation memory exists only in the superagent; roles get an order file and inputs (rule 54).
+
+## Troubleshooting
+
+- **Jira answers 401.** The token in `qa-harness.<slug>.jira` must be a scoped API token for the project's site;
+  scripts use the API gateway (`api.atlassian.com/ex/jira/<cloudId>`). Check the entry's age with
+  `security find-generic-password -s qa-harness.<slug>.jira | grep mdat` after re-adding it.
+- **Allow rules ignored, "workspace has not been trusted".** Start Claude Code in `qa/` once and accept trust.
+- **Stale or broken database.** `python3 qa.py sync --full` rebuilds it from Jira.
+- **Enrichment rejected records.** The report lists them (area outside `config/areas.json`, summary over 25 words,
+  steps without a description); they return in the next run.
+- **`qa.py upgrade` aborted.** The tests or `doctor` failed after the merge; nothing was committed. Fix the template
+  and upgrade again.
+
+## Security and data
+
+- Credentials only in the login keychain, per project namespace; scripts inject them into child processes and mask
+  them in output. Never paste tokens into the chat.
+- The client's AI policy is confirmed before anything is read; documents and tickets are sanitized per
+  `docs/data-rules.md` (secrets always, personal data per the interview).
+- `.local/` (database, review sheets) and `source/raw/` are denied to every role. The database keeps only the sync
+  window and is deleted by `/qa-init --close` together with client materials and the registry.
+- The harness repository of a project lives only in the company organization (`allowed_remote_pattern`); the
+  template never receives client data (core contamination test).

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "checked_at": "2026-11-26",
-  "checked_by": "build step 0; dev test tools added in build step 1",
+  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2",
   "stable_rule": "Release without alpha, beta, rc, nightly, canary or preview tags, published at least 7 days before the check. Security fixes are exempt.",
   "update_policy_values": {
     "auto_stable": "qa.py update --apply may install the newest stable release between tasks, one tool at a time, after harness tests, doctor and smoke.",
@@ -166,6 +166,18 @@
         "core"
       ],
       "latest_source": "brew:ffmpeg"
+    },
+    "poppler": {
+      "pinned": "26.11.0",
+      "installed": "26.11.0",
+      "version_command": "pdftotext -v",
+      "install": "brew install poppler",
+      "update_policy": "major_needs_consent",
+      "required_by": [
+        "discovery"
+      ],
+      "notes": "pdftotext converts client PDFs page by page for docs_ingest.py (citations with page numbers). Installed 2026-11-26 with Michal's consent; plan B: a Swift script with PDFKit.",
+      "latest_source": "brew:poppler"
     },
     "gh": {
       "pinned": "2.92.0",

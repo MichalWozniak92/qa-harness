@@ -44,6 +44,7 @@
       "Bash(python3 qa.py judge sheet:*)",
       "Bash(python3 qa.py eval validate:*)",
       "Bash(python3 qa.py eval compare:*)",
+      "Bash(python3 qa.py postman build:*)",
       "Bash(python3 qa.py update --check)",
       "Bash(git -C .. log:*)",
       "Bash(git -C .. rev-parse:*)",

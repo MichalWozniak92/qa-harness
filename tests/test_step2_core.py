@@ -511,3 +511,57 @@ def test_ingest_applies_the_project_data_rules(deployed, tmp_path):
         docs_ingest.project_sanitizer(deployed)
     from conftest import copy_core
     assert docs_ingest.project_sanitizer(copy_core(tmp_path / "template")) is None  # template mode
+
+
+def test_postman_build_from_openapi(tmp_path, capsys):
+    from scripts import postman_build
+    spec = {"openapi": "3.0.3", "info": {"title": "Shop API", "version": "1.2"}, "servers": [{"url": "https://api.example.com"}],
+            "security": [{"bearer": []}],
+            "components": {"schemas": {"Item": {"type": "object", "properties": {"sku": {"type": "string", "example": "A1"},
+                           "qty": {"type": "integer"}, "tags": {"type": "array", "items": {"type": "string", "enum": ["x"]}}}},
+                           "Node": {"type": "object", "properties": {"child": {"$ref": "#/components/schemas/Node"}}}},
+                           "parameters": {"Lang": {"name": "lang", "in": "query", "required": True, "schema": {"type": "string", "default": "en"}}}},
+            "paths": {"/cart/{cartId}": {"parameters": [{"name": "cartId", "in": "path", "required": True, "schema": {"type": "string", "format": "uuid"}}],
+                                         "get": {"tags": ["Cart"], "summary": "Get cart", "parameters": [{"$ref": "#/components/parameters/Lang"},
+                                                 {"name": "Authorization", "in": "header", "schema": {"type": "string"}},
+                                                 {"name": "X-Client", "in": "header", "schema": {"type": "string", "example": "app"}}]},
+                                         "post": {"tags": ["Cart"], "operationId": "addItem", "requestBody": {"content": {"application/json":
+                                                  {"schema": {"allOf": [{"$ref": "#/components/schemas/Item"}, {"type": "object", "properties": {"note": {"type": "string"}}}]}}}}}},
+                      "/health": {"get": {"security": [], "description": "Ping"}},
+                      "/tree": {"put": {"requestBody": {"content": {"text/plain": {"schema": {"type": "string"}}}}},
+                                "patch": {"requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Node"}}}}}}}}
+    collection, environment = postman_build.build(spec)
+    folders = {f["name"]: f["item"] for f in collection["item"]}
+    assert set(folders) == {"Cart", "health", "tree"}
+    get = folders["Cart"][0]["request"]
+    assert get["url"]["raw"] == "{{baseUrl}}/cart/:cartId?lang=en" and get["url"]["variable"][0]["value"].startswith("00000000")
+    assert get["auth"]["bearer"][0]["value"] == "{{token}}" and [h["key"] for h in get["header"]] == ["X-Client"]
+    post = folders["Cart"][1]
+    assert post["name"] == "addItem" and json.loads(post["request"]["body"]["raw"]) == {"note": "string", "qty": 1, "sku": "A1", "tags": ["x"]}
+    assert "auth" not in folders["health"][0]["request"] and folders["health"][0]["request"]["description"].strip() == "Ping"
+    assert {i["request"]["method"] for i in folders["tree"]} == {"PUT", "PATCH"}
+    assert environment["values"][0]["value"] == "" and environment["values"][1]["value"] == ""
+    assert "https://api.example.com (no description)" in collection["info"]["description"]
+    assert postman_build.build(spec, base_url="https://staging.example.com")[1]["values"][0]["value"] == "https://staging.example.com"
+    assert postman_build.example(spec, {"anyOf": [{"type": "number"}, {"type": "string"}]}) == 1.5
+    assert postman_build.example(spec, {"type": "boolean"}) is True and postman_build._ref(spec, "http://x") == {}
+    with pytest.raises(HarnessError, match="OpenAPI 3"):
+        postman_build.build({"swagger": "2.0"})
+    path = tmp_path / "openapi.json"
+    path.write_text(json.dumps(spec))
+    assert postman_build.main(["--openapi", str(path), "--out", str(tmp_path / "postman")]) == 0
+    assert '"requests": 5' in capsys.readouterr().out and (tmp_path / "postman/collection.postman_collection.json").is_file()
+    path.write_text("openapi: 3.0.0\n")
+    assert postman_build.main(["--openapi", str(path), "--out", str(tmp_path / "p2")]) == 2
+    assert postman_build.main(["--openapi", str(tmp_path / "none.json"), "--out", str(tmp_path / "p2")]) == 2
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps(spec))
+    assert postman_build.main(["--openapi", str(good), "--out", str(tmp_path / "p3"), "--base-url", "https://prod.example.com"]) == 2
+    yaml_path = tmp_path / "openapi.yaml"
+    yaml_path.write_text("openapi: 3.0.3\ninfo:\n  title: Y\npaths:\n  /a:\n    get:\n      summary: A\n")
+    if Path(postman_build.RUBY).exists():
+        assert postman_build.load_spec(yaml_path)["info"]["title"] == "Y"
+    failing = lambda cmd, **k: subprocess.CompletedProcess(cmd, 1, "", "bad yaml")
+    if Path(postman_build.RUBY).exists():
+        with pytest.raises(HarnessError, match="bad yaml"):
+            postman_build.load_spec(yaml_path, runner=failing)

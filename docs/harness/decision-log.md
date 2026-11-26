@@ -44,6 +44,7 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-11-26 | Demo token comparison uses a real run: Michał authorizes the Atlassian connector once (OAuth, read only); the same question runs in `claude -p` with only the Atlassian MCP and in `claude -p` with `qa.py stats`, usage compared from both JSON results | Build step 2, start-of-step questions | Michał | — | — | — |
 | 2026-11-26 | `docs_ingest.py` extracts PDF text page by page with `pdftotext` from poppler, installed with Homebrew with Michał's consent and pinned in `config/tool-versions.json`; plan B is a Swift script with PDFKit through `/usr/bin/swift` | Build step 2, start-of-step questions (recommendation was Swift + PDFKit without an install) | Michał | 2027-02-26 | Tool versions (rule 45) | — |
 | 2026-11-26 | Rubric calibration happens in build step 2: Michał scores 10 test cases from the plan of one real ticket with the test case rubric; `judge.py` computes the agreement and records it here. The other rubrics wait for their outputs | Build step 2, start-of-step questions | Michał | 2027-02-26 | Rubrics and judge (section 14) | — |
+| 2026-11-26 | Unplanned model spend in build step 2: a subagent's eval test reached the real `claude -p` (15 calls, USD 0.33, plus a stopped second copy of at most a similar amount; neutral example data only), and a probe run started in the home folder by a script error (USD 0.006, read-only tools, two stray output files removed). Both causes fixed: `--k 0` is refused and an autouse guard blocks model calls without a fake runner in the eval tests; probe folders are created and checked before use. Counted against the USD 30 step budget | Build step 2 | Michał | — | — | — |
 
 ## Step 0: assumption checks (2026-11-26)
 
@@ -165,6 +166,13 @@ the tester's personal workspace with the build key. No client data was used.
 | T5 | Plan "Regression" filtered by the tag | `plans create` with `tql: "tag == 'regression'"` creates a manual plan, but neither `plans get` nor `plans list` (verbose) returns the plan's cases, so whether the filter is dynamic cannot be confirmed by a read | OPEN | The tester opens the plan once in the UI (or creates it there, as the brief allows) and confirms that a newly tagged case appears; the harness then only maintains tags |
 | T6 | Conflict detection before sending | Baseline pull, an upstream edit through MCP, a fresh pull: `testomat.conflicts()` reported exactly the edited case and left the other untouched | CONFIRMED | Gate 20: changed cases are held back and shown to the tester; the rest are pushed |
 | P1 | Postman collection update through the API | Workspaces listed read-only (names and IDs); in the tester's personal workspace a collection `qa-harness-check` was created (POST), replaced with one more request (PUT), read back (both requests and variables present) and deleted (read afterwards fails) | CONFIRMED | `postman_api.sync()` creates or replaces by UID and verifies by a read; the project workspace ID goes to `postman.workspace_id` |
+
+Additional step 2 checks:
+
+| ID | Assumption | Result | Status | Plan B and consequence |
+| --- | --- | --- | --- | --- |
+| S7b | (S7) Hook input inside a subagent carries `agent_id` or `agent_type` | `claude -p` on Haiku in a temporary folder with a probe agent and a logging PreToolUse hook: the main session's `Agent` call had neither field, the subagent's `Read` call had `agent_id` and `agent_type: probe`. USD 0.003 | CONFIRMED | The guard's role detection (`role_of`) holds; no frontmatter hooks needed |
+| S5b | (S5) Workspace trust in print mode | `claude -p` in the untrusted clone printed "Ignoring 41 permissions.allow entries … this workspace has not been trusted" and also ignored `additionalDirectories`; CLI `--allowedTools` and `--add-dir` still applied | CONFIRMED | Role runs through `claude -p` pass `--allowedTools` and `--add-dir ..`; interactive sessions need the one-time trust dialog (README, doctor) |
 
 ### Open items after step 0
 
