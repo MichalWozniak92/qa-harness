@@ -34,6 +34,7 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-11-26 | Branch `build/step-1` merged into `main` (fast-forward); not pushed | Build step 1, acceptance | Michał | — | — | — |
 | 2026-11-26 | Template repository created as a private repository `MichalWozniak92/qa-harness` (matches the template pattern) and `main` pushed as remote `origin`; build branches deleted after the merge. History checked before the push: no client organization name, no token patterns, no local or ignored files | Build step 1, after acceptance | Michał | — | Remote repo check (rule 46, gate 25) | — |
 | 2026-11-26 | History of `main` rewritten so every commit carries the company author and committer e-mail (the global git `user.email` was empty); dates, messages and file contents unchanged; force-pushed to `origin`. Commit hashes cited earlier in this conversation no longer exist | Build step 1, after the push | Michał | — | — | Earlier commit hashes of `main` |
+| 2026-11-26 | The first deployment clone is created with the template as remote `template` (`git clone -o template`) and no `origin` until a private deployment repository exists in the `DroidsOnRoids` organization; an `origin` pointing at the template would send client data to the template on push | Preparation for build step 2 | Michał | 2027-02-26 | Remote repo check (rule 46, gate 25) | — |
 
 ## Step 0: assumption checks (2026-11-26)
 
