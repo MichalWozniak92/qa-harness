@@ -179,6 +179,17 @@
       "notes": "pdftotext converts client PDFs page by page for docs_ingest.py (citations with page numbers). Installed 2026-11-26 with Michal's consent; plan B: a Swift script with PDFKit.",
       "latest_source": "brew:poppler"
     },
+    "ruby-system": {
+      "pinned": "2.6.10",
+      "installed": "2.6.10",
+      "version_command": "/usr/bin/ruby -v",
+      "update_policy": "notify_only",
+      "required_by": [
+        "postman"
+      ],
+      "latest_source": "none",
+      "notes": "macOS system Ruby, used only to convert OpenAPI YAML to JSON for postman_build.py (YAML.safe_load); nothing installed."
+    },
     "gh": {
       "pinned": "2.92.0",
       "installed": "2.92.0",

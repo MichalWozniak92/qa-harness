@@ -150,6 +150,7 @@ flowchart TB
 | python | 3.14.0 | core | `python3 --version` |
 | ffmpeg | 9.0.1 | core | `ffmpeg -version` |
 | poppler | 26.11.0 | discovery | brew install poppler |
+| ruby-system | 2.6.10 | postman | `/usr/bin/ruby -v` |
 | gh | 2.92.0 | core | `gh --version` |
 | jq | 1.7.1 | core | `jq --version` |
 | proxyman | 26.6.1 | proxy | `defaults read /Applications/Proxyman.app/Contents/Info.plist CFBundleShortVersionString` |
