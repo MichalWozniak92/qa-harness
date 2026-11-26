@@ -13,6 +13,8 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-11-26 | Step 0 empirical tests with model cost: budget up to USD 3, herdr tests only in an isolated named session (`qa-build-step0`), removed afterwards. Spent about USD 0.15 | Build step 0 | Michał | 2027-02-26 | — | — |
 | 2026-11-26 | Jira checks in step 0: read-only, Michał's company Atlassian account, any project | Build step 0 | Michał | 2027-02-26 | — | — |
 | 2026-11-26 | The agent-device iOS runner is signed with the company (Droids on Roids) Apple development team, bundle ID `pl.droidsonroids.qa.agentdevice.runner`. The team ID stays in local environment, not in the repo | Build step 0 | Michał | 2027-02-26 | Device setup | — |
+| 2026-11-26 | Harness repositories (template and deployments) are hosted only on GitHub in the `DroidsOnRoids` organization, private. Default `allowed_remote_pattern`: `^(git@github\.com:\|https://github\.com/)DroidsOnRoids/[A-Za-z0-9._-]+?(\.git)?$`, matched case-insensitively. `doctor` applies it from step 1 | Build step 0, preparation for step 1 | Michał | 2027-02-26 | Remote repo check (rule 46, gate 25) | — |
+| 2026-11-26 | Branch `build/step-0` merged into `main` (fast-forward) | Build step 0 | Michał | — | — | — |
 
 ## Step 0: assumption checks (2026-11-26)
 
