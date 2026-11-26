@@ -32,12 +32,15 @@ def tools_for_modules(data: dict, modules: list[str]) -> dict:
     return {name: tool for name, tool in data["tools"].items() if enabled & set(tool["required_by"])}
 
 
-def version_of(text: str) -> str | None:
+def version_of(text: str, pattern: str | None = None) -> str | None:
+    if pattern:
+        match = re.search(pattern, text or "")
+        return match.group(1) if match else None
     match = VERSION.search(text or "")
     return match.group(0) if match else None
 
 
-def run_version_command(command: str, root: Path = ROOT, timeout: int = 20) -> str | None:
+def run_version_command(command: str, root: Path = ROOT, timeout: int = 20, pattern: str | None = None) -> str | None:
     """Run a read-only version command without a shell; None when the tool is missing or fails."""
     try:
         proc = subprocess.run([os.path.expandvars(os.path.expanduser(part)) for part in shlex.split(command)], cwd=root, capture_output=True, text=True, timeout=timeout)
@@ -45,7 +48,7 @@ def run_version_command(command: str, root: Path = ROOT, timeout: int = 20) -> s
         return None
     if proc.returncode != 0:
         return None
-    return version_of(proc.stdout + "\n" + proc.stderr)
+    return version_of(proc.stdout + "\n" + proc.stderr, pattern)
 
 
 def compare_installed(data: dict, modules: list[str], root: Path = ROOT, runner=run_version_command) -> list[dict]:
@@ -56,7 +59,8 @@ def compare_installed(data: dict, modules: list[str], root: Path = ROOT, runner=
         if tool.get("local_check") in {"skip", "remote"} or pinned is None:
             rows.append({"tool": name, "pinned": tool["pinned"], "installed": None, "state": "skipped"})
             continue
-        installed = runner(tool["version_command"], root)
+        installed = runner(tool["version_command"], root, pattern=tool["version_pattern"]) if tool.get("version_pattern") \
+            else runner(tool["version_command"], root)
         if installed is None:
             state = "missing"
         elif installed == pinned or installed.startswith(pinned + "."):
@@ -90,7 +94,8 @@ def releases(source: str, fetch=_get_json) -> list[tuple[str, str | None]]:
         return [(v, min(f["upload_time_iso_8601"] for f in files)) for v, files in data.items() if files]
     if kind == "github":
         data = fetch(f"https://api.github.com/repos/{name}/releases?per_page=30")
-        return [(r["tag_name"].lstrip("v").split("-v")[-1], r["published_at"]) for r in data if not r.get("prerelease") and not r.get("draft")]
+        return [(version_of(r["tag_name"]) or r["tag_name"], r["published_at"]) for r in data
+                if not r.get("prerelease") and not r.get("draft") and not PRERELEASE.search(r["tag_name"])]
     if kind == "brew":
         return [(fetch(f"https://formulae.brew.sh/api/formula/{name}.json")["versions"]["stable"], None)]
     if kind == "node-dist":

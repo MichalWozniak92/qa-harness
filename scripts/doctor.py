@@ -69,7 +69,9 @@ def check_versions(root: Path, modules: list[str], runner=tool_versions.run_vers
         elif row["state"] == "skipped":
             results.append(("OK", f"version {row['tool']}", f"pinned {row['pinned']} (not checked locally)"))
         elif row["state"] == "missing":
-            results.append(("FAIL", f"version {row['tool']}", f"not found; pinned {row['pinned']}"))
+            hint = ("; create the test venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt"
+                    if data["tools"][row["tool"]]["version_command"].startswith(".venv/") else "")
+            results.append(("FAIL", f"version {row['tool']}", f"not found; pinned {row['pinned']}{hint}"))
         else:
             results.append(("FAIL", f"version {row['tool']}", f"installed {row['installed']}, pinned {row['pinned']}"))
     age = tool_versions.last_check_age_days(root)

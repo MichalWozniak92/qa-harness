@@ -198,7 +198,7 @@ def test_readme_doctor_and_tool_versions_list_the_same_tools():
     table = readme.split(readme_requirements.START, 1)[1].split(readme_requirements.END, 1)[0]
     listed = [row.split("|")[1].strip() for row in table.strip().splitlines()[2:]]
     assert listed == list(data["tools"])
-    checked = [r["tool"] for r in tool_versions.compare_installed(data, list(MODULES), REPO, lambda c, r: None)]
+    checked = [r["tool"] for r in tool_versions.compare_installed(data, list(MODULES), REPO, lambda c, r, pattern=None: None)]
     assert checked == list(data["tools"])
     assert readme_requirements.main(["--check"], root=REPO) == 0
     for name, tool in data["tools"].items():

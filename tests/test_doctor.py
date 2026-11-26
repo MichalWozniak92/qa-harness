@@ -31,14 +31,16 @@ def test_profile_checks(template, deployed, tmp_path):
 
 
 def test_versions_use_enabled_modules(deployed):
-    def runner(command, root):
-        return None if "maestro" in command else "999.0"
+    def runner(command, root, pattern=None):
+        return None if ("maestro" in command or ".venv" in command) else "999.0"
     found = statuses(doctor.check_versions(deployed, profile.load(deployed)["modules"], runner))
     assert found["version maestro"] == "FAIL" and found["version claude-code"] == "FAIL"
+    details = {name: detail for _, name, detail in doctor.check_versions(deployed, ["core"], runner)}
+    assert "create the test venv" in details["version pytest"] and "venv" not in details["version herdr"]
     assert found["version check-tests"] == "OK" and "version playwright" not in found and found["update check"] == "WARN"
     (deployed / ".cache").mkdir(exist_ok=True)
     (deployed / ".cache/update-check.json").write_text(json.dumps({"checked_at": "2099-01-01T00:00:00Z"}))
-    ok = statuses(doctor.check_versions(deployed, ["core"], lambda c, r: next(
+    ok = statuses(doctor.check_versions(deployed, ["core"], lambda c, r, pattern=None: next(
         t["pinned"] for t in read_json(deployed / "config/tool-versions.json")["tools"].values() if t.get("version_command") == c)))
     assert "update check" not in ok and ok["version herdr"] == "OK"
 

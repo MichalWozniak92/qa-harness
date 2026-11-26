@@ -108,7 +108,9 @@
       "required_by": [
         "mobile-android"
       ],
-      "latest_source": "none"
+      "latest_source": "none",
+      "version_pattern": "Version (\\d+(?:\\.\\d+)+)",
+      "notes": "adb version prints the adb protocol version (1.0.41) first; version_pattern picks the platform-tools version line."
     },
     "android-emulator": {
       "pinned": "37.2.12.0",

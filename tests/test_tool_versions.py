@@ -10,7 +10,7 @@ def test_compare_installed_only_for_enabled_modules(template):
     data = tool_versions.load(template)
     versions = {"claude --version": "2.1.332", "herdr --version": "0.9.4", "maestro --version": None}
 
-    def runner(command, root):
+    def runner(command, root, pattern=None):
         return versions.get(command, tool_versions.version_of(data["tools"][next(
             k for k, t in data["tools"].items() if t.get("version_command") == command)]["pinned"]))
 
@@ -21,6 +21,9 @@ def test_compare_installed_only_for_enabled_modules(template):
     rows = {r["tool"]: r for r in tool_versions.compare_installed(data, ["mobile-ios", "web"], template, runner)}
     assert rows["maestro"]["state"] == "missing" and rows["playwright"]["state"] == "skipped" and "xcode" in rows
     assert tool_versions.version_of("Xcode 27.2\nBuild version 27B52") == "27.2"
+    adb = "Android Debug Bridge version 1.0.41\nVersion 36.0.0-13206524\n"
+    assert tool_versions.version_of(adb, data["tools"]["android-platform-tools"]["version_pattern"]) == "36.0.0"
+    assert tool_versions.version_of("nothing", r"Version (\d+)") is None
     assert tool_versions.run_version_command("definitely-not-a-tool --version", template) is None
     assert tool_versions.run_version_command("python3 --version", template)
     assert tool_versions.run_version_command("python3 -c 'import sys; sys.exit(3)'", template) is None
@@ -41,6 +44,7 @@ def test_releases_parsers_for_each_source():
             return {"releases": {"9.2.0": [{"upload_time_iso_8601": "2026-10-27T00:00:00Z"}], "9.3.0": []}}
         if "github" in url:
             return [{"tag_name": "v2.92.0", "published_at": "2026-10-01T00:00:00Z"},
+                    {"tag_name": "jq-1.8.0-rc1", "published_at": "2026-10-01T00:00:00Z"},
                     {"tag_name": "v3.0.0", "published_at": "2026-10-01T00:00:00Z", "prerelease": True}]
         if "brew" in url:
             return {"versions": {"stable": "9.0.1"}}
