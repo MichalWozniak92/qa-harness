@@ -31,6 +31,7 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-11-26 | Core and project paths are listed in `config/core-paths.txt`; subagents added in a project are named `.claude/agents/project-<name>.md` so upgrades never touch them. `config/tool-versions.json` is core (one Mac serves every project); its `required_by` became module lists and `latest_source` names the release feed for `qa.py update --check` | Build step 1 (implementation, for Michał's review) | Michał | 2027-02-26 | Template versioning, rule 45 | — |
 | 2026-11-26 | Secrets reach test processes only through `scripts/secrets_exec.py`, which runs profile `test_commands` by name and masks secret values in the output; only `scripts/keychain.py` calls `security`, always inside `qa-harness.<project_slug>.*` | Build step 1 (implementation, for Michał's review) | Michał | 2027-02-26 | Rules 9 and 64 | — |
 | 2026-11-26 | Branch `build/step-1` holds build step 1; not merged, not pushed | Build step 1 | Michał | — | — | — |
+| 2026-11-26 | Branch `build/step-1` merged into `main` (fast-forward); not pushed | Build step 1, acceptance | Michał | — | — | — |
 
 ## Step 0: assumption checks (2026-11-26)
 
