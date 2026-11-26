@@ -4,6 +4,14 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.1.2 (2026-11-26, build step 2 in progress: roles, registry, validators, evals)
+
+- Subagent definitions `requirements`, `static-analysis`, `planner`, `consultant`; skills `qa-ticket` (task steps 1-3), full `qa-init`, `qa-requirements-review`, `qa-static-analysis`, `qa-test-design`, `qa-test-data`, `qa-bug-report`, `qa-log-triage`, `qa-consult`.
+- Requirements registry through `qa.py state merge|accept-plan|accept-requirements`; discovery promotion `qa.py state promote`.
+- Validators: `qa.py validate citations|testcases|test-plan|bug`; gate 1 `qa.py preflight`; `qa.py capabilities`.
+- `qa.py design`, `testdata`, `new-id`, `deps`, `checks`, `logs`, `ingest`, `testplan`, `testomat`, `eval`, `judge`.
+- doctor warns about CLAUDE.md of the application repository; fetch and push URLs of remotes checked separately.
+
 ## 0.1.1 (2026-11-26, build step 2 in progress: Jira data and discovery scripts)
 
 - Jira reads without a model: `jira_api.py` (gateway client, read calls only), `jira_sync.py` (`qa.py sync`), `jira_count.py` and `jira_fetch.py` (`qa.py jira count|fetch`, `source/ticket.md` with AC change history), ADF to Markdown and sanitization.
