@@ -32,6 +32,7 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-11-26 | Secrets reach test processes only through `scripts/secrets_exec.py`, which runs profile `test_commands` by name and masks secret values in the output; only `scripts/keychain.py` calls `security`, always inside `qa-harness.<project_slug>.*` | Build step 1 (implementation, for Michał's review) | Michał | 2027-02-26 | Rules 9 and 64 | — |
 | 2026-11-26 | Branch `build/step-1` holds build step 1; not merged, not pushed | Build step 1 | Michał | — | — | — |
 | 2026-11-26 | Branch `build/step-1` merged into `main` (fast-forward); not pushed | Build step 1, acceptance | Michał | — | — | — |
+| 2026-11-26 | Template repository created as a private repository `MichalWozniak92/qa-harness` (matches the template pattern) and `main` pushed as remote `origin`; build branches deleted after the merge. History checked before the push: no client organization name, no token patterns, no local or ignored files | Build step 1, after acceptance | Michał | — | Remote repo check (rule 46, gate 25) | — |
 
 ## Step 0: assumption checks (2026-11-26)
 
