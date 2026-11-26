@@ -171,6 +171,10 @@ def test_cloud_id_discovery_and_profile_credentials(monkeypatch):
     missing = lambda args, **k: subprocess.CompletedProcess(args, 44, "", "not found")
     with pytest.raises(HarnessError, match="missing"):
         keychain.read_account({"project_slug": "shop"}, "jira", runner=missing)
+    def slow(args, **k):
+        raise subprocess.TimeoutExpired(args, 20)
+    with pytest.raises(HarnessError, match="Always Allow"):
+        keychain.read_secret({"project_slug": "shop"}, "jira", runner=slow)
     empty = lambda args, **k: subprocess.CompletedProcess(args, 0, "keychain: x\n", "")
     with pytest.raises(HarnessError, match="no account"):
         keychain.read_account({"project_slug": "shop"}, "jira", runner=empty)

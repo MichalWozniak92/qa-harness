@@ -27,7 +27,11 @@ def assert_namespace(data: dict, service: str) -> None:
 
 
 def _security(args: list[str], runner) -> subprocess.CompletedProcess:
-    return runner(["/usr/bin/security", *args], capture_output=True, text=True, timeout=20)
+    try:
+        return runner(["/usr/bin/security", *args], capture_output=True, text=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        raise HarnessError("The keychain did not answer in 20 s: macOS is probably showing an access dialog for this entry; "
+                           "click 'Always Allow' (entries saved in Keychain Access need it once) and try again") from None
 
 
 def entry_exists(data: dict, suffix: str, runner=subprocess.run) -> bool:
