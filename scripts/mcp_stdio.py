@@ -48,6 +48,10 @@ class StdioClient:
         return False
 
     def close(self) -> None:
+        try:
+            self.process.stdin.close()
+        except (BrokenPipeError, OSError, ValueError, AttributeError):
+            pass  # the server already exited; nothing to flush
         if self.process.poll() is None:
             self.process.terminate()
             try:

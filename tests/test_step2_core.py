@@ -421,6 +421,9 @@ class FakeProcess:
     def flush(self):
         pass
 
+    def close(self):
+        pass
+
     def poll(self):
         return self.returncode
 
