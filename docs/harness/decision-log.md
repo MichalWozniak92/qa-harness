@@ -150,6 +150,22 @@ Empirical checks that build step 1 owed to step 0 (A13, A14, A21) and new findin
 | S11 | `ask` rules still prompt in auto mode | Not observed (print mode runs `dontAsk`) | OPEN | The guard hook also returns `permissionDecision: ask` for consents, plan and risk acceptance, run status, `init` and `upgrade`, and denies them to subagents and panes. Check both in the first interactive session |
 | S9 | FTS5 works on a read-only connection with a write-refusing authorizer | FTS5 reads `PRAGMA data_version` internally; the authorizer allows only that pragma | CONFIRMED | — |
 
+## Step 2: integration checks (2026-11-26)
+
+testomat.io checks ran on the build test project only (keychain `qa-harness.build.testomat`), three passes, everything
+created was deleted and the deletion checked by a read (suites, tests, plans, labels all empty afterwards). Postman ran in
+the tester's personal workspace with the build key. No client data was used.
+
+| ID | Check | Result | Status | Consequence |
+| --- | --- | --- | --- | --- |
+| T1 | Pull of existing cases | `check-tests pull -d <dir> --suite-ids <S> --force` writes one Markdown file per suite with `id: @T…` metadata | CONFIRMED | Baseline at task start and fresh pull before publication use it |
+| T2 | Create cases | `check-tests push -d <dir> --update-ids --sync --force` created the suite and two cases and wrote `@S`/`@T` IDs back into the file. A suite folder named after the local directory is created too (`testcases` in the first pass) | CONFIRMED | Publication pushes from a temporary folder whose name is the suite root, then copies IDs into `testcases/id-map.json`; local IDs `L-<hex>` stay the file names |
+| T3 | Update without a manual step (MCP `tests update` vs `check-tests push`) | Both changed the case at once and the case kept `sync: true` (no "out of sync" confirmation): push changed the expected result in the description, MCP changed title and description | CONFIRMED | `check-tests push` is the publication path (one deterministic CLI, IDs written back); MCP `tests update` is the fallback for single fields |
+| T4 | Label `regression` | Not settable through the API: `labels:` in pushed Markdown was ignored, MCP `bulk_upsert` answers "tags/labels from the markdown were skipped: the bulk endpoint does not support them", `tests update` has no label field. Tags work: `tags: regression` in the pushed Markdown gave `self_tags: ["regression"]` and TQL `tag == 'regression'` found the case | CHANGED | Regression membership is the tag `regression` (not a label); `testcases/*.test.md` carry it in `tags:` |
+| T5 | Plan "Regression" filtered by the tag | `plans create` with `tql: "tag == 'regression'"` creates a manual plan, but neither `plans get` nor `plans list` (verbose) returns the plan's cases, so whether the filter is dynamic cannot be confirmed by a read | OPEN | The tester opens the plan once in the UI (or creates it there, as the brief allows) and confirms that a newly tagged case appears; the harness then only maintains tags |
+| T6 | Conflict detection before sending | Baseline pull, an upstream edit through MCP, a fresh pull: `testomat.conflicts()` reported exactly the edited case and left the other untouched | CONFIRMED | Gate 20: changed cases are held back and shown to the tester; the rest are pushed |
+| P1 | Postman collection update through the API | Workspaces listed read-only (names and IDs); in the tester's personal workspace a collection `qa-harness-check` was created (POST), replaced with one more request (PUT), read back (both requests and variables present) and deleted (read afterwards fails) | CONFIRMED | `postman_api.sync()` creates or replaces by UID and verifies by a read; the project workspace ID goes to `postman.workspace_id` |
+
 ### Open items after step 0
 
 | Item | Who | When |

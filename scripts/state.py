@@ -282,7 +282,54 @@ def accept_plan(run_dir: Path, accepted_by: str, root: Path = ROOT) -> dict:
         plan.update(status="accepted", accepted_by=accepted_by, accepted_at=iso())
         save(run_dir, "plan.json", plan, root)
         _plan_view(run_dir, plan, run)
+        registry = _apply_requirements(run_dir, run, accepted_by, root)
+        if registry["changes"]:
+            save(run_dir, "run.json", run, root)
+        plan["registry"] = registry
         return plan
+
+
+def accept_requirements(run_dir: Path, accepted_by: str, root: Path = ROOT) -> dict:
+    """Review mode: the tester accepts the pending registry entries without a plan."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        report = _apply_requirements(run_dir, run, accepted_by, root)
+        if not report["files"]:
+            raise HarnessError("No pending requirements in this run; merge a requirements proposal first")
+        save(run_dir, "run.json", run, root)
+        return report
+
+
+def _stage_requirements(run_dir: Path, proposal: dict, root: Path) -> tuple[str, str]:
+    from scripts import requirements_registry as registry
+    payload = proposal["payload"]
+    registry.check(payload, root, "requirements proposal")
+    folder = Path(run_dir) / "requirements-pending"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    target = folder / f"{payload['source_key']}.json"
+    write_text_atomic(target, dumps(payload))
+    return f"requirements-pending/{target.name}", registry.pending_sha(target)
+
+
+def _apply_requirements(run_dir: Path, run: dict, accepted_by: str, root: Path) -> dict:
+    """Write pending registry documents whose content still matches the merged proposal (tamper check)."""
+    from scripts import requirements_registry as registry
+    folder = Path(run_dir) / "requirements-pending"
+    pending = sorted(folder.glob("*.json")) if folder.is_dir() else []
+    for path in pending:
+        notes = [m.get("note", "") for m in run["merges"] if m["target"] == f"requirements-pending/{path.name}"]
+        if not notes or f"sha256={registry.pending_sha(path)}" not in notes[-1]:
+            raise HarnessError(f"{path.name} changed after it was merged; merge the proposal again (rule 61)")
+    report = registry.apply_pending(root, pending) if pending else {"files": [], "changes": []}
+    for path in pending:
+        done = folder / "accepted"
+        done.mkdir(mode=0o700, exist_ok=True)
+        path.replace(done / path.name)
+        run["merges"].append({"source": f"requirements-pending/{path.name}", "target": f"requirements/{path.name}", "at": iso(),
+                              "note": f"accepted by {accepted_by}"})
+    if report["changes"]:
+        write_text_atomic(Path(run_dir) / "requirements-changes-applied.md", registry.changes_markdown(report))
+    return report
 
 
 # --- merges --------------------------------------------------------------------------------------
@@ -362,6 +409,11 @@ def merge_proposal(run_dir: Path, proposal_path: Path, root: Path = ROOT) -> dic
     check(proposal, "config/proposal.schema.json", source.name, root)
     with locked(run_dir):
         run = _run(run_dir, root)
+        if proposal["kind"] == "requirements":
+            target, digest = _stage_requirements(run_dir, proposal, root)
+            _record_merge(run, source, target, run_dir, f"{proposal.get('summary', '')} pending sha256={digest}".strip())
+            save(run_dir, "run.json", run, root)
+            return {"target": target, "pending": True, "requirements": len(proposal["payload"]["requirements"])}
         if proposal["kind"] == "plan":
             target = "plan.json"
             plan = load(run_dir, target, root)

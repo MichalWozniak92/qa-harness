@@ -30,6 +30,7 @@ config/run-steps.json
 config/model-prices.json
 config/tool-versions.json
 config/core-paths.txt
+config/capabilities.json
 config/qa-workflow-rules.md
 config/qa-comment-template.md
 config/claude/
@@ -38,6 +39,8 @@ scripts/
 prompts/
 templates/
 evals/rubrics/
+!evals/rubrics/calibration/
+!evals/rubrics/calibration.json
 tests/
 migrations/
 docs/harness/
@@ -64,5 +67,8 @@ ledger/
 test-data/
 postman/
 evals/golden/
+evals/results/
+evals/rubrics/calibration/
+evals/rubrics/calibration.json
 reports/
 design-inbox/

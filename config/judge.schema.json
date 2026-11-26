@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Structured output of one judge call (scripts/judge.py, brief section 14). One score per rubric criterion with a verbatim quote from the judged artifact; judge.py also checks that every criterion is scored exactly once and that every quote occurs in the artifact, and rejects scores without a valid quote.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scores", "summary"],
+  "properties": {
+    "scores": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["criterion", "score", "quote"],
+        "properties": {
+          "criterion": {"type": "string", "minLength": 1},
+          "score": {"type": "integer", "minimum": 1, "maximum": 5},
+          "quote": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "summary": {"type": "string"}
+  }
+}

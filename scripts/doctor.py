@@ -173,6 +173,24 @@ def check_isolation(root: Path, home: Path = HOME) -> list:
     return results
 
 
+def check_parent_content(root: Path) -> list:
+    """Rule 64: Claude Code also loads CLAUDE.md files of parent folders, so the application repository's own
+    CLAUDE.md (and .claude/ rules) reach every harness session started in the harness folder."""
+    results = []
+    for folder in Path(root).resolve().parents:
+        for name in ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"):
+            path = folder / name
+            if path.is_file() and path.read_text(encoding="utf-8", errors="ignore").strip():
+                results.append(("WARN", "parent CLAUDE.md", f"{path} is loaded into harness sessions; check it holds no "
+                                "instructions that conflict with the harness, or keep a copy without them"))
+        if (folder / ".git").exists():
+            rules = folder / ".claude/rules"
+            if rules.is_dir() and any(rules.iterdir()):
+                results.append(("WARN", "parent .claude/rules", f"{rules} may load into harness sessions"))
+            break
+    return results
+
+
 def check_settings(root: Path) -> list:
     settings = _read_json_quiet(Path(root) / ".claude/settings.json")
     problems = []
@@ -265,7 +283,7 @@ def run(root: Path = ROOT, versions_only: bool = False) -> list:
     results += check_remotes(root, data, defaults)
     if versions_only:
         return results
-    results += check_settings(root) + check_isolation(root) + check_workspace(root) + check_git_hooks(root)
+    results += check_settings(root) + check_isolation(root) + check_parent_content(root) + check_workspace(root) + check_git_hooks(root)
     results += check_dev_venv(root) + check_herdr()
     if {"mobile-ios", "mobile-android"} & set(modules):
         results += check_mobile(modules)

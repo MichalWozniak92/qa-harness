@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "description": "QA actions and what each needs (brief section 3, docs/capabilities.md). capabilities.py evaluates the conditions without a model: hard conditions block an action, soft ones make it partial. Conditions: stage_not:<stage>, policy:<field>, module:<name>, integration:<name>, file:<path>, profile:<field>, harness_step:<n>.",
+  "harness_step": 2,
+  "actions": [
+    {"id": "requirements-review", "name": "Requirements review of a ticket (review mode)", "hard": ["policy:ticket_text", "integration:jira"], "soft": ["file:docs/process-map.md", "file:docs/code-map.md"]},
+    {"id": "static-analysis", "name": "Code map and static analysis", "hard": ["policy:code", "stage_not:pre-development"], "soft": ["file:docs/code-map.md"]},
+    {"id": "test-plan", "name": "Business test plan (PDF)", "hard": ["module:discovery"], "soft": ["file:docs/test-plan/test-plan.json"]},
+    {"id": "task-planning", "name": "Task loop steps 1-3 (scope, preparation, plan)", "hard": ["integration:jira", "policy:ticket_text"], "soft": ["file:config/areas.json", "integration:testomat"]},
+    {"id": "defect-stats", "name": "Defect statistics from the database (qa.py stats)", "hard": ["integration:jira", "file:.local/db/qa.sqlite"], "soft": []},
+    {"id": "enrichment", "name": "Defect enrichment (area, steps, symptom)", "hard": ["policy:ticket_text", "file:config/areas.json", "file:.local/db/qa.sqlite"], "soft": ["profile:enrich_budget_usd"]},
+    {"id": "testomat-read", "name": "Existing cases from testomat.io", "hard": ["integration:testomat"], "soft": []},
+    {"id": "testomat-publish", "name": "Publish accepted cases to testomat.io", "hard": ["integration:testomat"], "soft": ["harness_step:5"]},
+    {"id": "postman-sync", "name": "Postman collection sync", "hard": ["integration:postman", "module:postman"], "soft": ["profile:postman.workspace_id"]},
+    {"id": "device-execution", "name": "Execution on physical phones", "hard": ["stage_not:pre-development"], "soft": ["harness_step:3", "integration:proxyman"]},
+    {"id": "build-provenance", "name": "Build provenance from CI or distribution", "hard": ["stage_not:pre-development"], "soft": ["profile:provenance_sources", "harness_step:3"]},
+    {"id": "simulator-build", "name": "iOS simulator build from the app repository", "hard": ["module:mobile-ios"], "soft": ["profile:platforms.ios.simulator_build.configuration", "harness_step:4"]},
+    {"id": "traffic-and-mocks", "name": "Traffic review and mocks in Proxyman", "hard": ["module:proxy"], "soft": ["integration:proxyman", "harness_step:8"]},
+    {"id": "design-compare", "name": "UI comparison with Figma frames", "hard": ["module:design", "policy:screenshots"], "soft": ["profile:figma_links", "harness_step:7"]},
+    {"id": "miro-digest", "name": "Miro board digests", "hard": ["module:miro"], "soft": ["integration:miro"]},
+    {"id": "lucid-digest", "name": "Lucid document digests", "hard": ["module:lucid"], "soft": ["integration:lucid"]},
+    {"id": "localization-checks", "name": "Localization file checks", "hard": ["policy:code"], "soft": []}
+  ]
+}

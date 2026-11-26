@@ -152,3 +152,16 @@ def test_full_run_and_render(deployed, monkeypatch):
     text, code = doctor.render(results)
     assert text.splitlines()[-1].endswith("warnings") and code in (0, 1)
     assert {name for _, name, _ in doctor.run(deployed, versions_only=True)}.isdisjoint({"harness settings"})
+
+
+def test_parent_claude_md_of_the_application_repository_is_reported(tmp_path):
+    app = tmp_path / "app"
+    harness = app / "qa"
+    harness.mkdir(parents=True)
+    (app / ".git").mkdir()
+    assert doctor.check_parent_content(harness) == []
+    (app / "CLAUDE.md").write_text("# App rules\nUse the app's commit skill.\n")
+    (app / ".claude/rules").mkdir(parents=True)
+    (app / ".claude/rules/style.md").write_text("x")
+    found = {name: status for status, name, _ in doctor.check_parent_content(harness)}
+    assert found == {"parent CLAUDE.md": "WARN", "parent .claude/rules": "WARN"}

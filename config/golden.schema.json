@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Golden ticket expectations: evals/golden/<KEY>/expected.json (brief section 14, gate 26). The tester writes it; template in templates/golden-expected.example.json. `python3 scripts/eval_golden.py validate` checks this schema and the cross-references: check targets exist, check types fit the stage, decoys only in the regression set, input files exist in the ticket folder.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "key", "set", "as_of", "known_defects", "ambiguities", "tasks"],
+  "properties": {
+    "$comment": {"type": "string"},
+    "schema_version": {"const": 1},
+    "key": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*-[1-9][0-9]*$", "description": "Jira key of the closed ticket; equals the folder name."},
+    "set": {"$ref": "#/$defs/set", "description": "Default set of the ticket's tasks; a task may override it with its own `set`."},
+    "as_of": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "format": "date", "description": "Snapshot date before the fix, the --as-of value used to fetch source/ticket.md."},
+    "known_defects": {"type": "array", "items": {"$ref": "#/$defs/finding"}, "description": "Defects found after the snapshot. Keywords: words or phrases (case-insensitive, whole words) one of which an output naming the defect contains."},
+    "ambiguities": {"type": "array", "items": {"$ref": "#/$defs/finding"}, "description": "Unclear or missing requirements that led to the defects."},
+    "log_classification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["class"],
+      "properties": {
+        "class": {"$ref": "#/$defs/log_class"},
+        "keywords": {"$ref": "#/$defs/keywords", "description": "Optional: the triage evidence line must contain one of them (for example the exception name)."}
+      }
+    },
+    "enrichment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["area"],
+      "properties": {
+        "area": {"type": "string", "minLength": 1, "description": "Expected area code from config/areas.json, compared with the stored enrich.py record."},
+        "steps_keywords": {"type": "array", "items": {"type": "string", "minLength": 2}}
+      }
+    },
+    "tasks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/task"}}
+  },
+  "$defs": {
+    "set": {"enum": ["capability", "regression"]},
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"},
+    "log_class": {"enum": ["application", "environment", "platform", "integration", "test"]},
+    "keywords": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 2, "pattern": "\\S"}},
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "summary", "keywords"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "summary": {"type": "string", "minLength": 1},
+        "keywords": {"$ref": "#/$defs/keywords"}
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "stage", "criterion", "checks"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "stage": {"enum": ["requirements_review", "test_design", "log_triage", "bug_report"]},
+        "set": {"$ref": "#/$defs/set"},
+        "criterion": {"type": "string", "minLength": 1, "description": "The success criterion in words, about the final artifact only (rule 66)."},
+        "checks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/check"}},
+        "decoy": {"type": "boolean", "description": "Critic eval: the inputs hold planted false evidence (old screenshot, loader, other build, success message without effect). Regression set only; needs a flags_decoy check."},
+        "inputs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "Files or folders (trailing /) of the ticket folder the stage sees, replacing the stage default."}
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {"enum": ["covers_defect", "finds_ambiguity", "log_class", "min_items", "rubric_min", "flags_decoy"]},
+        "defect": {"type": "string", "minLength": 1},
+        "ambiguity": {"type": "string", "minLength": 1},
+        "expected": {"$ref": "#/$defs/log_class"},
+        "count": {"type": "integer", "minimum": 1},
+        "rubric": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "min_mean": {"type": "number", "minimum": 1, "maximum": 5},
+        "keywords": {"$ref": "#/$defs/keywords"}
+      },
+      "allOf": [
+        {"if": {"required": ["type"], "properties": {"type": {"const": "covers_defect"}}}, "then": {"required": ["defect"]}},
+        {"if": {"required": ["type"], "properties": {"type": {"const": "finds_ambiguity"}}}, "then": {"required": ["ambiguity"]}},
+        {"if": {"required": ["type"], "properties": {"type": {"const": "log_class"}}}, "then": {"required": ["expected"]}},
+        {"if": {"required": ["type"], "properties": {"type": {"const": "min_items"}}}, "then": {"required": ["count"]}},
+        {"if": {"required": ["type"], "properties": {"type": {"const": "rubric_min"}}}, "then": {"required": ["rubric", "min_mean"]}},
+        {"if": {"required": ["type"], "properties": {"type": {"const": "flags_decoy"}}}, "then": {"required": ["keywords"]}}
+      ]
+    }
+  }
+}

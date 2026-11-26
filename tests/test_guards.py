@@ -27,11 +27,11 @@ def test_forks_and_untyped_agent_calls_are_denied(deployed, agent_input):
 
 def test_subagents_need_a_registered_definition_or_consent(deployed, run_dir):
     assert denied(call(deployed, "Agent", {"subagent_type": "general-purpose"}), "built-in")
-    assert denied(call(deployed, "Agent", {"subagent_type": "planner"}), "rule 43")  # role without a definition yet
+    assert denied(call(deployed, "Agent", {"subagent_type": "verifier"}), "rule 43")  # role without a definition yet (step 5)
+    assert call(deployed, "Agent", {"subagent_type": "planner"}) is None  # defined in build step 2
     agents = deployed / ".claude/agents"
-    agents.mkdir(exist_ok=True)
-    (agents / "planner.md").write_text("---\nname: planner\n---\n")
-    assert call(deployed, "Agent", {"subagent_type": "planner"}) is None
+    (agents / "verifier.md").write_text("---\nname: verifier\n---\n")
+    assert call(deployed, "Agent", {"subagent_type": "verifier"}) is None
     (agents / "project-helper.md").write_text("---\nname: project-helper\n---\n")
     assert denied(call(deployed, "Agent", {"subagent_type": "project-helper"}), "agents-registry")
     registry = deployed / "docs/agents-registry.md"

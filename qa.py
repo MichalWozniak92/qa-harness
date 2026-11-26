@@ -11,7 +11,7 @@ from pathlib import Path
 from scripts import doctor as doctor_mod
 from scripts import init_project, profile as profile_mod, qa_db, run_folder, state, tool_versions, upgrade as upgrade_mod
 from scripts import usage_report
-from scripts.common import ROOT, HarnessError
+from scripts.common import ROOT, HarnessError, iso
 
 LATER = {
     "status": 3, "stop": 3, "resume": 3, "suite": 6, "traces": 9, "retention": 9, "daily": 5, "handoff-check": 5,
@@ -54,6 +54,10 @@ def cmd_state(args) -> int:
         print(state.summary(run_dir, ROOT))
     elif op == "step":
         step = state.set_step(run_dir, args.step_id, args.status, args.note, args.output, ROOT)
+        run = state.load(run_dir, "run.json", ROOT)
+        if run["kind"] == "discovery":
+            from scripts import discovery
+            discovery._update_state(ROOT, run, None, None, None)
         print(f"{step['id']}: {step['status']}")
     elif op == "status":
         state.set_status(run_dir, args.status, ROOT)
@@ -89,6 +93,19 @@ def cmd_state(args) -> int:
     elif op == "accept-risk":
         state.accept_risk(run_dir, args.risk, args.cases or [], args.platforms or [], args.by, args.link, ROOT)
         print("risk acceptance recorded; test statuses are unchanged")
+    elif op == "accept-requirements":
+        report = state.accept_requirements(run_dir, args.by, ROOT)
+        print(json.dumps({"files": report["files"], "changes": report["changes"]}))
+    elif op == "promote":
+        from scripts import discovery
+        run = state.load(run_dir, "run.json", ROOT)
+        result = discovery.promote(ROOT, run_dir, run, args.artifact, args.by)
+        with state.locked(run_dir):
+            run = state.load(run_dir, "run.json", ROOT)
+            run["merges"].append({"source": discovery.ARTIFACTS[args.artifact][0], "target": result["target"], "at": iso(),
+                                  "note": f"promoted by {args.by or 'superagent'} sha256={result['sha256'][:12]}"})
+            state.save(run_dir, "run.json", run, ROOT)
+        print(json.dumps(result))
     elif op == "failed-fix":
         count = state.failed_fix(run_dir, ROOT)
         print(f"failed fixes: {count}" + ("; stop, propose /clear and a better prompt (rule 34)" if count >= 2 else ""))
@@ -205,6 +222,63 @@ def cmd_version(args) -> int:
     return 0
 
 
+PASSTHROUGH = {
+    "design": ("Test design scripts: boundaries, pairwise, decision-table, computed, timebox (section 6)", None),
+    "testdata": ("Seeded synthetic test data from a generator spec (rule 36)", "scripts.test_data"),
+    "deps": ("Reverse dependencies of shared components: scan | impact (code map, impact analysis)", "scripts.code_deps"),
+    "checks": ("Passive checks without a model: localization (section 10)", "scripts.passive_checks"),
+    "logs": ("Log triage, grep first: logs grep --file <f>", None),
+    "ingest": ("Convert materials to docs/source/ with page markers and an index", "scripts.docs_ingest"),
+    "testplan": ("Business test plan: render | validate | diff (section 12)", "scripts.render_test_plan"),
+    "capabilities": ("docs/capabilities.md from profile, gate 1 results and files", "scripts.capabilities"),
+    "preflight": ("Gate 1: one small read per integration into docs/integrations.json", "scripts.preflight"),
+    "testomat": ("testomat.io reads: pull a baseline, list upstream conflicts before publication (gate 20)", "scripts.testomat"),
+    "eval": ("Golden tickets: run | validate | compare, pass@k and pass^k against the baseline (gate 26)", "scripts.eval_golden"),
+    "judge": ("Rubric judge: score | sheet | calibrate with the tester's scores (section 14)", "scripts.judge"),
+}
+DESIGN = {"boundaries": "scripts.test_design.boundaries", "pairwise": "scripts.test_design.pairwise",
+          "decision-table": "scripts.test_design.decision_table", "computed": "scripts.test_design.computed",
+          "timebox": "scripts.test_design.timebox"}
+VALIDATE = {"citations": "scripts.validate_citations", "testcases": "scripts.validate_testcases",
+            "bug": "scripts.validate_bug_report", "test-plan": None}
+
+
+def _module_main(name: str, argv: list[str]) -> int:
+    import importlib
+    return importlib.import_module(name).main(argv)
+
+
+def cmd_passthrough(args) -> int:
+    rest = list(args.rest)
+    if args.command == "design":
+        if not rest or rest[0] not in DESIGN:
+            raise HarnessError(f"Choose one of: {', '.join(DESIGN)}")
+        return _module_main(DESIGN[rest[0]], rest[1:])
+    if args.command == "logs":
+        if not rest or rest[0] != "grep":
+            raise HarnessError("Use: qa.py logs grep --file <log> [--max N]")
+        return _module_main("scripts.log_grep", rest[1:])
+    if args.command in {"deps", "checks"} and rest and "--repo" not in rest and "--graph" not in rest:
+        rest += ["--repo", str(ROOT.resolve().parent)]  # the application repository around the harness folder
+    if args.command == "ingest" and "--out" not in rest:
+        rest += ["--out", str(ROOT / "docs/source")]
+    return _module_main(PASSTHROUGH[args.command][1], rest)
+
+
+def cmd_validate(args) -> int:
+    rest = list(args.rest)
+    if args.kind == "test-plan":
+        return _module_main("scripts.render_test_plan", ["validate", "--plan", *rest])
+    return _module_main(VALIDATE[args.kind], rest)
+
+
+def cmd_new_id(args) -> int:
+    from scripts import testcase_files
+    taken = set(testcase_files.load_all(ROOT))
+    print(testcase_files.new_id(args.suite, args.title, taken))
+    return 0
+
+
 def cmd_later(args) -> int:
     print(f"qa.py {args.command} arrives in build step {LATER[args.command]}.")
     return 2
@@ -255,6 +329,8 @@ def parser() -> argparse.ArgumentParser:
     o = ops.add_parser("accept-risk"); o.add_argument("run"); o.add_argument("--risk", required=True)
     o.add_argument("--cases", nargs="*"); o.add_argument("--platforms", nargs="*"); o.add_argument("--by", required=True)
     o.add_argument("--link", required=True)
+    o = ops.add_parser("accept-requirements"); o.add_argument("run"); o.add_argument("--by", required=True)
+    o = ops.add_parser("promote"); o.add_argument("run"); o.add_argument("artifact"); o.add_argument("--by")
     o = ops.add_parser("failed-fix"); o.add_argument("run")
     o = ops.add_parser("requests"); o.add_argument("run")
     o = ops.add_parser("resolve-request"); o.add_argument("run"); o.add_argument("name")
@@ -311,6 +387,21 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("version", help="Print the template version")
     s.set_defaults(handler=cmd_version)
 
+    for name, (text, _) in PASSTHROUGH.items():
+        s = sub.add_parser(name, help=text, add_help=False)
+        s.add_argument("rest", nargs=argparse.REMAINDER)
+        s.set_defaults(handler=cmd_passthrough)
+
+    s = sub.add_parser("validate", help="Validators: citations (gate 15), testcases (gate 14), test-plan, bug")
+    s.add_argument("kind", choices=list(VALIDATE))
+    s.add_argument("rest", nargs=argparse.REMAINDER)
+    s.set_defaults(handler=cmd_validate)
+
+    s = sub.add_parser("new-id", help="A new local case ID L-<hex>")
+    s.add_argument("--suite", required=True)
+    s.add_argument("--title", required=True)
+    s.set_defaults(handler=cmd_new_id)
+
     for name, step in LATER.items():
         s = sub.add_parser(name, help=f"Arrives in build step {step}", add_help=False)
         s.add_argument("rest", nargs=argparse.REMAINDER)
@@ -319,7 +410,11 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    args = parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] in PASSTHROUGH:  # argparse REMAINDER cannot start with an option such as --help
+        args = argparse.Namespace(command=argv[0], rest=argv[1:], handler=cmd_passthrough)
+    else:
+        args = parser().parse_args(argv)
     try:
         return args.handler(args)
     except (HarnessError, OSError, KeyError) as exc:

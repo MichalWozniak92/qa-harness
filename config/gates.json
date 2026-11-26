@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "description": "Quality gates from brief section 13. Architecture tests require a script and a test for every automatic (yes or partial) gate whose build_step is reached, and skip gates of disabled modules at run time.",
-  "implemented_through_step": 1,
+  "implemented_through_step": 2,
   "gates": [
     {
       "number": 1,
@@ -13,7 +13,9 @@
       "modules": [
         "core"
       ],
-      "build_step": 2
+      "build_step": 2,
+      "script": "scripts/preflight.py",
+      "test": "tests/test_step2_core.py"
     },
     {
       "number": 2,
@@ -181,7 +183,7 @@
       ],
       "build_step": 2,
       "script": "scripts/validate_testcases.py",
-      "test": "tests/test_validate_testcases.py"
+      "test": "tests/test_step2_core.py"
     },
     {
       "number": 15,
@@ -195,7 +197,7 @@
       ],
       "build_step": 2,
       "script": "scripts/validate_citations.py",
-      "test": "tests/test_validate_citations.py"
+      "test": "tests/test_step2_core.py"
     },
     {
       "number": 16,
@@ -400,7 +402,7 @@
       ],
       "build_step": 2,
       "script": "scripts/enrich.py",
-      "test": "tests/test_enrich.py"
+      "test": "tests/test_jira_pipeline.py"
     },
     {
       "number": 31,

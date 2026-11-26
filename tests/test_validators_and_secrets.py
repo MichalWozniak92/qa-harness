@@ -55,7 +55,8 @@ def test_later_validators_are_used_when_present(deployed):
     case = deployed / "testcases/checkout/a.test.md"
     case.parent.mkdir(parents=True)
     case.write_text("# case")
-    assert validate_written.validate(case, deployed) == []  # validate_testcases.py arrives in step 2
+    errors = validate_written.validate(case, deployed)  # validate_testcases.py exists since step 2
+    assert any("L-<hex>" in e for e in errors) and any("## <title>" in e for e in errors)
     (deployed / "scripts/validate_testcases.py").write_text("import sys\nprint('missing technique')\nsys.exit(1)\n")
     assert validate_written.validate(case, deployed) == ["missing technique"]
     rel = validate_written.post_tool_use({"tool_input": {"file_path": "testcases/checkout/a.test.md"}, "cwd": str(deployed)}, deployed)

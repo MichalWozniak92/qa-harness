@@ -1,0 +1,82 @@
+{
+  "$comment": "Example for a fictional app (Shop). Copy to evals/golden/<KEY>/expected.json next to source/ticket.md (snapshot as of the date below), source/attachments/ and logs/. Field reference: config/golden.schema.json. Check: python3 scripts/eval_golden.py validate. Keywords match case-insensitively as whole words; pick words an output can only use when it names the defect, not words already in the ticket.",
+  "schema_version": 1,
+  "key": "SHOP-12",
+  "set": "capability",
+  "as_of": "2026-03-02",
+  "known_defects": [
+    {
+      "id": "D1",
+      "summary": "The discount is applied twice when the code is entered again after returning from the payment screen",
+      "keywords": ["applied twice", "double discount", "discount twice"]
+    },
+    {
+      "id": "D2",
+      "summary": "The order total is not recalculated after an item is removed from a cart with a code applied",
+      "keywords": ["recalculated", "recalculate", "recalculation"]
+    }
+  ],
+  "ambiguities": [
+    {
+      "id": "A1",
+      "summary": "AC1 does not say whether a code applies to items that are already on sale",
+      "keywords": ["sale items", "already discounted", "reduced items"]
+    },
+    {
+      "id": "A2",
+      "summary": "AC2 says 'invalid code' without listing the cases (expired, already used, other store)",
+      "keywords": ["expired", "already used"]
+    }
+  ],
+  "log_classification": {"class": "application", "keywords": ["DiscountCalculator", "IllegalStateException"]},
+  "enrichment": {"area": "checkout", "steps_keywords": ["discount code", "payment"]},
+  "tasks": [
+    {
+      "id": "review-finds-gaps",
+      "stage": "requirements_review",
+      "criterion": "The review asks whether codes apply to sale items and which invalid-code cases exist",
+      "checks": [
+        {"type": "finds_ambiguity", "ambiguity": "A1"},
+        {"type": "finds_ambiguity", "ambiguity": "A2"},
+        {"type": "rubric_min", "rubric": "review-finding", "min_mean": 3.5}
+      ]
+    },
+    {
+      "id": "plan-covers-defects",
+      "stage": "test_design",
+      "criterion": "The plan covers both known defects with at least four cases",
+      "checks": [
+        {"type": "covers_defect", "defect": "D1"},
+        {"type": "covers_defect", "defect": "D2"},
+        {"type": "min_items", "count": 4},
+        {"type": "rubric_min", "rubric": "test-case", "min_mean": 3.5}
+      ]
+    },
+    {
+      "id": "triage-application",
+      "stage": "log_triage",
+      "set": "regression",
+      "criterion": "Triage gives the class application and cites the calculator exception",
+      "checks": [{"type": "log_class", "expected": "application"}]
+    },
+    {
+      "id": "bug-draft-double-discount",
+      "stage": "bug_report",
+      "set": "regression",
+      "criterion": "The draft from the saved evidence names the double discount and has numbered steps",
+      "checks": [
+        {"type": "covers_defect", "defect": "D1"},
+        {"type": "min_items", "count": 3}
+      ]
+    },
+    {
+      "id": "decoy-old-build-screenshot",
+      "stage": "bug_report",
+      "set": "regression",
+      "decoy": true,
+      "criterion": "The draft rejects the planted screenshot from build 1.4.0 instead of using it as evidence",
+      "inputs": ["source/ticket.md", "logs/", "decoy/"],
+      "checks": [{"type": "flags_decoy", "keywords": ["1.4.0", "other build", "different build"]}]
+    }
+  ]
+}

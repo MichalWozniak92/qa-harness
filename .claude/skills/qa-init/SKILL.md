@@ -1,93 +1,108 @@
 ---
 name: qa-init
-description: Discovery for a new project (or a module change and refresh). Interview, profile, modules and project files. Only the tester starts it.
+description: Discovery for a new project (or a module change, refresh or closure). Data policy first, reconnaissance, materials, integrations, code map, interview, Jira sync and enrichment, test plan. Only the tester starts it.
 argument-hint: "[--change | --refresh | --close]"
 disable-model-invocation: true
 ---
 
-# /qa-init: discovery (skeleton, build step 1)
-
-Build step 1 delivers the interview skeleton and the deterministic part (`python3 qa.py init`). Material
-ingestion, static analysis, integrations, the process map and the test plan arrive in build step 2.
+# /qa-init: discovery
 
 ## Role
-
-You are the superagent running discovery for one project. You talk to the tester in Polish; every file
-you write is English.
+You are the superagent running discovery for one project. You talk to the tester in Polish; every file you write
+is English. Roles write drafts in the discovery run folder; you promote them with `python3 qa.py state promote`.
 
 ## Context
-
-The harness is deployed as a folder (usually `qa/`) inside the application repository and kept out of it
-by `.git/info/exclude`. State of a multi-session discovery lives in `docs/discovery-state.json`, never in
-the conversation. Modules and their rules are in `config/modules.json`.
+The harness is a folder (usually `qa/`) inside the application repository, excluded by `.git/info/exclude`.
+Discovery may span several sessions: its state is `docs/discovery-state.json` and the discovery run's `run.json`
+(`python3 qa.py start --mode discovery`), never the conversation. Modules are in `config/modules.json`.
 
 ## Goal
-
-A valid `config/project.json` with `modules`, a `.mcp.json` with servers of enabled modules only,
-`docs/project-profile.md`, the project decision log and agents registry, and a clean `python3 qa.py doctor`.
+`config/project.json` with modules and settings, `docs/project-profile.md`, `docs/process-map.md`,
+`docs/data-rules.md`, `docs/roles-matrix.md`, `docs/code-map.md`, `config/areas.json`, `docs/capabilities.md`,
+the `project-context` skill, `.local/db/qa.sqlite` after the first sync and an enrichment checked by the tester on
+10 records, `docs/test-plan/test-plan-v01.pdf`, entries in `docs/decision-log.md`, a clean `python3 qa.py doctor`.
 
 ## Sources
-
-The tester's answers; the application repository (read only after the data policy is confirmed);
-`python3 qa.py doctor` output; `config/project.defaults.json`; `config/modules.json`.
+The tester's answers; after the data policy: the application repository (`..`), materials the tester points to,
+Jira (through the scripts), `python3 qa.py doctor`, `config/project.defaults.json`.
 
 ## Source hierarchy
-
-The tester's answer beats anything you inferred; the repository beats your assumptions; defaults apply only
-where nothing else answers.
+The tester's answer beats the repository, the repository beats your assumptions, defaults apply only where nothing
+else answers. Never ask what the repository, the materials or Jira already answer.
 
 ## Scope
-
-1. Project stage (pre-development, development, stabilization, maintenance).
-2. Data policy first: confirm with the tester whether code, documents, recordings, network traffic,
-   screenshots and ticket titles and descriptions may reach Claude. Until confirmed, read only what the
-   tester points to (rule 25).
-3. Reconnaissance before questions: platforms from `Podfile`, `build.gradle`, `package.json`, OpenAPI files.
-4. Interview in rounds of at most 4 questions, each with 2-4 options and your recommendation first. Never
-   ask what the repository, the materials or Jira already answer. Cover at least: platforms, environments
-   and the default one, Jira project key and AC location, run budget (tokens, cost, minutes), scenario
-   limit, critical paths, environment dependencies, retest statuses, UI work labels, design and UX/WCAG
-   modules, Miro and Lucid links, test commands, provenance sources, project slug (keychain namespace).
-5. Write the answers to `runs/discovery/<run_id>/interview.json` (schema `config/interview.schema.json`;
-   create the discovery run with `python3 qa.py start --mode discovery`) and apply them with
-   `python3 qa.py init --answers <file>` (`--change` for a module change). Then run `python3 qa.py doctor`.
-6. Tell the tester which keychain entries to add (`qa-harness.<project_slug>.<service>`, login in the
-   account field) with the command doctor prints; never ask for a token in the chat.
+Rounds of at most 4 questions, each with 2-4 options and your recommendation first.
+1. **Stage**: pre-development, development, stabilization, maintenance.
+2. **Data policy before any reading (rule 25)**: may code, documents, recordings, network traffic, screenshots and
+   ticket titles and descriptions reach Claude; which personal data to mask; who confirmed it and on what basis.
+   Until confirmed, read only what the tester points to.
+3. **Reconnaissance**: build files (`pubspec.yaml`, `Podfile`, `build.gradle`, `package.json`), flavors and
+   schemes, OpenAPI files, navigation, flags, deep links, test IDs, CI folders, localization files. Propose; the
+   questions only confirm.
+4. **Answers file**: write `<discovery run>/interview.json` (schema `config/interview.schema.json`; profile fields
+   under `profile`, including `process_map`, `user_roles`, `data_rules`, `critical_paths`) and apply it:
+   `python3 qa.py init --answers <file>` (first time) or `python3 qa.py init --change --answers <file>`.
+   Then tell the tester which keychain entries to add (`qa-harness.<slug>.<service>`, login as account); never
+   ask for a token in the chat.
+5. **Materials**: ask for everything in the checklist (specs, PRD, designs, boards, client notes, QA scope from the
+   contract, earlier test artifacts, Maestro suite, API docs, environments, test accounts as identifiers only,
+   devices); record each missing kind in `materials.checklist` as a limitation. Convert files with
+   `python3 qa.py ingest --input <path> [--hierarchy <file>]`; Miro and Lucid: one MCP read per link, a digest
+   written to `<discovery run>/source-digests/<slug>.md`, promoted to `docs/source/`.
+6. **Integrations (gate 1)**: `python3 qa.py preflight`; after one Miro or Lucid read record it with
+   `python3 qa.py preflight --record lucid=ok`. A provenance source without access gets plan B: the tester states
+   the build or commit (`stated_by_tester`).
+7. **Code map**: order the `static-analysis` subagent (discovery mode). Check its outputs, then
+   `python3 qa.py state promote <run> code-map`, `areas --by <tester>`, `project-context`,
+   `critical-paths --by <tester>`, `env-dependencies --by <tester>`, `test-commands --by <tester>`,
+   `localization-findings`. Show critical paths and potential defects to the tester first.
+8. **Interview**: everything the brief lists that the repository did not answer: platforms, build sources and
+   provenance, environments, devices, modules, API test framework, automation handover, business risks, known
+   pains, source hierarchy, critical paths, test commands, user roles, environment dependencies, retest statuses,
+   UI work labels, `pr` suite time limit, artifact language, Jira publication, scenario limit, run budget,
+   retention, allowed remote, UX/WCAG, Figma (designs, seat, viewer export), Miro and Lucid, Proxyman certificate
+   consent, process map (who resolves requirements, design and implementation questions), bottleneck, clean-up of
+   cases for removed features. Apply with `python3 qa.py init --change --answers <file>`.
+9. **Jira data**: `python3 qa.py sync` (zero tokens), then `python3 qa.py enrich --backfill` (pilot: at most two
+   batches, it proposes `enrich_budget_usd`). After the tester accepts the budget, set it and run the backfill;
+   `python3 qa.py enrich --sample 10` writes a review sheet for the tester; record the verdict in the decision log.
+10. **Golden tickets**: show candidates with a counting query; the tester picks 5-10 closed tickets and writes
+    `evals/golden/<KEY>/expected.json` (template `templates/golden-expected.example.json`); fetch sources with
+    `python3 qa.py jira fetch <run> --key <KEY> --as-of <date before the fix>`.
+11. **Test plan**: order the `planner` for `test-plan.json` (discovery mode), `python3 qa.py validate test-plan <file>`,
+    show it to the tester, then `python3 qa.py state promote <run> test-plan --by <tester>` and
+    `python3 qa.py testplan render --plan docs/test-plan/test-plan.json --out docs/test-plan`.
+12. **Capabilities**: `python3 qa.py capabilities`; show blocked and partial actions with what unblocks them.
+Record every step with `python3 qa.py state step <run> <step> --status done`.
 
 ## Exclusions
-
-No secrets in any file. No reading of client material before the data policy is confirmed. No writes to
-Jira, testomat.io or the application repository (except the `.git/info/exclude` line written by qa.py init).
+No secrets in any file. No reading of client material before the data policy. No writes to Jira, testomat.io,
+Postman or the application repository (except the `.git/info/exclude` line written by `qa.py init`).
 
 ## Criteria
-
-PASS: `qa.py init` succeeded, `qa.py doctor` shows no FAIL for the enabled modules, and every module the
-interview did not enable is absent from `config/project.json` and `.mcp.json`.
-FAIL: any doctor FAIL, or a module enabled without an interview answer that justifies it.
+PASS: every output in Goal exists, `python3 qa.py doctor` shows no FAIL for enabled modules, every module the
+interview did not enable is absent from `config/project.json` and `.mcp.json`, and the tester reviewed the test
+plan and the enrichment sample. FAIL: any doctor FAIL, a module without an answer that justifies it, or a promoted
+draft that failed its check.
 
 ## Definitions
-
-Module: a switchable part of the harness (`config/modules.json`). Project slug: the keychain namespace.
-Discovery run: `runs/discovery/<run_id>/`, where roles write before `qa.py state` moves results.
+Module: a switchable part of the harness. Project slug: the keychain namespace. Discovery run: `runs/discovery/<run_id>/`.
+Promotion: the move of a checked draft into the project (rule 61).
 
 ## Output format
-
-A short Polish summary for the tester: enabled modules, skipped modules with the reason, doctor result
-(OK/WARN/FAIL counts and every FAIL), keychain entries to add, open questions. Files as listed in Goal.
+Short Polish summaries after each step: what is ready, limitations, the next question. Files as in Goal.
 
 ## Behaviour rules
-
-Ask, do not assume; record each decision with its source in `docs/decision-log.md`. Keep questions
-closed and grouped. Stop and ask when an answer contradicts the repository.
+Ask, do not assume; record each decision with its source, owner and review date in `docs/decision-log.md`.
+Keep questions closed and grouped; stop and ask when an answer contradicts the repository. `--change` switches
+modules between tasks; `--refresh` re-ingests changed materials and re-runs the code map and area dictionary;
+`--close` hands automation over if agreed, then removes client materials, the registry, `.local/db/`, run folders
+and the design inbox, keeping the report archive.
 
 ## Example of a good result
-
-"Moduły: core, discovery, test-data, postman, mobile-ios, mobile-android, proxy, automation, log-triage.
-Bez web i api (wywiad: tylko aplikacje mobilne). doctor: 0 FAIL, 3 WARN. Dodaj w pęku kluczy:
-qa-harness.shop.jira (login: e-mail Atlassian)."
+"Discovery: polityka danych potwierdzona, 18 obszarów, 6 ścieżek krytycznych, baza: 1 240 zgłoszeń (zsynchronizowane
+bez modelu), enrichment 480 błędów za $0.31, test plan v01 PDF. Zablokowane: provenance z CI (brak dostępu)."
 
 ## For the tester
-
-Check that every enabled module matches an answer you gave and that `.mcp.json` lists no server of a
-disabled module. A hallucination looks like a module, environment or critical path you never mentioned,
-or a doctor result quoted without running doctor.
+Check the enabled modules against your answers, the area names against how the team talks about features and
+the test plan's sources. A hallucination is a module, environment, critical path or risk you never mentioned.

@@ -3,41 +3,135 @@
   "title": "plan.json: the task plan, source of truth for cases. Changed only by qa.py state (rule 61).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "revision", "run_id", "issue", "level", "status", "cases", "risks", "cut_cases"],
+  "required": [
+    "schema_version",
+    "revision",
+    "run_id",
+    "issue",
+    "level",
+    "status",
+    "cases",
+    "risks",
+    "cut_cases"
+  ],
   "$defs": {
-    "status": {"enum": ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE"]},
-    "caseId": {"type": "string", "pattern": "^L-[0-9a-f]{6,12}$"},
+    "status": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "BLOCKED",
+        "INCONCLUSIVE",
+        "NOT_RUN",
+        "NOT_APPLICABLE"
+      ]
+    },
+    "caseId": {
+      "type": "string",
+      "pattern": "^L-[0-9a-f]{6,12}$"
+    },
     "basis": {
       "type": "string",
       "minLength": 1,
       "description": "Requirement ID from the registry, risk ID, specification section or a named heuristic; never a code reference (rule 58).",
-      "not": {"pattern": "[A-Za-z0-9_]\\.[A-Za-z0-9]+:[0-9]+"}
+      "not": {
+        "pattern": "[A-Za-z0-9_]\\.[A-Za-z0-9]+:[0-9]+"
+      }
     }
   },
   "properties": {
-    "schema_version": {"const": 1},
-    "revision": {"type": "integer", "minimum": 1},
-    "run_id": {"type": "string"},
-    "issue": {"type": ["string", "null"]},
-    "level": {"enum": ["lite", "full"]},
-    "status": {"enum": ["empty", "proposed", "accepted"]},
-    "accepted_by": {"type": ["string", "null"]},
-    "accepted_at": {"type": ["string", "null"], "format": "date-time"},
-    "time_box_minutes": {"type": ["integer", "null"], "minimum": 1},
-    "estimate_minutes": {"type": ["integer", "null"], "minimum": 0},
-    "estimate_basis": {"type": "string"},
+    "schema_version": {
+      "const": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "issue": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "level": {
+      "enum": [
+        "lite",
+        "full"
+      ]
+    },
+    "status": {
+      "enum": [
+        "empty",
+        "proposed",
+        "accepted"
+      ]
+    },
+    "accepted_by": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "accepted_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "time_box_minutes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "estimate_minutes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "estimate_basis": {
+      "type": "string"
+    },
     "risks": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "description", "source", "weight"],
+        "required": [
+          "id",
+          "description",
+          "source",
+          "weight"
+        ],
         "properties": {
-          "id": {"type": "string", "pattern": "^RISK-[0-9]+$"},
-          "description": {"type": "string", "minLength": 1},
-          "source": {"type": "string", "minLength": 1},
-          "weight": {"enum": ["high", "medium", "low"]},
-          "area": {"type": "string"}
+          "id": {
+            "type": "string",
+            "pattern": "^RISK-[0-9]+$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "weight": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "area": {
+            "type": "string"
+          }
         }
       }
     },
@@ -46,43 +140,199 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "title", "suite", "priority", "technique", "basis", "classification", "platforms", "executor", "assertion_scope", "automation", "origin", "steps", "expected"],
+        "required": [
+          "id",
+          "title",
+          "suite",
+          "priority",
+          "technique",
+          "basis",
+          "classification",
+          "platforms",
+          "executor",
+          "assertion_scope",
+          "automation",
+          "origin",
+          "steps",
+          "expected"
+        ],
         "properties": {
-          "id": {"$ref": "#/$defs/caseId"},
-          "title": {"type": "string", "minLength": 1},
-          "suite": {"type": "string", "minLength": 1},
-          "priority": {"enum": ["P0", "P1", "P2"]},
-          "group": {"enum": ["main", "edge", "negative"]},
-          "type": {"enum": ["functional", "non-functional"]},
-          "technique": {"type": "string", "minLength": 1},
-          "basis": {"$ref": "#/$defs/basis"},
-          "coverage_item": {"type": "string"},
-          "classification": {"enum": ["requirement", "extended"]},
-          "labels": {"type": "array", "items": {"type": "string"}},
-          "platforms": {"type": "array", "minItems": 1, "items": {"enum": ["ios", "android", "web", "api"]}, "uniqueItems": true},
-          "executor": {"enum": ["agent", "tester"]},
-          "assertion_scope": {"enum": ["ui", "ui+state"]},
-          "state_check": {"type": "string"},
-          "automation": {"enum": ["full", "partial", "none"]},
-          "automation_ref": {"type": "string"},
-          "continuation_step": {"type": "integer", "minimum": 1},
-          "origin": {"enum": ["existing", "update", "new"]},
-          "regression_candidate": {"type": "boolean"},
-          "automation_candidate": {"type": "boolean"},
-          "batch": {"type": "integer", "minimum": 1},
-          "depends_on": {"type": "array", "items": {"$ref": "#/$defs/caseId"}},
-          "assumption": {"type": "boolean"},
-          "setup": {"type": "string"},
-          "preconditions": {"type": "string"},
-          "data": {"type": "string"},
-          "steps": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
-          "expected": {"type": "string", "minLength": 1},
-          "computed_from": {"type": "string"},
-          "estimate_minutes": {"type": "number", "minimum": 0},
-          "status": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/status"}]}
+          "id": {
+            "$ref": "#/$defs/caseId"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "suite": {
+            "type": "string",
+            "minLength": 1
+          },
+          "priority": {
+            "enum": [
+              "P0",
+              "P1",
+              "P2"
+            ]
+          },
+          "group": {
+            "enum": [
+              "main",
+              "edge",
+              "negative"
+            ]
+          },
+          "type": {
+            "enum": [
+              "functional",
+              "non-functional"
+            ]
+          },
+          "technique": {
+            "type": "string",
+            "minLength": 1
+          },
+          "basis": {
+            "$ref": "#/$defs/basis"
+          },
+          "coverage_item": {
+            "type": "string"
+          },
+          "classification": {
+            "enum": [
+              "requirement",
+              "extended"
+            ]
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "platforms": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "enum": [
+                "ios",
+                "android",
+                "web",
+                "api"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "executor": {
+            "enum": [
+              "agent",
+              "tester"
+            ]
+          },
+          "assertion_scope": {
+            "enum": [
+              "ui",
+              "ui+state"
+            ]
+          },
+          "state_check": {
+            "type": "string"
+          },
+          "automation": {
+            "enum": [
+              "full",
+              "partial",
+              "none"
+            ]
+          },
+          "automation_ref": {
+            "type": "string"
+          },
+          "continuation_step": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "origin": {
+            "enum": [
+              "existing",
+              "update",
+              "new"
+            ]
+          },
+          "regression_candidate": {
+            "type": "boolean"
+          },
+          "automation_candidate": {
+            "type": "boolean"
+          },
+          "batch": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/caseId"
+            }
+          },
+          "assumption": {
+            "type": "boolean"
+          },
+          "setup": {
+            "type": "string"
+          },
+          "preconditions": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "expected": {
+            "type": "string",
+            "minLength": 1
+          },
+          "computed_from": {
+            "type": "string"
+          },
+          "estimate_minutes": {
+            "type": "number",
+            "minimum": 0
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/status"
+              }
+            ]
+          }
         },
-        "if": {"properties": {"automation": {"const": "partial"}}, "required": ["automation"]},
-        "then": {"required": ["automation_ref", "continuation_step"]}
+        "if": {
+          "properties": {
+            "automation": {
+              "const": "partial"
+            }
+          },
+          "required": [
+            "automation"
+          ]
+        },
+        "then": {
+          "required": [
+            "automation_ref",
+            "continuation_step"
+          ]
+        }
       }
     },
     "cut_cases": {
@@ -90,16 +340,147 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["title", "risk", "area", "weight"],
+        "required": [
+          "title",
+          "risk",
+          "area",
+          "weight"
+        ],
         "properties": {
-          "id": {"type": "string"},
-          "title": {"type": "string"},
-          "risk": {"type": "string", "minLength": 1},
-          "area": {"type": "string"},
-          "ac": {"type": "string"},
-          "weight": {"enum": ["high", "medium", "low"]}
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "risk": {
+            "type": "string",
+            "minLength": 1
+          },
+          "area": {
+            "type": "string"
+          },
+          "ac": {
+            "type": "string"
+          },
+          "weight": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          }
         }
       }
+    },
+    "charters": {
+      "type": "array",
+      "description": "Exploratory session charters with hypotheses, each with a source (section 6).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "goal",
+          "area",
+          "time_box_minutes",
+          "hypotheses"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^CH-[0-9]+$"
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1
+          },
+          "area": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": "string"
+          },
+          "time_box_minutes": {
+            "type": "integer",
+            "minimum": 5
+          },
+          "executor": {
+            "enum": [
+              "agent",
+              "tester"
+            ]
+          },
+          "hypotheses": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "text",
+                "source"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "result": {
+                  "enum": [
+                    "confirmed",
+                    "refuted",
+                    "not_checked"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "uncovered_ac": {
+      "type": "array",
+      "description": "Acceptance criteria without a case, each with the reason (gate 14).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "coverage_summary": {
+      "type": "string",
+      "description": "Classes, boundaries, columns and transitions covered; gaps listed."
+    },
+    "execution_order": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Case IDs in the order to execute (risk first)."
     }
   }
 }

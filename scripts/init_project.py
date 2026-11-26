@@ -86,6 +86,8 @@ def profile_markdown(data: dict) -> str:
         f"- Run budget: {data['run_budget']}",
         f"- AI and data policy confirmed: {data['ai_policy'].get('confirmed')}",
     ]
+    if data.get("data_rules", {}).get("notes"):
+        lines += ["", "## Data rules", ""] + [f"- {note}" for note in data["data_rules"]["notes"]]
     if data.get("critical_paths"):
         lines += ["", "## Critical paths", ""]
         lines += [f"- {p['path']} ({p['weight']}): {p['failure_impact']}" for p in data["critical_paths"]]
@@ -175,6 +177,8 @@ def apply(answers_path: Path, root: Path = ROOT, change: bool = False) -> dict:
     registry = docs / "agents-registry.md"
     if not registry.is_file():
         write_text_atomic(registry, AGENTS_REGISTRY, 0o644)
+    from scripts import discovery
+    discovery.write_interview_docs(root, data)
     excluded = exclude_from_app_repo(root)
     return {"modules": data["modules"], "added": added, "removed": removed, "mcp_servers": list(mcp_config(data["modules"], catalog)["mcpServers"]),
             "excluded_in": excluded}
