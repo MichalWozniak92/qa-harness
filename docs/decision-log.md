@@ -18,6 +18,7 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-11-26 | Workstation changes approved: Maestro upgraded to 2.12.1; `agent-device@0.21.39` installed for the user with `npm i -g --prefix ~/.local` (no `sudo`: the `/usr/local` prefix is root-owned and MDM restricts `sudo`); herdr notifications on (`[ui.toast] delivery = "system"` in `~/.config/herdr/config.toml`). Developer Mode is on on both test phones | Build step 0 | Michał | 2027-02-26 | Tool versions (rule 45), workstation setup | Step 0 open items for these tools |
 | 2026-11-26 | Credential entries in the login keychain: service `qa-harness.<scope>.<service>` (build: `qa-harness.build.*`; projects: `qa-harness.<project_slug>.*`), account attribute = the login the service needs (Atlassian e-mail, testomat.io project ID), one entry per service and scope. Tokens are saved in Keychain Access or with `-w "$(pbpaste)"`, never through the interactive `-w` prompt, which cut a 192-character Atlassian token to 128. The macOS Passwords app does not show these entries; items saved in Keychain Access need a one-time "Always Allow" for `security` | Build step 0, keychain setup with Michał | Michał | 2027-02-26 | Project isolation (rule 64), README setup | — |
 | 2026-11-26 | Split remotes. The template repo (no client data) lives on Michał's company GitHub user account, private: `^(git@github\.com:\|https://github\.com/)MichalWozniak92/[A-Za-z0-9._-]+?(\.git)?$`. Deployed harness clones (client test cases, requirements, code map) stay in the `DroidsOnRoids` organization, private; that pattern stays the default `allowed_remote_pattern` in the project profile. Client organizations, where application repos may live, never match either pattern | Build step 0, preparation for step 1. Deviation from the brief (section 1: organization only), accepted by Michał | Michał | 2027-02-26 | Remote repo check (rule 46, gate 25) | The 2026-11-26 entry "Harness repositories (template and deployments) … `DroidsOnRoids` organization" for the template repo |
+| 2026-11-26 | Developer mode for Apple developer tools (`DevToolsSecurity`) stays enabled on the build Mac; it is required for XCUITest runners (agent-device on the physical iPhone). It was enabled during step 0 by a bare `DevToolsSecurity` call; check with `DevToolsSecurity -status` | Build step 0 | Michał | 2027-02-26 | Workstation setup | — |
 
 ## Step 0: assumption checks (2026-11-26)
 
@@ -110,7 +111,6 @@ Owner of every row: Michał. Review: after each Claude Code update (section 14) 
 
 | Item | Who | When |
 | --- | --- | --- |
-| Confirm that developer mode for Apple developer tools stays enabled on this Mac. The build agent enabled it during step 0 by calling `DevToolsSecurity` without arguments, meaning to print its usage; revert with `DevToolsSecurity -disable` | Michał | Before step 3 |
 | On-screen herdr notification with an attached TUI (B4) | Build agent | Step 3 |
 | Proxyman licence and the rule field in flow details (D2, D4) | Build agent | Discovery and step 8 |
 | iOS simulator build, CI and distribution access, AC location (C6, E7, E8) | Build agent with Michał | First deployment |
