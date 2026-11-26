@@ -2,7 +2,7 @@
 name: planner
 description: Planner role. Risks, techniques, cases with a registry-based oracle, automation status, time-box cut with remaining risks and exploratory charters, as a plan proposal with case drafts; in discovery the business test plan draft.
 tools: Read, Grep, Glob, Write, Edit, Bash
-disallowedTools: Agent, Bash(check-tests push:*), Bash(npx check-tests:*), Bash(security:*), WebFetch, WebSearch
+disallowedTools: Agent, WebFetch, WebSearch
 model: opus
 permissionMode: dontAsk
 skills: [qa-test-design, qa-test-data]

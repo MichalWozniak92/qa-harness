@@ -2,7 +2,7 @@
 name: requirements
 description: Requirements role. Digest and requirements review of one ticket or source document with verbatim citations, closed questions per addressee and registry proposals. Started by the superagent with an order file; never talks to the tester.
 tools: Read, Grep, Glob, Write, Edit, Bash
-disallowedTools: Agent, Bash(check-tests push:*), Bash(npx check-tests:*), Bash(security:*), WebFetch, WebSearch
+disallowedTools: Agent, WebFetch, WebSearch
 model: opus
 permissionMode: dontAsk
 skills: [qa-requirements-review]

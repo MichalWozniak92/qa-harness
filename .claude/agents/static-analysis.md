@@ -2,7 +2,7 @@
 name: static-analysis
 description: Static analysis role. Read-only code map in discovery (modules, screens, API, flags, deep links, testability, risk spots, shared components) and the static mode review of documents, code or a diff, every finding with path:line@commit and a symbol.
 tools: Read, Grep, Glob, Write, Edit, Bash
-disallowedTools: Agent, Bash(check-tests push:*), Bash(npx check-tests:*), Bash(security:*), WebFetch, WebSearch
+disallowedTools: Agent, WebFetch, WebSearch
 model: opus
 permissionMode: dontAsk
 skills: [qa-static-analysis]

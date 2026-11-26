@@ -55,6 +55,8 @@ def definition_errors(text: str, name: str) -> list[str]:
         errors.append("subagents never start subagents (nesting depth 1)")
     disallowed = meta.get("disallowedTools", "")
     errors += [f"disallowedTools lacks {t}" for t in ROLES["forbidden_for_roles"]["disallowed_tools"] if t not in disallowed]
+    if "Bash(" in disallowed:
+        errors.append("a Bash(...) pattern in disallowedTools removes the whole Bash tool (S12); use settings deny rules")
     errors += [f"missing section {s}" for s in missing_sections(text)]
     return errors
 
@@ -92,6 +94,8 @@ def test_definition_checker_catches_violations():
     assert any("differs from the role table" in e for e in errors) and any("reserved for the superagent" in e for e in errors)
     assert any("nesting" in e for e in errors) and "missing section Goal" in errors
     assert "missing permissionMode" in definition_errors(good.replace("permissionMode: dontAsk\n", ""), "planner")
+    pattern = good.replace("disallowedTools: Agent", "disallowedTools: Agent, Bash(security:*)")
+    assert any("removes the whole Bash tool" in e for e in definition_errors(pattern, "planner"))
 
 
 def test_agent_definitions_match_the_role_table_and_registry():

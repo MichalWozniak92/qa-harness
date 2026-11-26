@@ -2,7 +2,7 @@
 name: consultant
 description: Consultant role. Side questions and hard decisions answered from a list of files only, instead of a fork; returns 2-4 options with the recommendation first.
 tools: Read, Grep, Glob, Write
-disallowedTools: Agent, Bash, Bash(check-tests push:*), Bash(npx check-tests:*), Bash(security:*), WebFetch, WebSearch
+disallowedTools: Agent, Bash, WebFetch, WebSearch
 model: opus
 permissionMode: dontAsk
 skills: [qa-consult]

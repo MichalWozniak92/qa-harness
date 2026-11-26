@@ -2,44 +2,219 @@
   "schema_version": 1,
   "description": "Role table from brief section 4 in machine-readable form. Architecture tests check every definition in .claude/agents/ and every pane settings file against it. A subagent definition is created in the build step that builds its procedure (decision 2026-11-26, build step 1). Only the superagent may write to Jira or testomat.io.",
   "forbidden_for_roles": {
-    "description": "Tools no role except the superagent may hold. Subagent definitions list them in disallowedTools; pane settings deny them.",
-    "tool_patterns": ["mcp__.*atlassian.*__(create|add|edit|update|transition|delete|assign|link|upload|move|set).*", "mcp__.*testomat.*__(create|add|edit|update|delete|import|push|set|run).*"],
-    "disallowed_tools": ["Agent", "Bash(check-tests push:*)", "Bash(npx check-tests:*)", "Bash(security:*)"]
+    "description": "Tools no role except the superagent may hold. Subagent definitions list whole tools in disallowedTools (a Bash(...) pattern there removes the whole Bash tool, build step 2 check S12); command-level bans (security, check-tests push) are permissions.deny rules in settings and the guard hook, which also apply inside subagents.",
+    "tool_patterns": [
+      "mcp__.*atlassian.*__(create|add|edit|update|transition|delete|assign|link|upload|move|set).*",
+      "mcp__.*testomat.*__(create|add|edit|update|delete|import|push|set|run).*"
+    ],
+    "disallowed_tools": [
+      "Agent"
+    ]
   },
   "definition_frontmatter": {
-    "allowed_keys": ["name", "description", "tools", "disallowedTools", "model", "permissionMode", "effort", "hooks", "mcpServers", "skills", "background", "color"],
-    "forbidden_keys": ["memory"]
+    "allowed_keys": [
+      "name",
+      "description",
+      "tools",
+      "disallowedTools",
+      "model",
+      "permissionMode",
+      "effort",
+      "hooks",
+      "mcpServers",
+      "skills",
+      "background",
+      "color"
+    ],
+    "forbidden_keys": [
+      "memory"
+    ]
   },
   "skill_frontmatter": {
-    "allowed_keys": ["name", "description", "argument-hint", "disable-model-invocation", "user-invocable", "allowed-tools", "context", "agent", "hooks", "paths"],
-    "forbidden_keys": ["model"]
+    "allowed_keys": [
+      "name",
+      "description",
+      "argument-hint",
+      "disable-model-invocation",
+      "user-invocable",
+      "allowed-tools",
+      "context",
+      "agent",
+      "hooks",
+      "paths"
+    ],
+    "forbidden_keys": [
+      "model"
+    ]
   },
   "roles": {
-    "superagent": {"kind": "main", "model": "opus", "build_step": 2, "publishes": true, "skill": "qa-ticket", "summary": "Talks to the tester, owns run state, consents, budget and publication."},
-    "requirements": {"kind": "subagent", "model": "opus", "build_step": 2, "skill": "qa-requirements-review", "summary": "Digest, requirements review with citations, registry proposals."},
-    "static-analysis": {"kind": "subagent", "model": "opus", "build_step": 2, "skill": "qa-static-analysis", "summary": "Code map in discovery and static mode."},
-    "planner": {"kind": "subagent", "model": "opus", "build_step": 2, "skill": "qa-test-design", "summary": "Risks, techniques, cases, estimate, business test plan."},
-    "consultant": {"kind": "subagent", "model": "opus", "build_step": 2, "skill": "qa-consult", "summary": "2-4 options with a recommendation on hard questions, from files only."},
-    "provenance": {"kind": "subagent", "model": "opus", "build_step": 3, "summary": "Resolves ambiguous build matches that provenance.py could not decide."},
-    "device-env": {"kind": "procedure", "host": ["exec-ios", "exec-android"], "model": "sonnet", "build_step": 3, "summary": "Device inventory, health, conditions, proxy, cleanup, inside the executor pane."},
-    "exec-ios": {"kind": "pane", "model": "sonnet", "retest_model": "haiku", "build_step": 3, "summary": "Physical iPhone plus a simulator for partial automation."},
-    "exec-android": {"kind": "pane", "model": "sonnet", "retest_model": "haiku", "build_step": 3, "summary": "Physical Android phone, Maestro, emulator."},
-    "exec-manual": {"kind": "script-pane", "model": null, "build_step": 3, "summary": "manual_run.py guides the tester through cases assigned to them."},
-    "exec-api": {"kind": "subagent", "model": "sonnet", "retest_model": "haiku", "build_step": 4, "summary": "API tests in the interview framework, background."},
-    "verifier": {"kind": "subagent", "model": "sonnet", "build_step": 5, "summary": "Pass gate, failure interpretation, sceptical by default."},
-    "reporter": {"kind": "subagent", "model": "haiku", "build_step": 5, "summary": "Comment draft, defect drafts, HTML report, change list."},
-    "log-triage": {"kind": "subagent", "model": "haiku", "build_step": 5, "skill": "qa-log-triage", "summary": "grep first, then classification with confidence."},
-    "daily": {"kind": "print", "model": "haiku", "build_step": 5, "summary": "qa.py daily text from daily_digest.py facts."},
-    "enrichment": {"kind": "print", "model": "haiku", "build_step": 2, "summary": "enrich.py: claude -p without tools, schema output."},
-    "judge": {"kind": "print", "model": "sonnet", "build_step": 2, "summary": "judge.py: rubric scores with quotes, fresh context."},
-    "exec-auto": {"kind": "pane", "model": "sonnet", "build_step": 6, "summary": "Automation agent on simulator or emulator."},
-    "automation-reviewer": {"kind": "subagent", "model": "sonnet", "build_step": 6, "skill": "qa-automation-review", "summary": "Reviews automation diffs in a fresh context."},
-    "exec-web": {"kind": "pane", "model": "sonnet", "build_step": 7, "summary": "Playwright CLI, then Playwright Test Agents."},
-    "figma-compare": {"kind": "subagent", "model": "sonnet", "build_step": 7, "skill": "qa-design-compare", "summary": "Judges region crops from ui_compare.py."},
-    "ux-a11y": {"kind": "procedure", "host": ["exec-ios", "exec-android"], "model": "sonnet", "build_step": 9, "skill": "qa-ux-a11y-review", "summary": "UX/UI and WCAG review in the executor pane."}
+    "superagent": {
+      "kind": "main",
+      "model": "opus",
+      "build_step": 2,
+      "publishes": true,
+      "skill": "qa-ticket",
+      "summary": "Talks to the tester, owns run state, consents, budget and publication."
+    },
+    "requirements": {
+      "kind": "subagent",
+      "model": "opus",
+      "build_step": 2,
+      "skill": "qa-requirements-review",
+      "summary": "Digest, requirements review with citations, registry proposals."
+    },
+    "static-analysis": {
+      "kind": "subagent",
+      "model": "opus",
+      "build_step": 2,
+      "skill": "qa-static-analysis",
+      "summary": "Code map in discovery and static mode."
+    },
+    "planner": {
+      "kind": "subagent",
+      "model": "opus",
+      "build_step": 2,
+      "skill": "qa-test-design",
+      "summary": "Risks, techniques, cases, estimate, business test plan."
+    },
+    "consultant": {
+      "kind": "subagent",
+      "model": "opus",
+      "build_step": 2,
+      "skill": "qa-consult",
+      "summary": "2-4 options with a recommendation on hard questions, from files only."
+    },
+    "provenance": {
+      "kind": "subagent",
+      "model": "opus",
+      "build_step": 3,
+      "summary": "Resolves ambiguous build matches that provenance.py could not decide."
+    },
+    "device-env": {
+      "kind": "procedure",
+      "host": [
+        "exec-ios",
+        "exec-android"
+      ],
+      "model": "sonnet",
+      "build_step": 3,
+      "summary": "Device inventory, health, conditions, proxy, cleanup, inside the executor pane."
+    },
+    "exec-ios": {
+      "kind": "pane",
+      "model": "sonnet",
+      "retest_model": "haiku",
+      "build_step": 3,
+      "summary": "Physical iPhone plus a simulator for partial automation."
+    },
+    "exec-android": {
+      "kind": "pane",
+      "model": "sonnet",
+      "retest_model": "haiku",
+      "build_step": 3,
+      "summary": "Physical Android phone, Maestro, emulator."
+    },
+    "exec-manual": {
+      "kind": "script-pane",
+      "model": null,
+      "build_step": 3,
+      "summary": "manual_run.py guides the tester through cases assigned to them."
+    },
+    "exec-api": {
+      "kind": "subagent",
+      "model": "sonnet",
+      "retest_model": "haiku",
+      "build_step": 4,
+      "summary": "API tests in the interview framework, background."
+    },
+    "verifier": {
+      "kind": "subagent",
+      "model": "sonnet",
+      "build_step": 5,
+      "summary": "Pass gate, failure interpretation, sceptical by default."
+    },
+    "reporter": {
+      "kind": "subagent",
+      "model": "haiku",
+      "build_step": 5,
+      "summary": "Comment draft, defect drafts, HTML report, change list."
+    },
+    "log-triage": {
+      "kind": "subagent",
+      "model": "haiku",
+      "build_step": 5,
+      "skill": "qa-log-triage",
+      "summary": "grep first, then classification with confidence."
+    },
+    "daily": {
+      "kind": "print",
+      "model": "haiku",
+      "build_step": 5,
+      "summary": "qa.py daily text from daily_digest.py facts."
+    },
+    "enrichment": {
+      "kind": "print",
+      "model": "haiku",
+      "build_step": 2,
+      "summary": "enrich.py: claude -p without tools, schema output."
+    },
+    "judge": {
+      "kind": "print",
+      "model": "sonnet",
+      "build_step": 2,
+      "summary": "judge.py: rubric scores with quotes, fresh context."
+    },
+    "exec-auto": {
+      "kind": "pane",
+      "model": "sonnet",
+      "build_step": 6,
+      "summary": "Automation agent on simulator or emulator."
+    },
+    "automation-reviewer": {
+      "kind": "subagent",
+      "model": "sonnet",
+      "build_step": 6,
+      "skill": "qa-automation-review",
+      "summary": "Reviews automation diffs in a fresh context."
+    },
+    "exec-web": {
+      "kind": "pane",
+      "model": "sonnet",
+      "build_step": 7,
+      "summary": "Playwright CLI, then Playwright Test Agents."
+    },
+    "figma-compare": {
+      "kind": "subagent",
+      "model": "sonnet",
+      "build_step": 7,
+      "skill": "qa-design-compare",
+      "summary": "Judges region crops from ui_compare.py."
+    },
+    "ux-a11y": {
+      "kind": "procedure",
+      "host": [
+        "exec-ios",
+        "exec-android"
+      ],
+      "model": "sonnet",
+      "build_step": 9,
+      "skill": "qa-ux-a11y-review",
+      "summary": "UX/UI and WCAG review in the executor pane."
+    }
   },
   "prompt_template_sections": [
-    "Role", "Context", "Goal", "Sources", "Source hierarchy", "Scope", "Exclusions", "Criteria", "Definitions",
-    "Output format", "Behaviour rules", "Example of a good result", "For the tester"
+    "Role",
+    "Context",
+    "Goal",
+    "Sources",
+    "Source hierarchy",
+    "Scope",
+    "Exclusions",
+    "Criteria",
+    "Definitions",
+    "Output format",
+    "Behaviour rules",
+    "Example of a good result",
+    "For the tester"
   ]
 }

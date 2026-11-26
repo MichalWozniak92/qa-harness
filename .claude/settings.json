@@ -69,6 +69,7 @@
     ],
     "deny": [
       "Agent(fork)",
+      "Bash(security:*)",
       "Bash(security find-generic-password:*)",
       "Bash(security find-internet-password:*)",
       "Bash(security dump-keychain:*)",
