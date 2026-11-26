@@ -29,7 +29,7 @@ if __package__ in (None, ""):
 from scripts.common import HarnessError, read_json, sha256_text, write_text_atomic  # noqa: E402
 
 DEFAULT_GLOBS = ["**/*.arb", "**/*.lproj/*.strings", "**/*.xcstrings", "**/res/values*/strings.xml",
-                 "**/i18n/**/*.json", "**/locales/**/*.json", "**/l10n/**/*.json", "**/lang/**/*.json"]
+                 "**/i18n/**/*.json", "**/locales/**/*.json", "**/l10n/**/*.json", "**/lang/**/*.json", "**/*.i18n.json"]
 SKIP_DIRS = frozenset({"build", "node_modules", "Pods"})
 SEVERITY = {"missing_key": "high", "placeholder_mismatch": "high", "empty_value": "medium", "extra_key": "info",
             "identical_to_base": "info"}
@@ -123,6 +123,9 @@ def _classify(repo: Path, rel: str) -> dict:
                          catalog=f"{path.parent.parent.as_posix()}/*/{path.name}")
         elif is_language(path.stem):
             entry.update(format="json", language=path.stem, catalog=f"{folder}/*.json")
+        elif path.name.endswith(".i18n.json") and is_language(path.name.removesuffix(".i18n.json").replace("_", "-").split("-")[0]):
+            # slang (Flutter): <lang>.i18n.json or <lang>_<REGION>.i18n.json
+            entry.update(format="json", language=path.name.removesuffix(".i18n.json"), catalog=f"{folder}/*.i18n.json")
     entry["catalog"] = entry["catalog"].removeprefix("./")
     return entry
 

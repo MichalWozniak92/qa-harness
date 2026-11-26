@@ -268,3 +268,14 @@ def test_cli_as_script(app):
     proc = subprocess.run([sys.executable, str(REPO / "scripts" / "passive_checks.py"), "localization", "--repo", str(app),
                            "--json"], capture_output=True, text=True)
     assert proc.returncode == 0 and json.loads(proc.stdout)["counts"]["findings"] > 0
+
+
+def test_slang_i18n_json_files_are_recognised(tmp_path):
+    repo = tmp_path / "app"
+    (repo / "lib/i18n").mkdir(parents=True)
+    (repo / "lib/i18n/en.i18n.json").write_text(json.dumps({"home": {"title": "Hi {name}", "empty": ""}}))
+    (repo / "lib/i18n/de_DE.i18n.json").write_text(json.dumps({"home": {"title": "Hallo"}}))
+    found = {f["file"]: f for f in pc.find_localization_files(repo)}
+    assert found["lib/i18n/en.i18n.json"]["language"] == "en" and found["lib/i18n/de_DE.i18n.json"]["language"] == "de_DE"
+    checks = {(f["check"], f["language"], f["key"]) for f in pc.run_localization(repo)["findings"]}
+    assert ("empty_value", "en", "home.empty") in checks and ("placeholder_mismatch", "de_DE", "home.title") in checks
