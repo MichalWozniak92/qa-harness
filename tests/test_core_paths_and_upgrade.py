@@ -92,6 +92,22 @@ def test_upgrade_merges_core_and_runs_migrations(repos):
 
 
 @pytest.mark.slow
+def test_upgrade_from_a_local_build_remote_and_branch(repos, tmp_path):
+    """Decision 2026-11-26: before a template branch is pushed, a local remote and branch override the profile."""
+    template, deployment = repos
+    git(template, "checkout", "-q", "-b", "build/next")
+    bump(template, "scripts/next_tool.py", "Z = 3\n", "0.1.3")
+    git(deployment, "remote", "add", "build", str(template))
+    result = upgrade.upgrade(deployment, checks=[], remote="build", branch="build/next")
+    assert result["status"] == "upgraded" and result["to"] == "0.1.3" and (deployment / "scripts/next_tool.py").is_file()
+    plain = tmp_path / "not-a-repo"
+    plain.mkdir()
+    git(deployment, "remote", "add", "stray", str(plain))
+    with pytest.raises(HarnessError, match="neither the template repository"):
+        upgrade.upgrade(deployment, checks=[], remote="stray")
+
+
+@pytest.mark.slow
 def test_upgrade_refuses_template_changes_in_project_paths_and_dirty_trees(repos):
     template, deployment = repos
     (deployment / "notes.txt").write_text("x")
@@ -128,7 +144,7 @@ def test_upgrade_needs_the_template_remote_and_valid_versions(deployed):
     with pytest.raises(HarnessError, match="No git remote"):
         upgrade.upgrade(deployed, checks=[])
     git(deployed, "remote", "add", "template", "git@github.com:someone-else/qa.git")
-    with pytest.raises(HarnessError, match="template pattern"):
+    with pytest.raises(HarnessError, match="neither the template repository nor a local template clone"):
         upgrade.upgrade(deployed, checks=[])
     assert upgrade.major_change("0.1.0", "0.2.0") and not upgrade.major_change("1.1.0", "1.9.0")
     with pytest.raises(HarnessError):

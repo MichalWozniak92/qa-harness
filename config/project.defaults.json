@@ -6,7 +6,13 @@
   "tester": {
     "name": ""
   },
-  "modules": ["core", "discovery", "test-data", "postman", "automation"],
+  "modules": [
+    "core",
+    "discovery",
+    "test-data",
+    "postman",
+    "automation"
+  ],
   "artifact_language": "en",
   "ai_policy": {
     "confirmed": false,
@@ -21,7 +27,11 @@
   },
   "environments": [],
   "default_environment": null,
-  "production_markers": ["prod", "production", "live"],
+  "production_markers": [
+    "prod",
+    "production",
+    "live"
+  ],
   "artifact_root": "runs",
   "source_policy": "feature-branch",
   "default_test_context": {
@@ -54,7 +64,9 @@
   "jira_sync_window_months": 24,
   "db_max_staleness_hours": 4,
   "stats_max_rows": 50,
-  "enrich_issue_types": ["Bug"],
+  "enrich_issue_types": [
+    "Bug"
+  ],
   "enrich_backfill_limit": 500,
   "enrich_batch_size": 20,
   "enrich_budget_usd": null,
@@ -88,14 +100,26 @@
   "web": {
     "base_urls": {},
     "allowed_hosts": [],
-    "browsers": ["chromium"]
+    "browsers": [
+      "chromium"
+    ]
   },
   "api": {
     "base_urls": {},
     "allowed_hosts": [],
     "allowed_write_methods": [],
     "framework": null,
-    "redact_keys": ["password", "token", "secret", "authorization", "cookie", "apikey", "api_key", "refresh_token", "access_token"]
+    "redact_keys": [
+      "password",
+      "token",
+      "secret",
+      "authorization",
+      "cookie",
+      "apikey",
+      "api_key",
+      "refresh_token",
+      "access_token"
+    ]
   },
   "ios_settings_labels": {
     "en": {
@@ -159,5 +183,24 @@
   "traces_pass_sample": 5,
   "figma_export": "manual",
   "lucid_links": [],
-  "miro_links": []
+  "miro_links": [],
+  "data_rules": {
+    "redact_emails": true,
+    "redact_phones": true,
+    "keep_email_domains": [],
+    "extra_patterns": [],
+    "notes": []
+  },
+  "process_map": [],
+  "user_roles": [],
+  "materials": {
+    "checklist": {},
+    "hierarchy": {}
+  },
+  "figma_links": [],
+  "ci": {
+    "type": "unknown",
+    "repository": "",
+    "gh_account": ""
+  }
 }

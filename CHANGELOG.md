@@ -4,6 +4,14 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.1.1 (2026-11-26, build step 2 in progress: Jira data and discovery scripts)
+
+- Jira reads without a model: `jira_api.py` (gateway client, read calls only), `jira_sync.py` (`qa.py sync`), `jira_count.py` and `jira_fetch.py` (`qa.py jira count|fetch`, `source/ticket.md` with AC change history), ADF to Markdown and sanitization.
+- Enrichment on Haiku through an isolated `claude -p` (`qa.py enrich`, pilot run with a budget proposal, review sample), `prompts/enrich.md`, `config/enrichment.schema.json`.
+- `qa.py stats` syncs first when the data is stale; `qa.py upgrade --remote/--branch` for a local build remote.
+- Discovery scripts: `docs_ingest.py`, `code_deps.py`, localization checks in `passive_checks.py`, test design scripts (`scripts/test_design/`), seeded test data (`test_data.py`), test plan rendering (`render_test_plan.py`, `templates/test_plan_generator_v7.html`, `config/test-plan.schema.json`).
+- Profile fields `data_rules`, `process_map`, `user_roles`, `materials`, `figma_links`, `ci`.
+
 ## 0.1.0 (2026-11-26, build step 1: skeleton)
 
 - Project profile: `config/project.defaults.json` (core) merged with `config/project.json` (project), validated by `config/project.schema.json`; `modules` field and all section 15 fields.

@@ -69,15 +69,21 @@ def default_checks(root: Path) -> list[list[str]]:
     return [[python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"], [sys.executable, "qa.py", "doctor", "--versions"]]
 
 
-def upgrade(root: Path = ROOT, allow_major: bool = False, checks: list[list[str]] | None = None) -> dict:
+def upgrade(root: Path = ROOT, allow_major: bool = False, checks: list[list[str]] | None = None,
+            remote: str | None = None, branch: str | None = None) -> dict:
+    """Merge core changes from the template remote. `remote`/`branch` override the profile for one run, e.g. a
+    local build remote before a template branch is pushed (decision 2026-11-26); a non-default remote must be a
+    local path to a git repository or match the template pattern."""
     root = Path(root)
     data = profile_mod.load(root)
-    remote, branch = data["template_remote"]["name"], data["template_remote"].get("branch", "main")
+    remote = remote or data["template_remote"]["name"]
+    branch = branch or data["template_remote"].get("branch", "main")
     url = git(root, "remote", "get-url", remote, check=False).strip()
     if not url:
         raise HarnessError(f"No git remote named {remote!r}; add the template repository as that remote")
-    if not re.match(data["template_remote"]["pattern"], url, re.I) and not Path(url).exists():
-        raise HarnessError(f"Remote {remote} ({url}) does not match the template pattern")
+    local = Path(url).expanduser()
+    if not re.match(data["template_remote"]["pattern"], url, re.I) and not (local.is_dir() and ((local / ".git").exists() or (local / "HEAD").is_file())):
+        raise HarnessError(f"Remote {remote} ({url}) is neither the template repository nor a local template clone")
     if git(root, "status", "--porcelain").strip():
         raise HarnessError("The working tree has uncommitted changes; commit or stash them first")
     git(root, "fetch", remote, branch)

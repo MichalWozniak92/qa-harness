@@ -207,6 +207,15 @@ def set_budget_usage(run_dir: Path, usage: dict, root: Path = ROOT) -> list[str]
         return exceeded
 
 
+def set_sizes(run_dir: Path, sizes: dict, root: Path = ROOT) -> dict:
+    """Record sizes such as raw JSON and ticket.md bytes, so the saving of the filter is visible (brief section 7)."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        run.setdefault("sizes", {}).update({k: int(v) for k, v in sizes.items()})
+        save(run_dir, "run.json", run, root)
+        return run["sizes"]
+
+
 # --- created-records.jsonl -----------------------------------------------------------------------
 
 def read_records(run_dir: Path, root: Path = ROOT) -> list[dict]:

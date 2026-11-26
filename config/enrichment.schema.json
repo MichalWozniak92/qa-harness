@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Structured output of one enrichment batch (enrich.py, gate 30). One record per input issue; enrich.py also checks the area dictionary, the 25-word summary limit and that steps come only from a non-empty description.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["records"],
+  "properties": {
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "summary", "repro_steps", "area", "symptom", "platforms", "confidence"],
+        "properties": {
+          "key": {"type": "string", "minLength": 1},
+          "summary": {"type": "string", "minLength": 1},
+          "repro_steps": {"type": "array", "items": {"type": "string", "minLength": 1}},
+          "area": {"type": "string", "minLength": 1},
+          "symptom": {"enum": ["crash", "ui", "data", "network", "performance", "other"]},
+          "platforms": {"type": "array", "items": {"enum": ["ios", "android", "web", "api"]}},
+          "confidence": {"type": "integer", "minimum": 0, "maximum": 10}
+        }
+      }
+    }
+  }
+}

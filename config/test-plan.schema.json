@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "test-plan.json: the business test plan. The Planner drafts it in a discovery run; after the tester's review it lives in docs/test-plan/test-plan.json and scripts/render_test_plan.py renders it into templates/test_plan_generator_v7.html.",
+  "$comment": "`model` is exactly the `const model` object of the generator template, so the rendered HTML keeps a working editor. Sources and open assumptions live in parallel fields keyed by JSON pointers into `model` (rule 27: nothing generic without a source; rule 19: missing information is a flagged assumption). Rules a schema cannot express (sources per enabled section, flagged DD.MM.YYYY dates, accessibility target) are checked by render_test_plan.validate_plan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "model", "sources", "assumptions_flagged", "language"],
+  "$defs": {
+    "line": {"type": "string", "minLength": 1},
+    "text": {"type": "string"},
+    "flag": {"type": "boolean"},
+    "lines": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+    "pointer": {
+      "type": "string",
+      "pattern": "^(/([^~/]|~[01])*)+$",
+      "description": "RFC 6901 JSON pointer into `model`, for example /risks/0, /risks (the whole list) or /milestones/1/date."
+    }
+  },
+  "properties": {
+    "schema_version": {"const": 1},
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2}(-[A-Z]{2})?$",
+      "description": "Artifact language (rule 47); en unless artifact_language in the profile says otherwise."
+    },
+    "sources": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/pointer"},
+      "additionalProperties": {"$ref": "#/$defs/line"},
+      "description": "Pointer into `model` -> where the content comes from: a material with file and page, docs/code-map.md, an interview, a ticket. A pointer covers everything below it."
+    },
+    "assumptions_flagged": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/pointer"},
+      "description": "Pointers to content that is an assumption still waiting for an answer, such as a milestone date left as DD.MM.YYYY."
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "appName", "appType", "release", "technology", "osVersions", "preparedBy", "status", "jiraLink",
+        "metaEnabled", "objectivesEnabled", "scopeEnabled", "testTypesEnabled", "environmentEnabled",
+        "milestonesEnabled", "risksEnabled", "introText", "scopeIntroText", "objectives", "modules",
+        "languagesEnabled", "languagesIntro", "languages", "languageNotes",
+        "providersEnabled", "providersIntro", "providers", "providersNote",
+        "outScopeEnabled", "outScopeIntro", "outScope",
+        "criteriaEnabled", "criteriaIntro", "entryCriteria", "exitCriteria",
+        "assumptionsEnabled", "assumptionsIntro", "assumptions", "testTypes",
+        "accessibilityEnabled", "accessibilityTarget", "accessibilityIntro", "accessibilityGroups",
+        "environments", "platforms", "iosVersions", "androidVersions", "devices",
+        "milestones", "risks", "notesEnabled", "notes"
+      ],
+      "properties": {
+        "appName": {"$ref": "#/$defs/line", "description": "Shown on the cover, header and footer regardless of metaEnabled."},
+        "appType": {"enum": ["Mobile application", "Web application"]},
+        "release": {"$ref": "#/$defs/text", "description": "Shown on the cover regardless of metaEnabled."},
+        "technology": {"$ref": "#/$defs/text"},
+        "osVersions": {"$ref": "#/$defs/text"},
+        "preparedBy": {"$ref": "#/$defs/text"},
+        "status": {"$ref": "#/$defs/text"},
+        "jiraLink": {"$ref": "#/$defs/text", "description": "Printed as plain text after 'Reference:' under the metadata table."},
+        "metaEnabled": {"$ref": "#/$defs/flag", "description": "Toggles the metadata table only; the cover is always printed."},
+
+        "objectivesEnabled": {"$ref": "#/$defs/flag"},
+        "introText": {"$ref": "#/$defs/text", "description": "Introduction paragraph of the objectives section."},
+        "objectives": {"$ref": "#/$defs/lines"},
+
+        "scopeEnabled": {"$ref": "#/$defs/flag"},
+        "scopeIntroText": {"$ref": "#/$defs/text"},
+        "modules": {"$ref": "#/$defs/lines"},
+
+        "languagesEnabled": {"$ref": "#/$defs/flag"},
+        "languagesIntro": {"$ref": "#/$defs/text"},
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "locale", "role", "coverage"],
+            "properties": {
+              "name": {"$ref": "#/$defs/line"},
+              "locale": {"$ref": "#/$defs/text"},
+              "role": {"enum": ["Primary", "Secondary", "Out of scope"]},
+              "coverage": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+        "languageNotes": {"$ref": "#/$defs/lines"},
+
+        "providersEnabled": {"$ref": "#/$defs/flag"},
+        "providersIntro": {"$ref": "#/$defs/text"},
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "area", "verified", "excluded"],
+            "properties": {
+              "name": {"$ref": "#/$defs/line"},
+              "area": {"$ref": "#/$defs/text"},
+              "verified": {"$ref": "#/$defs/text"},
+              "excluded": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+        "providersNote": {"$ref": "#/$defs/text", "description": "Note box under the providers table; paragraphs split on blank lines."},
+
+        "outScopeEnabled": {"$ref": "#/$defs/flag"},
+        "outScopeIntro": {"$ref": "#/$defs/text"},
+        "outScope": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["area", "note"],
+            "properties": {
+              "area": {"$ref": "#/$defs/line"},
+              "note": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+
+        "criteriaEnabled": {"$ref": "#/$defs/flag"},
+        "criteriaIntro": {"$ref": "#/$defs/text"},
+        "entryCriteria": {"$ref": "#/$defs/lines"},
+        "exitCriteria": {"$ref": "#/$defs/lines"},
+
+        "assumptionsEnabled": {"$ref": "#/$defs/flag"},
+        "assumptionsIntro": {"$ref": "#/$defs/text"},
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item", "owner"],
+            "properties": {
+              "item": {"$ref": "#/$defs/line"},
+              "owner": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+
+        "testTypesEnabled": {"$ref": "#/$defs/flag"},
+        "testTypes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "freq"],
+            "properties": {
+              "type": {"$ref": "#/$defs/line"},
+              "freq": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+
+        "accessibilityEnabled": {"$ref": "#/$defs/flag"},
+        "accessibilityTarget": {"$ref": "#/$defs/text", "description": "Required (non-empty) when accessibilityEnabled; checked by validate_plan."},
+        "accessibilityIntro": {"$ref": "#/$defs/text"},
+        "accessibilityGroups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "items"],
+            "properties": {
+              "title": {"$ref": "#/$defs/line"},
+              "items": {"$ref": "#/$defs/lines"}
+            }
+          }
+        },
+
+        "environmentEnabled": {"$ref": "#/$defs/flag"},
+        "environments": {"$ref": "#/$defs/text"},
+        "platforms": {"$ref": "#/$defs/text"},
+        "iosVersions": {"$ref": "#/$defs/text"},
+        "androidVersions": {"$ref": "#/$defs/text"},
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["device", "os"],
+            "properties": {
+              "device": {"$ref": "#/$defs/line"},
+              "os": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+
+        "milestonesEnabled": {"$ref": "#/$defs/flag"},
+        "milestones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "date", "desc"],
+            "properties": {
+              "id": {"$ref": "#/$defs/line"},
+              "date": {"$ref": "#/$defs/line", "description": "Free text such as 15.03.2027; an unknown date stays DD.MM.YYYY and its pointer goes to assumptions_flagged."},
+              "desc": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+
+        "risksEnabled": {"$ref": "#/$defs/flag"},
+        "risks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "level", "mitigation"],
+            "properties": {
+              "name": {"$ref": "#/$defs/line"},
+              "level": {"enum": ["Low", "Medium", "High"]},
+              "mitigation": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+
+        "notesEnabled": {"$ref": "#/$defs/flag"},
+        "notes": {"$ref": "#/$defs/text", "description": "Closing note box; paragraphs split on blank lines."}
+      }
+    }
+  }
+}

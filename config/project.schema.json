@@ -2,91 +2,323 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "QA harness project profile (config/project.defaults.json deep-merged with config/project.json)",
   "type": "object",
-  "required": ["schema_version", "project_name", "project_slug", "modules", "artifact_root", "allowed_remote_pattern", "tracker", "run_budget", "device_health"],
+  "required": [
+    "schema_version",
+    "project_name",
+    "project_slug",
+    "modules",
+    "artifact_root",
+    "allowed_remote_pattern",
+    "tracker",
+    "run_budget",
+    "device_health"
+  ],
   "additionalProperties": false,
   "$defs": {
-    "nullableString": {"type": ["string", "null"]},
-    "stringList": {"type": "array", "items": {"type": "string"}},
-    "urlMap": {"type": "object", "additionalProperties": {"type": "string"}},
-    "module": {"enum": ["core", "discovery", "test-data", "postman", "mobile-ios", "mobile-android", "proxy", "web", "api", "automation", "log-triage", "miro", "lucid", "design", "ux-a11y"]},
-    "policyValue": {"enum": ["allowed", "denied", "sanitized_only", "unconfirmed"]},
-    "positiveOrNull": {"type": ["number", "null"], "minimum": 0}
+    "nullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "stringList": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "urlMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "module": {
+      "enum": [
+        "core",
+        "discovery",
+        "test-data",
+        "postman",
+        "mobile-ios",
+        "mobile-android",
+        "proxy",
+        "web",
+        "api",
+        "automation",
+        "log-triage",
+        "miro",
+        "lucid",
+        "design",
+        "ux-a11y"
+      ]
+    },
+    "policyValue": {
+      "enum": [
+        "allowed",
+        "denied",
+        "sanitized_only",
+        "unconfirmed"
+      ]
+    },
+    "positiveOrNull": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    }
   },
   "properties": {
-    "schema_version": {"const": 1},
-    "project_name": {"type": "string"},
-    "project_slug": {"type": "string", "pattern": "^$|^[a-z0-9][a-z0-9-]{1,39}$", "description": "Keychain namespace qa-harness.<project_slug>.<service>. 'build' is reserved for building the template."},
-    "project_stage": {"enum": [null, "pre-development", "development", "stabilization", "maintenance"]},
+    "schema_version": {
+      "const": 1
+    },
+    "project_name": {
+      "type": "string"
+    },
+    "project_slug": {
+      "type": "string",
+      "pattern": "^$|^[a-z0-9][a-z0-9-]{1,39}$",
+      "description": "Keychain namespace qa-harness.<project_slug>.<service>. 'build' is reserved for building the template."
+    },
+    "project_stage": {
+      "enum": [
+        null,
+        "pre-development",
+        "development",
+        "stabilization",
+        "maintenance"
+      ]
+    },
     "tester": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {"name": {"type": "string"}}
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
     },
-    "modules": {"type": "array", "items": {"$ref": "#/$defs/module"}, "uniqueItems": true, "minItems": 1},
-    "artifact_language": {"type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$"},
+    "modules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/module"
+      },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "artifact_language": {
+      "type": "string",
+      "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
+    },
     "ai_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["confirmed"],
+      "required": [
+        "confirmed"
+      ],
       "properties": {
-        "confirmed": {"type": "boolean"},
-        "confirmed_by": {"$ref": "#/$defs/nullableString"},
-        "confirmed_at": {"$ref": "#/$defs/nullableString"},
-        "code": {"$ref": "#/$defs/policyValue"},
-        "documents": {"$ref": "#/$defs/policyValue"},
-        "recordings": {"$ref": "#/$defs/policyValue"},
-        "network_traffic": {"$ref": "#/$defs/policyValue"},
-        "screenshots": {"$ref": "#/$defs/policyValue"},
-        "ticket_text": {"$ref": "#/$defs/policyValue"}
+        "confirmed": {
+          "type": "boolean"
+        },
+        "confirmed_by": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "confirmed_at": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "code": {
+          "$ref": "#/$defs/policyValue"
+        },
+        "documents": {
+          "$ref": "#/$defs/policyValue"
+        },
+        "recordings": {
+          "$ref": "#/$defs/policyValue"
+        },
+        "network_traffic": {
+          "$ref": "#/$defs/policyValue"
+        },
+        "screenshots": {
+          "$ref": "#/$defs/policyValue"
+        },
+        "ticket_text": {
+          "$ref": "#/$defs/policyValue"
+        }
       }
     },
-    "environments": {"$ref": "#/$defs/stringList"},
-    "default_environment": {"$ref": "#/$defs/nullableString"},
-    "production_markers": {"$ref": "#/$defs/stringList"},
-    "artifact_root": {"type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"},
-    "source_policy": {"enum": ["feature-branch", "mainline"]},
-    "default_test_context": {"type": "object"},
-    "allowed_remote_pattern": {"type": "string", "minLength": 1},
+    "environments": {
+      "$ref": "#/$defs/stringList"
+    },
+    "default_environment": {
+      "$ref": "#/$defs/nullableString"
+    },
+    "production_markers": {
+      "$ref": "#/$defs/stringList"
+    },
+    "artifact_root": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
+    },
+    "source_policy": {
+      "enum": [
+        "feature-branch",
+        "mainline"
+      ]
+    },
+    "default_test_context": {
+      "type": "object"
+    },
+    "allowed_remote_pattern": {
+      "type": "string",
+      "minLength": 1
+    },
     "template_remote": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "pattern"],
-      "properties": {"name": {"type": "string"}, "pattern": {"type": "string"}, "branch": {"type": "string"}}
+      "required": [
+        "name",
+        "pattern"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "pattern": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        }
+      }
     },
     "tracker": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "comment_format", "jira_comment_publish"],
+      "required": [
+        "type",
+        "comment_format",
+        "jira_comment_publish"
+      ],
       "properties": {
-        "type": {"const": "jira"},
-        "site": {"type": "string"},
-        "cloud_id": {"type": "string"},
-        "project_key": {"type": "string", "pattern": "^$|^[A-Z][A-Z0-9_]{0,19}$"},
-        "issue_key_pattern": {"type": "string"},
-        "jql_scope": {"type": "string"},
-        "comment_format": {"enum": ["markdown", "jira-wiki"]},
-        "jira_comment_publish": {"enum": ["draft", "after_consent"]},
-        "mcp_search_max_results": {"type": "integer", "minimum": 1, "maximum": 100}
+        "type": {
+          "const": "jira"
+        },
+        "site": {
+          "type": "string"
+        },
+        "cloud_id": {
+          "type": "string"
+        },
+        "project_key": {
+          "type": "string",
+          "pattern": "^$|^[A-Z][A-Z0-9_]{0,19}$"
+        },
+        "issue_key_pattern": {
+          "type": "string"
+        },
+        "jql_scope": {
+          "type": "string"
+        },
+        "comment_format": {
+          "enum": [
+            "markdown",
+            "jira-wiki"
+          ]
+        },
+        "jira_comment_publish": {
+          "enum": [
+            "draft",
+            "after_consent"
+          ]
+        },
+        "mcp_search_max_results": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
       }
     },
     "ac_location": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "value"],
-      "properties": {"type": {"enum": ["description_section", "custom_field"]}, "value": {"type": "string"}}
+      "required": [
+        "type",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "description_section",
+            "custom_field"
+          ]
+        },
+        "value": {
+          "type": "string"
+        }
+      }
     },
-    "jira_sync_window_months": {"type": "integer", "minimum": 1},
-    "db_max_staleness_hours": {"type": "number", "minimum": 0},
-    "stats_max_rows": {"type": "integer", "minimum": 1, "maximum": 50},
-    "enrich_issue_types": {"$ref": "#/$defs/stringList"},
-    "enrich_backfill_limit": {"type": "integer", "minimum": 0},
-    "enrich_batch_size": {"type": "integer", "minimum": 1},
-    "enrich_budget_usd": {"$ref": "#/$defs/positiveOrNull"},
-    "retest_statuses": {"$ref": "#/$defs/stringList"},
-    "ui_work_labels": {"$ref": "#/$defs/stringList"},
-    "testomatio": {"type": "object", "additionalProperties": false, "properties": {"project_id": {"type": "string"}}},
-    "postman": {"type": "object", "additionalProperties": false, "properties": {"workspace_id": {"type": "string"}}},
-    "proxyman": {"type": "object", "additionalProperties": false, "properties": {"port": {"type": "integer", "minimum": 1, "maximum": 65535}}},
+    "jira_sync_window_months": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "db_max_staleness_hours": {
+      "type": "number",
+      "minimum": 0
+    },
+    "stats_max_rows": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50
+    },
+    "enrich_issue_types": {
+      "$ref": "#/$defs/stringList"
+    },
+    "enrich_backfill_limit": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "enrich_batch_size": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "enrich_budget_usd": {
+      "$ref": "#/$defs/positiveOrNull"
+    },
+    "retest_statuses": {
+      "$ref": "#/$defs/stringList"
+    },
+    "ui_work_labels": {
+      "$ref": "#/$defs/stringList"
+    },
+    "testomatio": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "string"
+        }
+      }
+    },
+    "postman": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      }
+    },
+    "proxyman": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
     "platforms": {
       "type": "object",
       "additionalProperties": false,
@@ -95,48 +327,132 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "app_ids": {"$ref": "#/$defs/urlMap"},
-            "simulator_build": {"type": "object", "additionalProperties": {"type": "string"}},
-            "settings_language": {"type": "string"},
-            "debug": {"type": "object"}
+            "app_ids": {
+              "$ref": "#/$defs/urlMap"
+            },
+            "simulator_build": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "settings_language": {
+              "type": "string"
+            },
+            "debug": {
+              "type": "object"
+            }
           }
         },
         "android": {
           "type": "object",
           "additionalProperties": false,
-          "properties": {"app_ids": {"$ref": "#/$defs/urlMap"}, "debug": {"type": "object"}}
+          "properties": {
+            "app_ids": {
+              "$ref": "#/$defs/urlMap"
+            },
+            "debug": {
+              "type": "object"
+            }
+          }
         }
       }
     },
     "web": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {"base_urls": {"$ref": "#/$defs/urlMap"}, "allowed_hosts": {"$ref": "#/$defs/stringList"}, "browsers": {"$ref": "#/$defs/stringList"}}
+      "properties": {
+        "base_urls": {
+          "$ref": "#/$defs/urlMap"
+        },
+        "allowed_hosts": {
+          "$ref": "#/$defs/stringList"
+        },
+        "browsers": {
+          "$ref": "#/$defs/stringList"
+        }
+      }
     },
     "api": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "base_urls": {"$ref": "#/$defs/urlMap"},
-        "allowed_hosts": {"$ref": "#/$defs/stringList"},
-        "allowed_write_methods": {"type": "array", "items": {"enum": ["POST", "PUT", "PATCH", "DELETE"]}},
-        "framework": {"enum": [null, "playwright-ts", "pytest"]},
-        "redact_keys": {"$ref": "#/$defs/stringList"}
+        "base_urls": {
+          "$ref": "#/$defs/urlMap"
+        },
+        "allowed_hosts": {
+          "$ref": "#/$defs/stringList"
+        },
+        "allowed_write_methods": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          }
+        },
+        "framework": {
+          "enum": [
+            null,
+            "playwright-ts",
+            "pytest"
+          ]
+        },
+        "redact_keys": {
+          "$ref": "#/$defs/stringList"
+        }
       }
     },
-    "ios_settings_labels": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": {"type": ["string", "null"]}}},
-    "validator_labels": {"type": "object", "additionalProperties": {"type": "string"}},
+    "ios_settings_labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "validator_labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "critical_paths": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path", "failure_impact", "weight"],
+        "required": [
+          "path",
+          "failure_impact",
+          "weight"
+        ],
         "properties": {
-          "path": {"type": "string", "minLength": 1},
-          "failure_impact": {"type": "string", "minLength": 1},
-          "weight": {"enum": ["high", "medium", "low"]},
-          "areas": {"$ref": "#/$defs/stringList"}
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "failure_impact": {
+            "type": "string",
+            "minLength": 1
+          },
+          "weight": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "areas": {
+            "$ref": "#/$defs/stringList"
+          }
         }
       }
     },
@@ -145,21 +461,56 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["service", "environment", "mode", "owner", "check"],
+        "required": [
+          "service",
+          "environment",
+          "mode",
+          "owner",
+          "check"
+        ],
         "properties": {
-          "service": {"type": "string", "minLength": 1},
-          "environment": {"type": "string", "minLength": 1},
-          "mode": {"enum": ["real", "sandbox", "proxyman_mock", "unavailable"]},
-          "owner": {"type": "string"},
+          "service": {
+            "type": "string",
+            "minLength": 1
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mode": {
+            "enum": [
+              "real",
+              "sandbox",
+              "proxyman_mock",
+              "unavailable"
+            ]
+          },
+          "owner": {
+            "type": "string"
+          },
           "check": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["type"],
+            "required": [
+              "type"
+            ],
             "properties": {
-              "type": {"enum": ["http_get", "postman_request", "none"]},
-              "url": {"type": "string"},
-              "request": {"type": "string"},
-              "expect_status": {"type": "integer"}
+              "type": {
+                "enum": [
+                  "http_get",
+                  "postman_request",
+                  "none"
+                ]
+              },
+              "url": {
+                "type": "string"
+              },
+              "request": {
+                "type": "string"
+              },
+              "expect_status": {
+                "type": "integer"
+              }
             }
           }
         }
@@ -170,27 +521,78 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["type", "id"],
+        "required": [
+          "type",
+          "id"
+        ],
         "properties": {
-          "type": {"enum": ["github_actions", "bitrise", "codemagic", "gitlab", "xcode_cloud", "app_store_connect", "firebase_app_distribution", "local_build", "stated_by_tester"]},
-          "id": {"type": "string"},
-          "platforms": {"type": "array", "items": {"enum": ["ios", "android", "web"]}},
-          "keychain_service": {"type": "string", "pattern": "^$|^[a-z0-9][a-z0-9-]*$"}
+          "type": {
+            "enum": [
+              "github_actions",
+              "bitrise",
+              "codemagic",
+              "gitlab",
+              "xcode_cloud",
+              "app_store_connect",
+              "firebase_app_distribution",
+              "local_build",
+              "stated_by_tester"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "ios",
+                "android",
+                "web"
+              ]
+            }
+          },
+          "keychain_service": {
+            "type": "string",
+            "pattern": "^$|^[a-z0-9][a-z0-9-]*$"
+          }
         }
       }
     },
     "device_health": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["battery_min_pct"],
+      "required": [
+        "battery_min_pct"
+      ],
       "properties": {
-        "battery_min_pct": {"type": "integer", "minimum": 0, "maximum": 100},
-        "free_space_min_gb": {"type": "number", "minimum": 0},
-        "os_versions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/stringList"}},
-        "require_developer_mode": {"type": "boolean"},
-        "require_runner_signature_valid": {"type": "boolean"},
-        "require_unlocked": {"type": "boolean"},
-        "require_connection": {"type": "boolean"}
+        "battery_min_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "free_space_min_gb": {
+          "type": "number",
+          "minimum": 0
+        },
+        "os_versions": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/stringList"
+          }
+        },
+        "require_developer_mode": {
+          "type": "boolean"
+        },
+        "require_runner_signature_valid": {
+          "type": "boolean"
+        },
+        "require_unlocked": {
+          "type": "boolean"
+        },
+        "require_connection": {
+          "type": "boolean"
+        }
       }
     },
     "test_commands": {
@@ -198,54 +600,343 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "runner", "command"],
+        "required": [
+          "name",
+          "runner",
+          "command"
+        ],
         "properties": {
-          "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
-          "runner": {"enum": ["maestro", "playwright", "pytest", "xcodebuild", "gradle", "npm", "other"]},
-          "command": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-          "config_file": {"type": "string"},
-          "cwd": {"type": "string"},
-          "env": {"type": "object", "additionalProperties": {"type": "string"}},
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "runner": {
+            "enum": [
+              "maestro",
+              "playwright",
+              "pytest",
+              "xcodebuild",
+              "gradle",
+              "npm",
+              "other"
+            ]
+          },
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "config_file": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
           "secrets": {
             "type": "object",
             "description": "Environment variable -> keychain service suffix (qa-harness.<project_slug>.<suffix>). Injected by scripts/secrets_exec.py.",
-            "additionalProperties": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"}
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            }
           }
         }
       }
     },
-    "regression_criteria": {"$ref": "#/$defs/stringList"},
-    "scenario_limit": {"type": ["integer", "null"], "minimum": 1},
+    "regression_criteria": {
+      "$ref": "#/$defs/stringList"
+    },
+    "scenario_limit": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
     "run_budget": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["tokens", "cost_usd", "minutes"],
+      "required": [
+        "tokens",
+        "cost_usd",
+        "minutes"
+      ],
       "properties": {
-        "tokens": {"type": ["integer", "null"], "minimum": 1},
-        "cost_usd": {"$ref": "#/$defs/positiveOrNull"},
-        "minutes": {"type": ["integer", "null"], "minimum": 1}
+        "tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "cost_usd": {
+          "$ref": "#/$defs/positiveOrNull"
+        },
+        "minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
       }
     },
     "batch_limits": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "minutes": {"type": "integer", "minimum": 1},
-        "tool_calls": {"type": "integer", "minimum": 1},
-        "cost_usd": {"type": "number", "minimum": 0},
-        "context_threshold_pct": {"type": "integer", "minimum": 10, "maximum": 95}
+        "minutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tool_calls": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "context_threshold_pct": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 95
+        }
       }
     },
-    "context_threshold_pct": {"type": "integer", "minimum": 10, "maximum": 95},
-    "suite_pr_max_minutes": {"type": ["integer", "null"], "minimum": 1},
-    "artifact_keep_on_pass": {"enum": ["none", "critical", "all"]},
-    "retention_days": {"type": "integer", "minimum": 1},
-    "eval_k": {"type": "integer", "minimum": 1},
-    "traces_pass_sample": {"type": "integer", "minimum": 0},
-    "figma_export": {"enum": ["manual", "automated"]},
-    "lucid_links": {"$ref": "#/$defs/stringList"},
-    "miro_links": {"$ref": "#/$defs/stringList"},
-    "applied_migrations": {"$ref": "#/$defs/stringList"},
-    "interview": {"type": "object", "description": "Raw interview answers kept for /qa-init --refresh (no secrets)."}
+    "context_threshold_pct": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 95
+    },
+    "suite_pr_max_minutes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "artifact_keep_on_pass": {
+      "enum": [
+        "none",
+        "critical",
+        "all"
+      ]
+    },
+    "retention_days": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "eval_k": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "traces_pass_sample": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "figma_export": {
+      "enum": [
+        "manual",
+        "automated"
+      ]
+    },
+    "lucid_links": {
+      "$ref": "#/$defs/stringList"
+    },
+    "miro_links": {
+      "$ref": "#/$defs/stringList"
+    },
+    "applied_migrations": {
+      "$ref": "#/$defs/stringList"
+    },
+    "interview": {
+      "type": "object",
+      "description": "Raw interview answers kept for /qa-init --refresh (no secrets)."
+    },
+    "data_rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Sanitization rules from the interview (docs/data-rules.md). Secrets are always redacted.",
+      "properties": {
+        "redact_emails": {
+          "type": "boolean"
+        },
+        "redact_phones": {
+          "type": "boolean"
+        },
+        "keep_email_domains": {
+          "$ref": "#/$defs/stringList"
+        },
+        "extra_patterns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "pattern"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+$"
+              },
+              "pattern": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "notes": {
+          "$ref": "#/$defs/stringList"
+        }
+      }
+    },
+    "process_map": {
+      "type": "array",
+      "description": "Who does what at each QA stage and who resolves questions (docs/process-map.md, rule 11).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stage",
+          "performer",
+          "resolves",
+          "for_tester",
+          "for_agent"
+        ],
+        "properties": {
+          "stage": {
+            "type": "string",
+            "minLength": 1
+          },
+          "performer": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resolves": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requirements",
+              "design",
+              "implementation"
+            ],
+            "properties": {
+              "requirements": {
+                "type": "string"
+              },
+              "design": {
+                "type": "string"
+              },
+              "implementation": {
+                "type": "string"
+              }
+            }
+          },
+          "for_tester": {
+            "type": "string",
+            "minLength": 1
+          },
+          "for_agent": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "user_roles": {
+      "type": "array",
+      "description": "Application user roles: role -> functions and permissions -> test account alias (docs/roles-matrix.md).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "functions"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "functions": {
+            "$ref": "#/$defs/stringList"
+          },
+          "permissions": {
+            "$ref": "#/$defs/stringList"
+          },
+          "account_alias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "materials": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Material checklist from discovery: kind -> provided, missing (a limitation) or not applicable.",
+      "properties": {
+        "checklist": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "provided",
+              "missing",
+              "not_applicable"
+            ]
+          }
+        },
+        "hierarchy": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "figma_links": {
+      "$ref": "#/$defs/stringList"
+    },
+    "ci": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "CI used for log triage (read only).",
+      "properties": {
+        "type": {
+          "enum": [
+            "github_actions",
+            "bitrise",
+            "codemagic",
+            "gitlab",
+            "none",
+            "unknown"
+          ]
+        },
+        "repository": {
+          "type": "string"
+        },
+        "gh_account": {
+          "type": "string"
+        }
+      }
+    }
   }
 }

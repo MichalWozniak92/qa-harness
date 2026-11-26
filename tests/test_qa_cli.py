@@ -78,7 +78,7 @@ def test_doctor_update_upgrade_version_and_later_commands(cli, monkeypatch, caps
     monkeypatch.setattr(tool_versions, "check_updates", lambda root: [{"tool": "gh", "state": "current"}])
     assert "1 tools current" in run(capsys, "update", "--check")[1]
     assert run(capsys, "update", "--apply")[0] == 2
-    monkeypatch.setattr(upgrade, "upgrade", lambda root, allow_major=False: {"status": "current", "changed": []})
+    monkeypatch.setattr(upgrade, "upgrade", lambda root, allow_major=False, remote=None, branch=None: {"status": "current", "changed": []})
     assert '"current"' in run(capsys, "upgrade")[1]
     assert run(capsys, "version")[1].strip() == (cli / "VERSION").read_text().strip()
     code, out = run(capsys, "status", "QAT-1")

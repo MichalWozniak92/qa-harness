@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Test Plan Generator (Template)</title>
+<style>
+  :root{
+    --navy:#1B2A4A;
+    --accent:#E0472C;
+    --light:#F2F3F5;
+    --mid:#6B7280;
+    --border:#D1D5DB;
+    --risk-high:#FDEAEA;
+    --risk-med:#FFF6E5;
+    --bg:#F7F7F8;
+  }
+  *{box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact; color-adjust:exact;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:#1F2937;
+  }
+  .app{ display:grid; grid-template-columns: 420px 1fr; min-height:100vh; }
+  .editor{ background:#fff; border-right:1px solid var(--border); padding:20px 22px; overflow-y:auto; max-height:100vh; }
+  .preview-wrap{ padding:28px; overflow-y:auto; max-height:100vh; }
+  .editor h1{ font-size:18px; color:var(--navy); margin:0 0 2px; }
+  .editor .tag{ font-size:11.5px; color:var(--mid); margin-bottom:18px; display:block; }
+  .section{ margin-bottom:22px; padding-bottom:18px; border-bottom:1px solid var(--light); }
+  .section h2{ font-size:12.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--navy); margin:0 0 10px; font-weight:700; }
+  label{ font-size:11.5px; color:var(--mid); display:block; margin:8px 0 3px; }
+  input[type=text], input[type=date], textarea, select{
+    width:100%; padding:7px 8px; font-size:13px; border:1px solid var(--border); border-radius:5px;
+    font-family:inherit; background:#fff; color:#1F2937;
+  }
+  textarea{ resize:vertical; min-height:46px; }
+  .row{ display:flex; gap:8px; }
+  .row > div{ flex:1; }
+  .list-item{ border:1px solid var(--light); border-radius:6px; padding:8px; margin-bottom:8px; position:relative; background:#FAFAFB; }
+  .list-item button.remove{
+    position:absolute; top:6px; right:6px; border:none; background:none; color:var(--accent);
+    font-size:15px; cursor:pointer; line-height:1; padding:2px 4px;
+  }
+  button.add{
+    width:100%; margin-top:4px; padding:7px; border:1px dashed var(--border); background:#fff;
+    border-radius:6px; color:var(--navy); font-size:12.5px; cursor:pointer; font-weight:600;
+  }
+  button.add:hover{ background:var(--light); }
+  .toolbar{ display:flex; gap:8px; margin-bottom:16px; }
+  .btn-primary{
+    background:var(--navy); color:#fff; border:none; padding:10px 16px; border-radius:6px;
+    font-size:13px; font-weight:600; cursor:pointer; flex:1;
+  }
+  .btn-primary:hover{ background:#243a63; }
+  .risk-level-select{ padding:6px; }
+
+  /* ---------- Preview / Document ---------- */
+  .doc{
+    background:#fff; width:210mm; min-height:297mm; margin:0 auto; box-shadow:0 0 0 1px var(--border);
+    padding:20mm; position:relative;
+  }
+  .doc-header{ display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--accent); padding-bottom:6px; margin-bottom:18px; }
+  .doc-header .left{ font-weight:700; font-size:10.5px; color:var(--navy); letter-spacing:.03em; }
+  .doc-header .right{ font-weight:700; font-size:10.5px; color:var(--accent); letter-spacing:.03em; }
+  .cover-bar{ width:30mm; height:3mm; background:var(--accent); margin-bottom:8px; }
+  .cover-title{ font-size:30px; font-weight:800; color:var(--navy); margin:0; }
+  .cover-subtitle{ font-size:14px; color:var(--mid); margin:4px 0 22px; }
+  .meta-table{ width:100%; border-collapse:collapse; margin-bottom:20px; }
+  .meta-table td{ padding:7px 0; border-bottom:1px solid var(--light); font-size:12.5px; vertical-align:top; }
+  .meta-table td:first-child{ font-weight:700; color:var(--navy); width:45mm; }
+  .doc-section h3{ font-size:15px; color:var(--navy); border-bottom:2px solid var(--accent); padding-bottom:6px; margin:26px 0 10px; }
+  .doc-section h4{ font-size:12px; color:var(--navy); margin:14px 0 5px; }
+  .doc-section p{ font-size:11px; line-height:1.55; margin:4px 0; }
+  .doc-section ul{ margin:4px 0 8px 0; padding-left:16px; }
+  .doc-section ul li{ font-size:11px; line-height:1.5; margin-bottom:3px; }
+  .doc-section ul li::marker{ font-size:8px; color:var(--navy); }
+  table.grid{ width:100%; border-collapse:collapse; margin:6px 0 14px; }
+  table.grid th{ background:var(--navy); color:#fff; text-align:left; padding:6px 8px; font-size:10.5px; }
+  table.grid td{ padding:6px 8px; font-size:10.5px; border:1px solid var(--border); vertical-align:top; }
+  table.grid tr:nth-child(even) td{ background:var(--light); }
+  .risk-high td{ background:var(--risk-high) !important; }
+  .risk-med td{ background:var(--risk-med) !important; }
+  .modules-grid{ columns:2; column-gap:20mm; font-size:11px; margin-bottom:10px; }
+  .modules-grid div{ break-inside:avoid; padding:2px 0; }
+  .note-box{ border:1px solid var(--border); border-radius:4px; margin-top:16px; }
+  .note-box .note-head{ background:var(--mid); color:#fff; font-size:11px; font-weight:700; padding:6px 10px; }
+  .note-box .note-body{ background:var(--light); padding:10px 12px; font-size:10px; line-height:1.6; }
+  .note-box .note-body p{ margin:0 0 8px; }
+  .note-box .note-body p:last-child{ margin-bottom:0; }
+  .doc-footer{ position:absolute; bottom:12mm; left:20mm; right:20mm; border-top:1px solid var(--light); padding-top:6px;
+    display:flex; justify-content:space-between; font-size:8.5px; color:var(--mid); }
+
+  @media print{
+    body{ background:#fff; }
+    .editor, .toolbar{ display:none !important; }
+    .app{ display:block !important; }
+    .preview-wrap{ padding:0; max-height:none; width:100%; }
+    .doc{ box-shadow:none; margin:0; width:auto; min-height:auto; padding:0; }
+    table.grid tr{ break-inside:avoid; page-break-inside:avoid; }
+    table.grid thead{ display:table-header-group; }
+    h3, h4{ break-after:avoid; page-break-after:avoid; }
+    .list-item{ break-inside:avoid; }
+    .note-box{ break-inside:avoid; }
+    .doc-footer{ position:static !important; margin-top:16px; }
+    @page{ size:A4; margin:18mm 20mm; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="editor" id="editor">
+    <h1>Test plan builder</h1>
+    <span class="tag">Fill in the fields — the document on the right updates live. Use "Export PDF" to print or save.</span>
+
+    <div class="toolbar">
+      <button class="btn-primary" onclick="window.print()">Export / print PDF</button>
+    </div>
+
+    <div id="form-root"></div>
+  </div>
+
+  <div class="preview-wrap">
+    <div class="doc" id="doc-root"></div>
+  </div>
+
+</div>
+
+<script>
+const model = {
+  appName: "Acme Shop",
+  appType: "Mobile application",
+  release: "Q1 2027",
+  technology: "Native (Kotlin / Swift)",
+  osVersions: "iOS 17, iOS 18 · Android 12–15",
+  preparedBy: "QA Team, Your Company",
+  status: "Draft for review",
+  jiraLink: "yourcompany.atlassian.net/jira/software/c/projects/PROJ/boards/1/timeline",
+
+  metaEnabled: true,
+  objectivesEnabled: true,
+  scopeEnabled: true,
+  testTypesEnabled: true,
+  environmentEnabled: true,
+  milestonesEnabled: true,
+  risksEnabled: true,
+
+  introText: "The primary objective of the testing process is to ensure that the application meets the defined functional and non-functional requirements, while providing a stable, reliable, and user-friendly experience across all supported platforms and devices.",
+
+  scopeIntroText: "Testing covers the following functional modules of the application. The detailed backlog and release timeline are tracked in Jira.",
+
+  objectives: [
+    "Verify that all implemented features function according to the specified business requirements and acceptance criteria.",
+    "Identify functional defects, usability issues, and inconsistencies as early as possible in the development lifecycle.",
+    "Ensure seamless integration between the application, backend services, and third-party systems.",
+    "Validate that new features and bug fixes do not introduce regressions into existing functionality before each production release.",
+    "Confirm that the application behaves consistently across all supported platforms, versions, and devices.",
+    "Verify conformance with WCAG 2.2 Level AA for all success criteria applicable to a mobile application, using platform screen readers and system accessibility settings.",
+    "Assess the application's overall stability, reliability, and visual consistency under normal operating conditions.",
+    "Provide timely feedback to the development team, enabling efficient issue resolution and reducing the risk of production defects.",
+    "Increase confidence in the quality of each release by ensuring that critical user journeys are thoroughly validated before deployment."
+  ],
+
+  modules: ["Onboarding","Login & Registration","Product catalog","Search","Cart","Checkout","Payments","Notifications","Account settings","Order history"],
+
+  languagesEnabled: true,
+  languagesIntro: "The application will be released in the languages listed below. Full functional coverage is executed in the primary language. The remaining languages are verified for translation completeness, layout correctness and locale-specific formatting, instead of repeating the full functional suite in every language.",
+  languages: [
+    {name:"English", locale:"en-GB", role:"Primary", coverage:"Full functional, exploratory and regression coverage"},
+    {name:"Polish", locale:"pl-PL", role:"Secondary", coverage:"Translation completeness, layout and truncation, locale formats"},
+    {name:"German", locale:"de-DE", role:"Secondary", coverage:"Translation completeness, layout and truncation, locale formats"}
+  ],
+  languageNotes: [
+    "Translations are delivered by the Client. QA verifies that all strings are translated and correctly displayed, but does not verify linguistic quality such as grammar, style or tone of voice.",
+    "Language switching is verified both in-app and through the device system language, including the behaviour of already loaded screens after a switch.",
+    "Layout is verified for text expansion: truncation, overlapping, broken line wrapping and clipped buttons on the smallest supported screen.",
+    "Locale-dependent formats are verified: date and time, decimal separator, currency, units and sorting order.",
+    "Missing translations, untranslated strings and raw translation keys visible in the interface are reported as defects.",
+    "Right-to-left languages and pseudo-localization are not part of the current scope."
+  ],
+
+  providersEnabled: true,
+  providersIntro: "The application integrates with the external services listed below. These services are not subject to testing — their internal logic, data correctness, performance and availability remain the responsibility of the respective provider. QA verifies only the integration point on the application side: the data sent, the handling of successful and error responses, and the resulting behaviour visible to the user.",
+  providers: [
+    {name:"Payment provider", area:"Payments", verified:"Sandbox happy path, declined and cancelled payments, return to the application after payment", excluded:"Provider-hosted payment screens, 3-D Secure engine, settlement, refunds and chargeback processing"},
+    {name:"Analytics & crash reporting", area:"Analytics", verified:"Events are triggered by the application on request (spot checks only)", excluded:"Correctness of dashboards, reports, attribution and data retention on the provider side"},
+    {name:"Push notification service", area:"Notifications", verified:"Registration for notifications, handling of received messages and deep links", excluded:"Delivery guarantees, provider-side scheduling, throughput and infrastructure"},
+    {name:"Maps & geolocation", area:"Maps", verified:"Map component renders and responds correctly inside the application", excluded:"Map data accuracy, routing, points of interest, provider SDK internals"},
+    {name:"Social login / SSO provider", area:"Login", verified:"Handling of the login result, token expiry and error states", excluded:"Provider login and consent screens, account recovery, provider-side security"}
+  ],
+  providersNote: "Defects identified as originating on the provider side are reported and forwarded to the Client, but their resolution and re-verification depend on the provider and are outside the QA scope of this project.",
+
+  outScopeEnabled: true,
+  outScopeIntro: "The areas listed below are explicitly excluded from the agreed testing scope. Each of them can be delivered as an additional scope, after a separate estimation of the required QA effort.",
+  outScope: [
+    {area:"Performance & load testing", note:"No load, stress or endurance tests are executed. Response times are only observed subjectively during functional testing."},
+    {area:"Security & penetration testing", note:"No penetration tests, vulnerability scanning or security audits are performed."},
+    {area:"Test automation", note:"All testing is executed manually. No automated UI or API test suites are created or maintained within this scope."},
+    {area:"Tablets & foldable devices", note:"Testing is executed on phones only. Tablet and foldable layouts are not verified."},
+    {area:"Offline mode", note:"Application behaviour without network connectivity is verified only at the level of basic error handling."},
+    {area:"Backend unit & API contract testing", note:"Covered by the development team responsible for the backend."}
+  ],
+
+  criteriaEnabled: true,
+  criteriaIntro: "The criteria below define when a build is accepted for testing and when a release can be considered ready for production.",
+  entryCriteria: [
+    "The build is delivered to the agreed distribution channel with a version number and a changelog describing the included changes.",
+    "The functionality is marked as ready for testing and its acceptance criteria are available in Jira.",
+    "Test environment, test accounts and required test data are available and stable.",
+    "The smoke test on the delivered build passes — the application installs, starts and the critical paths are reachable.",
+    "Blocking defects reported in the previous cycle are fixed or explicitly accepted by the Client."
+  ],
+  exitCriteria: [
+    "All test cases planned for the release scope have been executed.",
+    "No open defects with Blocker or Critical severity remain within the release scope.",
+    "Remaining Major and Minor defects are reviewed and accepted by the Client, with a fix scheduled for a future release.",
+    "Regression testing of the release candidate is completed on the reference devices.",
+    "The accessibility checks agreed for the release are completed.",
+    "The test summary report is delivered and the release is approved by the Client."
+  ],
+
+  assumptionsEnabled: true,
+  assumptionsIntro: "This plan is based on the assumptions and dependencies listed below. If any of them is not met, the testing schedule, coverage or QA effort may require reassessment.",
+  assumptions: [
+    {item:"Requirements, designs and acceptance criteria are available before a feature is delivered for testing.", owner:"Client"},
+    {item:"Test environments are available, stable and contain data representative of production.", owner:"Client"},
+    {item:"Test accounts, sandbox credentials and provider test data are delivered before the related functionality enters testing.", owner:"Client"},
+    {item:"API documentation is up to date and changes to existing contracts are communicated in advance.", owner:"Client"},
+    {item:"Builds are delivered with a changelog and a clearly defined scope for testing.", owner:"Development team"},
+    {item:"QA effort is allocated as agreed in the project plan; urgent hotfixes or parallel releases may shift the planned testing schedule.", owner:"Shared"},
+    {item:"Decisions and feedback on reported defects are provided within the agreed response time, so that fixes can be verified before a milestone.", owner:"Client"}
+  ],
+
+  testTypes: [
+    {type:"Functional / Non-functional", freq:"Ongoing, throughout each sprint"},
+    {type:"Exploratory", freq:"Ongoing, throughout each sprint"},
+    {type:"Regression", freq:"Once before each release"},
+    {type:"Localization", freq:"Once per supported language before release"},
+    {type:"Accessibility", freq:"WCAG 2.2 Level AA — per feature during sprints, full audit on the release candidate"},
+    {type:"Backend integration", freq:"Ongoing, aligned with backend delivery"}
+  ],
+
+  accessibilityEnabled: true,
+  accessibilityTarget: "WCAG 2.2 Level AA",
+  accessibilityIntro: "The application will be fully conformant with WCAG 2.2 Level AA. Conformance at Level AA requires every success criterion at Levels A and AA to be met, which is 55 criteria in WCAG 2.2, and all of them are listed below as checks performed on a mobile application. Where a criterion was written for web content, it is interpreted following the W3C note Guidance on Applying WCAG 2.2 to Mobile Applications (WCAG2Mobile). Checks are executed per feature during sprints and repeated as a full audit on the release candidate. Each criterion is reported with a status of Pass or Not applicable, and every Not applicable status is documented with a written justification. Any criterion that fails is treated as a defect blocking the release until it is fixed and retested.",
+  accessibilityGroups: [
+    { title:"1. Perceivable", items:[
+      "1.1.1 Non-text Content (A) — every image, icon, chart and control exposes a meaningful accessibility label; purely decorative elements are hidden from the accessibility tree.",
+      "1.2.1 Audio-only and Video-only, prerecorded (A) — a transcript is available for audio-only content and a transcript or audio track for video-only content.",
+      "1.2.2 Captions, prerecorded (A) — captions are provided for all prerecorded video with audio.",
+      "1.2.3 Audio Description or Media Alternative, prerecorded (A) — an audio description or a full text alternative is available for prerecorded video.",
+      "1.2.4 Captions, live (AA) — live captions are provided for live audio content.",
+      "1.2.5 Audio Description, prerecorded (AA) — an audio description track is provided for prerecorded video.",
+      "1.3.1 Info and Relationships (A) — headings, lists, grouped controls and field labels are exposed programmatically through traits and roles, so the structure announced by the screen reader matches the visual one.",
+      "1.3.2 Meaningful Sequence (A) — screen reader reading order matches the visual reading order, including after a sheet, dialog or bottom sheet opens.",
+      "1.3.3 Sensory Characteristics (A) — instructions do not rely on shape, size, position or sound alone, for example wording such as tap the button on the right.",
+      "1.3.4 Orientation (AA) — the application works in both portrait and landscape, unless a specific orientation is essential.",
+      "1.3.5 Identify Input Purpose (AA) — input fields declare the correct content type and autofill hints for name, email, phone, address, one-time codes and payment data.",
+      "1.4.1 Use of Color (A) — colour is never the only way of conveying information such as errors, statuses, required fields or chart series.",
+      "1.4.2 Audio Control (A) — audio playing automatically for more than three seconds can be paused, stopped or muted inside the application.",
+      "1.4.3 Contrast, minimum (AA) — 4.5:1 for regular text and 3:1 for large text, verified in every state, in light and dark mode, including text over images and gradients.",
+      "1.4.4 Resize Text (AA) — content stays readable and fully usable at the largest system font setting, with no loss of content or functionality.",
+      "1.4.5 Images of Text (AA) — text is rendered as real text rather than embedded in images, except for logos and brand marks.",
+      "1.4.10 Reflow (AA) — enlarging text does not force two-dimensional scrolling; content reflows and no horizontal scrolling is required to read it.",
+      "1.4.11 Non-text Contrast (AA) — interactive components, icons, input borders, focus indicators and meaningful graphics keep at least 3:1 against adjacent colours.",
+      "1.4.12 Text Spacing (AA) — no content is lost or clipped with line height at 1.5x the font size, paragraph spacing at 2x, letter spacing at 0.12x and word spacing at 0.16x; verified in web views and wherever the platform allows spacing overrides.",
+      "1.4.13 Content on Hover or Focus (AA) — tooltips, popovers and hints are dismissible, hoverable and persistent; applies to pointer, stylus and web view content."
+    ]},
+    { title:"2. Operable", items:[
+      "2.1.1 Keyboard (A) — all functionality is operable with an external keyboard and with Switch Control / Switch Access.",
+      "2.1.2 No Keyboard Trap (A) — focus can always be moved out of a component, modal, media player or embedded web view.",
+      "2.1.4 Character Key Shortcuts (A) — single-character shortcuts can be turned off or remapped.",
+      "2.2.1 Timing Adjustable (A) — session timeouts, one-time code timers and auto-advancing content can be extended, turned off, or the user is warned in advance.",
+      "2.2.2 Pause, Stop, Hide (A) — carousels, animations and auto-updating content that run for more than five seconds can be paused, stopped or hidden.",
+      "2.3.1 Three Flashes or Below Threshold (A) — no content flashes more than three times per second.",
+      "2.4.1 Bypass Blocks (A) — repeated blocks can be skipped; on mobile this is verified through correct heading traits, grouping and rotor or reading-control navigation.",
+      "2.4.2 Page Titled (A) — every screen has a descriptive title that is announced when the screen is opened.",
+      "2.4.3 Focus Order (A) — focus order is logical; opening a modal moves focus into it and closing it returns focus to the triggering element.",
+      "2.4.4 Link Purpose, in context (A) — the purpose of every link and button is clear from its label or immediate context; no unlabelled read more actions.",
+      "2.4.5 Multiple Ways (AA) — key screens can be reached in more than one way, for example navigation, search, deep link or recent items.",
+      "2.4.6 Headings and Labels (AA) — headings and field labels describe the topic or purpose.",
+      "2.4.7 Focus Visible (AA) — a visible focus indicator is present when navigating with an external keyboard or switch control.",
+      "2.4.11 Focus Not Obscured, minimum (AA) — the focused element is not hidden behind sticky headers, bottom bars, floating buttons or the on-screen keyboard.",
+      "2.5.1 Pointer Gestures (A) — multipoint and path-based gestures such as pinch, swipe-to-delete or sliders have a single-pointer alternative.",
+      "2.5.2 Pointer Cancellation (A) — actions are triggered on the up event and can be aborted by moving the finger off the control before releasing.",
+      "2.5.3 Label in Name (A) — the accessibility label contains the visible text of the control, so voice control commands match what the user sees.",
+      "2.5.4 Motion Actuation (A) — functions triggered by device motion, such as shake to undo, have an interface alternative and can be disabled.",
+      "2.5.7 Dragging Movements (AA) — drag-based interactions such as reordering lists, sliders, map panning or swipe actions have a single-tap alternative.",
+      "2.5.8 Target Size, minimum (AA) — interactive targets are at least 24 by 24 CSS pixels, or smaller targets have sufficient spacing; platform recommendations of 44 by 44 pt on iOS and 48 by 48 dp on Android are applied as the working baseline."
+    ]},
+    { title:"3. Understandable", items:[
+      "3.1.1 Language of Page (A) — the application language is set programmatically so the screen reader uses the correct voice and pronunciation.",
+      "3.1.2 Language of Parts (AA) — content presented in a different language is marked so that it is announced correctly.",
+      "3.2.1 On Focus (A) — moving focus to a component does not trigger a change of context.",
+      "3.2.2 On Input (A) — changing the value of a field does not automatically submit a form or navigate away without prior warning.",
+      "3.2.3 Consistent Navigation (AA) — navigation elements keep the same relative order across screens.",
+      "3.2.4 Consistent Identification (AA) — the same function is labelled and iconified consistently throughout the application.",
+      "3.2.6 Consistent Help (A) — help, contact and support entry points appear in the same relative place on every screen where they are available.",
+      "3.3.1 Error Identification (A) — errors are described in text, linked to the field concerned and announced to the screen reader.",
+      "3.3.2 Labels or Instructions (A) — every input has a persistent visible label rather than a placeholder only, together with format hints where needed.",
+      "3.3.3 Error Suggestion (AA) — where the correction is known, the message suggests how to fix the input.",
+      "3.3.4 Error Prevention, legal, financial, data (AA) — payments, orders, data deletion and similar actions are reversible, verified or confirmed before submission.",
+      "3.3.7 Redundant Entry (A) — information already provided in a flow is prefilled or selectable, for example reusing the billing address as the delivery address.",
+      "3.3.8 Accessible Authentication, minimum (AA) — login and one-time codes work with password managers, paste, autofill and biometrics, and no cognitive function test is required without an alternative."
+    ]},
+    { title:"4. Robust", items:[
+      "4.1.2 Name, Role, Value (A) — every control, including custom components, exposes its name, role, value and state such as selected, expanded, checked or disabled.",
+      "4.1.3 Status Messages (AA) — toasts, loading states, validation summaries and cart or balance updates are announced without moving focus.",
+      "Note: 4.1.1 Parsing is not verified — the criterion was removed in WCAG 2.2."
+    ]},
+    { title:"Assistive technologies, settings and tools", items:[
+      "Screen readers: VoiceOver on iOS and TalkBack on Android, on the reference devices listed in the test environment section.",
+      "Alternative input: Switch Control / Switch Access, Voice Control / Voice Access and an external keyboard.",
+      "System settings verified at their extremes: largest font size, bold text, increased contrast, reduce motion, reduce transparency, dark mode and display zoom.",
+      "Tooling: Accessibility Inspector (Xcode), Accessibility Scanner (Android), a colour contrast analyser for contrast ratios, and an automated accessibility checker for embedded web views.",
+      "Automated tooling is used as support only. Every criterion is confirmed manually, as most WCAG failures on mobile are not detectable automatically."
+    ]},
+    { title:"Boundaries of the accessibility scope", items:[
+      "Level AAA success criteria are not part of the scope.",
+      "Screens rendered by external providers, such as provider-hosted payment or login pages, are outside the accessibility scope; findings there are reported to the Client for escalation to the provider.",
+      "Criteria without applicable content, for example the media criteria 1.2.1 to 1.2.5 in an application without audio or video, are reported as Not applicable with a written justification.",
+      "Accessibility of content supplied by the Client, such as documents, articles and marketing assets, is verified only in terms of presentation within the application.",
+      "A formal accessibility conformance report or a legal accessibility statement is not produced within this scope and can be delivered as a separate activity."
+    ]}
+  ],
+
+  environments: "Staging and Production",
+  platforms: "Android and iOS",
+  iosVersions: "17 and 18",
+  androidVersions: "12–15",
+
+  devices: [
+    {device:"iPhone 15 Pro", os:"iOS 18"},
+    {device:"iPhone 12", os:"iOS 17"},
+    {device:"Google Pixel 8", os:"Android 15"},
+    {device:"Samsung Galaxy S21", os:"Android 12"}
+  ],
+
+  milestones: [
+    {id:"M1", date:"DD.MM.YYYY", desc:"Completion of Sprint 2 and delivery of results covering functionalities completed in Sprints 1–2 to the Client for User Acceptance Tests (UAT)."},
+    {id:"M2", date:"DD.MM.YYYY", desc:"Completion of Sprint 4 and delivery of results covering functionalities completed in Sprints 3–4 to the Client for User Acceptance Tests (UAT)."},
+    {id:"M3", date:"DD.MM.YYYY", desc:"Completion of Sprint 6 and delivery of results covering functionalities completed in Sprints 5–6 to the Client for User Acceptance Tests (UAT)."}
+  ],
+
+  risks: [
+    {name:"Client-owned backend development", level:"Medium", mitigation:"Maintain close communication with the client, perform early integration testing, use API mocks where possible, and prioritize testing of available functionality."},
+    {name:"Large project scope within a limited timeline", level:"Medium", mitigation:"Prioritize testing based on business risk, execute continuous testing throughout development, perform regular regression testing, and focus on critical user journeys before release."},
+    {name:"Support for older OS versions", level:"Medium", mitigation:"Execute compatibility testing on representative devices and OS versions, include regression testing across supported versions, and prioritize issues affecting the largest user base."},
+    {name:"Planned payment provider migration during development", level:"High", mitigation:"Plan dedicated integration and regression testing for all payment scenarios, validate payment flows in staging, and perform end-to-end testing after the migration."},
+    {name:"Planned backend migration during development", level:"High", mitigation:"Perform comprehensive integration testing after the migration, execute full regression testing, closely monitor API changes, and ensure backward compatibility where applicable."}
+  ],
+
+  notesEnabled: true,
+  notes: "The proposed mitigation actions listed in the Project Risks section represent best practices for reducing project and quality-related risks. However, implementing these activities would require additional QA effort beyond the agreed project scope.\n\nAs the project is being delivered under a Fixed Price engagement with a predefined QA allocation and a fixed delivery timeline, the proposed mitigation activities are not included in the current scope of work.\n\nShould any of the identified risks materialize, additional testing activities — such as extended regression testing, increased compatibility testing, additional integration verification, or support for major architectural changes — may require a reassessment of the project scope, timeline, and QA effort.\n\nAny significant changes to project requirements, backend architecture, third-party integrations, or delivery schedule should be evaluated jointly by the project stakeholders to determine their impact on testing activities and the overall project plan."
+};
+
+function esc(s){
+  const d = document.createElement('div');
+  d.innerText = s == null ? "" : s;
+  return d.innerHTML;
+}
+
+/* ---------------- FORM RENDERING ---------------- */
+function renderForm(){
+  const root = document.getElementById('form-root');
+  root.innerHTML = `
+
+  <div class="section">
+    <h2>Document info</h2>
+    <label><input type="checkbox" data-bind="metaEnabled" ${model.metaEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include metadata table</label>
+    <div class="row">
+      <div><label>Application</label><input type="text" data-bind="appName" value="${esc(model.appName)}"></div>
+      <div><label>Release</label><input type="text" data-bind="release" value="${esc(model.release)}"></div>
+    </div>
+    <label>Application type</label>
+    <select data-bind="appType">
+      <option value="Mobile application" ${model.appType==='Mobile application'?'selected':''}>Mobile application</option>
+      <option value="Web application" ${model.appType==='Web application'?'selected':''}>Web application</option>
+    </select>
+    <label>Technology</label><input type="text" data-bind="technology" value="${esc(model.technology)}">
+    <label>Supported OS versions</label><input type="text" data-bind="osVersions" value="${esc(model.osVersions)}">
+    <div class="row">
+      <div><label>Prepared by</label><input type="text" data-bind="preparedBy" value="${esc(model.preparedBy)}"></div>
+      <div><label>Status</label><input type="text" data-bind="status" value="${esc(model.status)}"></div>
+    </div>
+    <label>Jira / reference link</label><input type="text" data-bind="jiraLink" value="${esc(model.jiraLink)}">
+  </div>
+
+  <div class="section">
+    <h2>Objectives</h2>
+    <label><input type="checkbox" data-bind="objectivesEnabled" ${model.objectivesEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include introduction &amp; objectives section</label>
+    <label>Section 1 description</label>
+    <textarea data-bind="introText" style="min-height:70px;">${esc(model.introText)}</textarea>
+    ${model.objectives.map((o,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeObjective" data-idx="${i}">&times;</button>
+        <textarea data-bind="objectives" data-idx="${i}">${esc(o)}</textarea>
+      </div>`).join('')}
+    <button class="add" data-action="addObjective">+ Add objective</button>
+  </div>
+
+  <div class="section">
+    <h2>Scope — modules</h2>
+    <label><input type="checkbox" data-bind="scopeEnabled" ${model.scopeEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include scope of testing section</label>
+    <label>Section 2 description</label>
+    <textarea data-bind="scopeIntroText" style="min-height:60px;">${esc(model.scopeIntroText)}</textarea>
+    ${model.modules.map((m,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeModule" data-idx="${i}">&times;</button>
+        <input type="text" data-bind="modules" data-idx="${i}" value="${esc(m)}">
+      </div>`).join('')}
+    <button class="add" data-action="addModule">+ Add module</button>
+  </div>
+
+  <div class="section">
+    <h2>Languages &amp; localization</h2>
+    <label><input type="checkbox" data-bind="languagesEnabled" ${model.languagesEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include language scope section</label>
+    <label>Section description</label>
+    <textarea data-bind="languagesIntro" style="min-height:70px;">${esc(model.languagesIntro)}</textarea>
+    <label style="margin-top:10px;">Languages</label>
+    ${model.languages.map((l,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeLanguage" data-idx="${i}">&times;</button>
+        <div class="row">
+          <div><label>Language</label><input type="text" data-bind="languages.name" data-idx="${i}" value="${esc(l.name)}"></div>
+          <div><label>Locale</label><input type="text" data-bind="languages.locale" data-idx="${i}" value="${esc(l.locale)}"></div>
+        </div>
+        <label>Role</label>
+        <select data-bind="languages.role" data-idx="${i}">
+          <option value="Primary" ${l.role==='Primary'?'selected':''}>Primary</option>
+          <option value="Secondary" ${l.role==='Secondary'?'selected':''}>Secondary</option>
+          <option value="Out of scope" ${l.role==='Out of scope'?'selected':''}>Out of scope</option>
+        </select>
+        <label>Test coverage</label><textarea data-bind="languages.coverage" data-idx="${i}">${esc(l.coverage)}</textarea>
+      </div>`).join('')}
+    <button class="add" data-action="addLanguage">+ Add language</button>
+    <label style="margin-top:12px;">Localization rules</label>
+    ${model.languageNotes.map((n,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeLanguageNote" data-idx="${i}">&times;</button>
+        <textarea data-bind="languageNotes" data-idx="${i}">${esc(n)}</textarea>
+      </div>`).join('')}
+    <button class="add" data-action="addLanguageNote">+ Add localization rule</button>
+  </div>
+
+  <div class="section">
+    <h2>External providers — out of scope</h2>
+    <label><input type="checkbox" data-bind="providersEnabled" ${model.providersEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include external providers section</label>
+    <label>Section description</label>
+    <textarea data-bind="providersIntro" style="min-height:90px;">${esc(model.providersIntro)}</textarea>
+    ${model.providers.map((p,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeProvider" data-idx="${i}">&times;</button>
+        <div class="row">
+          <div><label>Provider / service</label><input type="text" data-bind="providers.name" data-idx="${i}" value="${esc(p.name)}"></div>
+          <div><label>Area</label><input type="text" data-bind="providers.area" data-idx="${i}" value="${esc(p.area)}"></div>
+        </div>
+        <label>Verified on the application side</label><textarea data-bind="providers.verified" data-idx="${i}">${esc(p.verified)}</textarea>
+        <label>Excluded from testing</label><textarea data-bind="providers.excluded" data-idx="${i}">${esc(p.excluded)}</textarea>
+      </div>`).join('')}
+    <button class="add" data-action="addProvider">+ Add provider</button>
+    <label style="margin-top:12px;">Section note</label>
+    <textarea data-bind="providersNote" style="min-height:70px;">${esc(model.providersNote)}</textarea>
+  </div>
+
+  <div class="section">
+    <h2>Out of scope</h2>
+    <label><input type="checkbox" data-bind="outScopeEnabled" ${model.outScopeEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include out of scope section</label>
+    <label>Section description</label>
+    <textarea data-bind="outScopeIntro" style="min-height:70px;">${esc(model.outScopeIntro)}</textarea>
+    ${model.outScope.map((o,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeOutScope" data-idx="${i}">&times;</button>
+        <label>Area</label><input type="text" data-bind="outScope.area" data-idx="${i}" value="${esc(o.area)}">
+        <label>Comment</label><textarea data-bind="outScope.note" data-idx="${i}">${esc(o.note)}</textarea>
+      </div>`).join('')}
+    <button class="add" data-action="addOutScope">+ Add excluded area</button>
+  </div>
+
+  <div class="section">
+    <h2>Entry &amp; exit criteria</h2>
+    <label><input type="checkbox" data-bind="criteriaEnabled" ${model.criteriaEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include entry &amp; exit criteria</label>
+    <label>Section description</label>
+    <textarea data-bind="criteriaIntro" style="min-height:60px;">${esc(model.criteriaIntro)}</textarea>
+    <label style="margin-top:10px;">Entry criteria — build accepted for testing</label>
+    ${model.entryCriteria.map((c,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeEntryCriterion" data-idx="${i}">&times;</button>
+        <textarea data-bind="entryCriteria" data-idx="${i}">${esc(c)}</textarea>
+      </div>`).join('')}
+    <button class="add" data-action="addEntryCriterion">+ Add entry criterion</button>
+    <label style="margin-top:12px;">Exit criteria — release ready</label>
+    ${model.exitCriteria.map((c,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeExitCriterion" data-idx="${i}">&times;</button>
+        <textarea data-bind="exitCriteria" data-idx="${i}">${esc(c)}</textarea>
+      </div>`).join('')}
+    <button class="add" data-action="addExitCriterion">+ Add exit criterion</button>
+  </div>
+
+  <div class="section">
+    <h2>Assumptions &amp; dependencies</h2>
+    <label><input type="checkbox" data-bind="assumptionsEnabled" ${model.assumptionsEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include assumptions section</label>
+    <label>Section description</label>
+    <textarea data-bind="assumptionsIntro" style="min-height:70px;">${esc(model.assumptionsIntro)}</textarea>
+    ${model.assumptions.map((a,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeAssumption" data-idx="${i}">&times;</button>
+        <label>Assumption / dependency</label><textarea data-bind="assumptions.item" data-idx="${i}">${esc(a.item)}</textarea>
+        <label>Owner</label><input type="text" data-bind="assumptions.owner" data-idx="${i}" value="${esc(a.owner)}">
+      </div>`).join('')}
+    <button class="add" data-action="addAssumption">+ Add assumption</button>
+  </div>
+
+  <div class="section">
+    <h2>Testing types</h2>
+    <label><input type="checkbox" data-bind="testTypesEnabled" ${model.testTypesEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include testing types section</label>
+    ${model.testTypes.map((t,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeTestType" data-idx="${i}">&times;</button>
+        <label>Type</label><input type="text" data-bind="testTypes.type" data-idx="${i}" value="${esc(t.type)}">
+        <label>Frequency / notes</label><input type="text" data-bind="testTypes.freq" data-idx="${i}" value="${esc(t.freq)}">
+      </div>`).join('')}
+    <button class="add" data-action="addTestType">+ Add testing type</button>
+  </div>
+
+  <div class="section">
+    <h2>Accessibility scope</h2>
+    <label><input type="checkbox" data-bind="accessibilityEnabled" ${model.accessibilityEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include accessibility scope section</label>
+    <label>Conformance target</label>
+    <input type="text" data-bind="accessibilityTarget" value="${esc(model.accessibilityTarget)}">
+    <label>Intro text</label>
+    <textarea data-bind="accessibilityIntro" style="min-height:120px;">${esc(model.accessibilityIntro)}</textarea>
+    ${model.accessibilityGroups.map((g,gi)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeAccessGroup" data-idx="${gi}">&times;</button>
+        <label>Category title</label>
+        <input type="text" data-bind="accessGroupTitle" data-idx="${gi}" value="${esc(g.title)}">
+        ${g.items.map((it,ii)=>`
+          <div style="display:flex; gap:6px; margin-top:4px;">
+            <input type="text" style="flex:1;" data-bind="accessGroupItem" data-gidx="${gi}" data-idx="${ii}" value="${esc(it)}">
+            <button class="remove" style="position:static;" data-action="removeAccessItem" data-gidx="${gi}" data-idx="${ii}">&times;</button>
+          </div>`).join('')}
+        <button class="add" data-action="addAccessItem" data-idx="${gi}">+ Add bullet</button>
+      </div>`).join('')}
+    <button class="add" data-action="addAccessGroup">+ Add accessibility category</button>
+  </div>
+
+  <div class="section">
+    <h2>Test environment</h2>
+    <label><input type="checkbox" data-bind="environmentEnabled" ${model.environmentEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include test environment section</label>
+    <label>Environments</label><input type="text" data-bind="environments" value="${esc(model.environments)}">
+    <label>Platforms</label><input type="text" data-bind="platforms" value="${esc(model.platforms)}">
+    <div class="row">
+      <div><label>iOS versions</label><input type="text" data-bind="iosVersions" value="${esc(model.iosVersions)}"></div>
+      <div><label>Android versions</label><input type="text" data-bind="androidVersions" value="${esc(model.androidVersions)}"></div>
+    </div>
+    <label style="margin-top:12px;">Reference devices</label>
+    ${model.devices.map((d,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeDevice" data-idx="${i}">&times;</button>
+        <div class="row">
+          <div><input type="text" placeholder="Device" data-bind="devices.device" data-idx="${i}" value="${esc(d.device)}"></div>
+          <div><input type="text" placeholder="OS version" data-bind="devices.os" data-idx="${i}" value="${esc(d.os)}"></div>
+        </div>
+      </div>`).join('')}
+    <button class="add" data-action="addDevice">+ Add device</button>
+  </div>
+
+  <div class="section">
+    <h2>Milestones</h2>
+    <label><input type="checkbox" data-bind="milestonesEnabled" ${model.milestonesEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include milestones section</label>
+    ${model.milestones.map((m,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeMilestone" data-idx="${i}">&times;</button>
+        <div class="row">
+          <div><label>ID</label><input type="text" data-bind="milestones.id" data-idx="${i}" value="${esc(m.id)}"></div>
+          <div><label>Date</label><input type="text" data-bind="milestones.date" data-idx="${i}" value="${esc(m.date)}"></div>
+        </div>
+        <label>Description</label><textarea data-bind="milestones.desc" data-idx="${i}">${esc(m.desc)}</textarea>
+      </div>`).join('')}
+    <button class="add" data-action="addMilestone">+ Add milestone</button>
+  </div>
+
+  <div class="section">
+    <h2>Risks &amp; mitigations</h2>
+    <label><input type="checkbox" data-bind="risksEnabled" ${model.risksEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include risks section</label>
+    ${model.risks.map((r,i)=>`
+      <div class="list-item">
+        <button class="remove" data-action="removeRisk" data-idx="${i}">&times;</button>
+        <label>Risk</label><input type="text" data-bind="risks.name" data-idx="${i}" value="${esc(r.name)}">
+        <label>Level</label>
+        <select class="risk-level-select" data-bind="risks.level" data-idx="${i}">
+          <option value="Low" ${r.level==='Low'?'selected':''}>Low</option>
+          <option value="Medium" ${r.level==='Medium'?'selected':''}>Medium</option>
+          <option value="High" ${r.level==='High'?'selected':''}>High</option>
+        </select>
+        <label>Mitigation</label><textarea data-bind="risks.mitigation" data-idx="${i}">${esc(r.mitigation)}</textarea>
+      </div>`).join('')}
+    <button class="add" data-action="addRisk">+ Add risk</button>
+  </div>
+
+  <div class="section" style="border-bottom:none;">
+    <h2>Closing note</h2>
+    <label><input type="checkbox" data-bind="notesEnabled" ${model.notesEnabled ? 'checked' : ''} style="width:auto; margin-right:6px;">Include closing note</label>
+    <textarea data-bind="notes" style="min-height:140px;">${esc(model.notes)}</textarea>
+  </div>
+  `;
+  attachFormEvents();
+}
+
+function attachFormEvents(){
+  const root = document.getElementById('form-root');
+
+  root.querySelectorAll('[data-bind]').forEach(el=>{
+    const evt = (el.tagName === 'SELECT' || el.type === 'checkbox') ? 'change' : 'input';
+    el.addEventListener(evt, onFieldChange);
+  });
+  root.querySelectorAll('[data-action]').forEach(el=>{
+    el.addEventListener('click', onAction);
+  });
+}
+
+function onFieldChange(e){
+  const el = e.target;
+  const bind = el.dataset.bind;
+  const idx = el.dataset.idx !== undefined ? parseInt(el.dataset.idx) : null;
+  const gidx = el.dataset.gidx !== undefined ? parseInt(el.dataset.gidx) : null;
+  const val = el.type === 'checkbox' ? el.checked : el.value;
+
+  if(bind === 'objectives'){ model.objectives[idx] = val; }
+  else if(bind === 'modules'){ model.modules[idx] = val; }
+  else if(bind === 'languageNotes'){ model.languageNotes[idx] = val; }
+  else if(bind === 'languages.name'){ model.languages[idx].name = val; }
+  else if(bind === 'languages.locale'){ model.languages[idx].locale = val; }
+  else if(bind === 'languages.role'){ model.languages[idx].role = val; }
+  else if(bind === 'languages.coverage'){ model.languages[idx].coverage = val; }
+  else if(bind === 'providers.name'){ model.providers[idx].name = val; }
+  else if(bind === 'providers.area'){ model.providers[idx].area = val; }
+  else if(bind === 'providers.verified'){ model.providers[idx].verified = val; }
+  else if(bind === 'providers.excluded'){ model.providers[idx].excluded = val; }
+  else if(bind === 'outScope.area'){ model.outScope[idx].area = val; }
+  else if(bind === 'outScope.note'){ model.outScope[idx].note = val; }
+  else if(bind === 'entryCriteria'){ model.entryCriteria[idx] = val; }
+  else if(bind === 'exitCriteria'){ model.exitCriteria[idx] = val; }
+  else if(bind === 'assumptions.item'){ model.assumptions[idx].item = val; }
+  else if(bind === 'assumptions.owner'){ model.assumptions[idx].owner = val; }
+  else if(bind === 'testTypes.type'){ model.testTypes[idx].type = val; }
+  else if(bind === 'testTypes.freq'){ model.testTypes[idx].freq = val; }
+  else if(bind === 'accessGroupTitle'){ model.accessibilityGroups[idx].title = val; }
+  else if(bind === 'accessGroupItem'){ model.accessibilityGroups[gidx].items[idx] = val; }
+  else if(bind === 'devices.device'){ model.devices[idx].device = val; }
+  else if(bind === 'devices.os'){ model.devices[idx].os = val; }
+  else if(bind === 'milestones.id'){ model.milestones[idx].id = val; }
+  else if(bind === 'milestones.date'){ model.milestones[idx].date = val; }
+  else if(bind === 'milestones.desc'){ model.milestones[idx].desc = val; }
+  else if(bind === 'risks.name'){ model.risks[idx].name = val; }
+  else if(bind === 'risks.level'){ model.risks[idx].level = val; }
+  else if(bind === 'risks.mitigation'){ model.risks[idx].mitigation = val; }
+  else{ model[bind] = val; }
+
+  renderPreview();
+}
+
+function onAction(e){
+  const action = e.currentTarget.dataset.action;
+  const idx = e.currentTarget.dataset.idx !== undefined ? parseInt(e.currentTarget.dataset.idx) : null;
+  const gidx = e.currentTarget.dataset.gidx !== undefined ? parseInt(e.currentTarget.dataset.gidx) : null;
+
+  switch(action){
+    case 'addObjective': model.objectives.push("New objective"); break;
+    case 'removeObjective': model.objectives.splice(idx,1); break;
+    case 'addModule': model.modules.push("New module"); break;
+    case 'removeModule': model.modules.splice(idx,1); break;
+    case 'addLanguage': model.languages.push({name:"New language", locale:"xx-XX", role:"Secondary", coverage:"Translation completeness, layout and truncation, locale formats"}); break;
+    case 'removeLanguage': model.languages.splice(idx,1); break;
+    case 'addLanguageNote': model.languageNotes.push("New localization rule"); break;
+    case 'removeLanguageNote': model.languageNotes.splice(idx,1); break;
+    case 'addProvider': model.providers.push({name:"New provider", area:"Area", verified:"What QA verifies on the application side", excluded:"What stays outside the testing scope"}); break;
+    case 'removeProvider': model.providers.splice(idx,1); break;
+    case 'addOutScope': model.outScope.push({area:"New excluded area", note:"Reason or comment"}); break;
+    case 'removeOutScope': model.outScope.splice(idx,1); break;
+    case 'addEntryCriterion': model.entryCriteria.push("New entry criterion"); break;
+    case 'removeEntryCriterion': model.entryCriteria.splice(idx,1); break;
+    case 'addExitCriterion': model.exitCriteria.push("New exit criterion"); break;
+    case 'removeExitCriterion': model.exitCriteria.splice(idx,1); break;
+    case 'addAssumption': model.assumptions.push({item:"New assumption or dependency", owner:"Client"}); break;
+    case 'removeAssumption': model.assumptions.splice(idx,1); break;
+    case 'addTestType': model.testTypes.push({type:"New type", freq:"Frequency"}); break;
+    case 'removeTestType': model.testTypes.splice(idx,1); break;
+    case 'addAccessGroup': model.accessibilityGroups.push({title:"New category", items:["New requirement"]}); break;
+    case 'removeAccessGroup': model.accessibilityGroups.splice(idx,1); break;
+    case 'addAccessItem': model.accessibilityGroups[idx].items.push("New requirement"); break;
+    case 'removeAccessItem': model.accessibilityGroups[gidx].items.splice(idx,1); break;
+    case 'addDevice': model.devices.push({device:"New device", os:"OS version"}); break;
+    case 'removeDevice': model.devices.splice(idx,1); break;
+    case 'addMilestone': model.milestones.push({id:"M"+(model.milestones.length+1), date:"DD.MM.YYYY", desc:"Description"}); break;
+    case 'removeMilestone': model.milestones.splice(idx,1); break;
+    case 'addRisk': model.risks.push({name:"New risk", level:"Medium", mitigation:"Mitigation plan"}); break;
+    case 'removeRisk': model.risks.splice(idx,1); break;
+  }
+  renderForm();
+  renderPreview();
+}
+
+/* ---------------- PREVIEW RENDERING ---------------- */
+function renderPreview(){
+  const doc = document.getElementById('doc-root');
+
+  /* section numbering — recalculated on every render, so switching a section
+     off never leaves a gap in the numbering */
+  let sn = 0;
+  const next = () => ++sn;
+  const nIntro = model.objectivesEnabled    ? next() : null;
+  const nScope = model.scopeEnabled         ? next() : null;
+  const nLang  = model.languagesEnabled     ? next() : null;
+  const nOut   = model.outScopeEnabled      ? next() : null;
+  const nProv  = model.providersEnabled     ? next() : null;
+  const nTypes = model.testTypesEnabled     ? next() : null;
+  const nA11y  = model.accessibilityEnabled ? next() : null;
+  const nCrit  = model.criteriaEnabled      ? next() : null;
+  const nEnv   = model.environmentEnabled   ? next() : null;
+  const nMiles = model.milestonesEnabled    ? next() : null;
+  const nAssum = model.assumptionsEnabled   ? next() : null;
+  const nRisks = model.risksEnabled         ? next() : null;
+
+  const languagesSummary = model.languages
+    .filter(l => l.role !== 'Out of scope')
+    .map(l => `${l.name} (${l.locale})`).join(' · ');
+
+  const metaHtml = model.metaEnabled ? `
+    <table class="meta-table">
+      <tr><td>Application</td><td>${esc(model.appName)} — ${esc(model.appType.toLowerCase())}</td></tr>
+      <tr><td>Release</td><td>${esc(model.release)}</td></tr>
+      <tr><td>Technology</td><td>${esc(model.technology)}</td></tr>
+      <tr><td>Supported OS versions</td><td>${esc(model.osVersions)}</td></tr>
+      ${model.languagesEnabled && languagesSummary ? `<tr><td>Languages</td><td>${esc(languagesSummary)}</td></tr>` : ''}
+      ${model.accessibilityEnabled ? `<tr><td>Accessibility target</td><td>${esc(model.accessibilityTarget)}</td></tr>` : ''}
+      <tr><td>Prepared by</td><td>${esc(model.preparedBy)}</td></tr>
+      <tr><td>Status</td><td>${esc(model.status)}</td></tr>
+    </table>
+    <p style="font-size:10px; color:var(--mid);">Reference: ${esc(model.jiraLink)}</p>` : '';
+
+  const introHtml = model.objectivesEnabled ? `
+    <div class="doc-section">
+      <h3>${nIntro}. Introduction &amp; objectives</h3>
+      <p>${esc(model.introText)}</p>
+      <h4>The testing activities are designed to:</h4>
+      <ul>${model.objectives.map(o=>`<li>${esc(o)}</li>`).join('')}</ul>
+    </div>` : '';
+
+  const scopeHtml = model.scopeEnabled ? `
+    <div class="doc-section">
+      <h3>${nScope}. Scope of testing</h3>
+      <p>${esc(model.scopeIntroText)}</p>
+      <div class="modules-grid">${model.modules.map(m=>`<div>• ${esc(m)}</div>`).join('')}</div>
+    </div>` : '';
+
+  const languagesHtml = model.languagesEnabled ? `
+    <div class="doc-section">
+      <h3>${nLang}. Languages &amp; localization scope</h3>
+      <p>${esc(model.languagesIntro)}</p>
+      <table class="grid">
+        <thead><tr><th style="width:30mm;">Language</th><th style="width:20mm;">Locale</th><th style="width:22mm;">Role</th><th>Test coverage</th></tr></thead>
+        <tbody>${model.languages.map(l=>`
+          <tr>
+            <td style="font-weight:700;color:var(--navy);">${esc(l.name)}</td>
+            <td>${esc(l.locale)}</td>
+            <td>${esc(l.role)}</td>
+            <td>${esc(l.coverage)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      ${model.languageNotes.length ? `<h4>Localization rules</h4><ul>${model.languageNotes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+    </div>` : '';
+
+  const outScopeHtml = model.outScopeEnabled ? `
+    <div class="doc-section">
+      <h3>${nOut}. Out of scope</h3>
+      <p>${esc(model.outScopeIntro)}</p>
+      <table class="grid">
+        <thead><tr><th style="width:52mm;">Area</th><th>Comment</th></tr></thead>
+        <tbody>${model.outScope.map(o=>`
+          <tr>
+            <td style="font-weight:700;color:var(--navy);">${esc(o.area)}</td>
+            <td>${esc(o.note)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>` : '';
+
+  const providersHtml = model.providersEnabled ? `
+    <div class="doc-section">
+      <h3>${nProv}. External providers — out of testing scope</h3>
+      <p>${esc(model.providersIntro)}</p>
+      <table class="grid">
+        <thead><tr><th style="width:32mm;">Provider / service</th><th style="width:22mm;">Area</th><th>Verified on the application side</th><th>Excluded from testing</th></tr></thead>
+        <tbody>${model.providers.map(pr=>`
+          <tr>
+            <td style="font-weight:700;color:var(--navy);">${esc(pr.name)}</td>
+            <td>${esc(pr.area)}</td>
+            <td>${esc(pr.verified)}</td>
+            <td>${esc(pr.excluded)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      ${model.providersNote.trim() ? `
+        <div class="note-box">
+          <div class="note-head">Note</div>
+          <div class="note-body">${model.providersNote.split(/\n{2,}/).map(par=>`<p>${esc(par)}</p>`).join('')}</div>
+        </div>` : ''}
+    </div>` : '';
+
+  const typesHtml = model.testTypesEnabled ? `
+    <div class="doc-section">
+      <h3>${nTypes}. Testing types</h3>
+      <table class="grid">
+        <thead><tr><th>Type</th><th>Frequency / notes</th></tr></thead>
+        <tbody>${model.testTypes.map(t=>`<tr><td style="font-weight:700;color:var(--navy);">${esc(t.type)}</td><td>${esc(t.freq)}</td></tr>`).join('')}</tbody>
+      </table>
+    </div>` : '';
+
+  const a11yHtml = model.accessibilityEnabled ? `
+    <div class="doc-section">
+      <h3>${nA11y}. Accessibility — ${esc(model.accessibilityTarget)}</h3>
+      <p>${esc(model.accessibilityIntro)}</p>
+      ${model.accessibilityGroups.map(g=>`
+        <h4>${esc(g.title)}</h4>
+        <ul>${g.items.map(it=>`<li>${esc(it)}</li>`).join('')}</ul>
+      `).join('')}
+    </div>` : '';
+
+  const criteriaHtml = model.criteriaEnabled ? `
+    <div class="doc-section">
+      <h3>${nCrit}. Entry &amp; exit criteria</h3>
+      <p>${esc(model.criteriaIntro)}</p>
+      <h4>Entry criteria — a build is accepted for testing when:</h4>
+      <ul>${model.entryCriteria.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>
+      <h4>Exit criteria — a release is ready when:</h4>
+      <ul>${model.exitCriteria.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>
+    </div>` : '';
+
+  const envHtml = model.environmentEnabled ? `
+    <div class="doc-section">
+      <h3>${nEnv}. Test environment</h3>
+      <h4>Platforms</h4>
+      <ul>
+        <li>Environments: ${esc(model.environments)}</li>
+        <li>Platforms: ${esc(model.platforms)}</li>
+        <li>iOS versions: ${esc(model.iosVersions)}</li>
+        <li>Android versions: ${esc(model.androidVersions)}</li>
+      </ul>
+      <h4>Reference devices</h4>
+      <table class="grid">
+        <thead><tr><th>Device</th><th>OS version</th></tr></thead>
+        <tbody>${model.devices.map(d=>`<tr><td>${esc(d.device)}</td><td>${esc(d.os)}</td></tr>`).join('')}</tbody>
+      </table>
+    </div>` : '';
+
+  const milesHtml = model.milestonesEnabled ? `
+    <div class="doc-section">
+      <h3>${nMiles}. Milestones</h3>
+      <table class="grid">
+        <thead><tr><th>Milestone</th><th>Date</th><th>Description</th></tr></thead>
+        <tbody>${model.milestones.map(m=>`
+          <tr><td style="font-weight:700;color:var(--navy);">${esc(m.id)}</td><td>${esc(m.date)}</td><td>${esc(m.desc)}</td></tr>
+        `).join('')}</tbody>
+      </table>
+    </div>` : '';
+
+  const assumptionsHtml = model.assumptionsEnabled ? `
+    <div class="doc-section">
+      <h3>${nAssum}. Assumptions &amp; dependencies</h3>
+      <p>${esc(model.assumptionsIntro)}</p>
+      <table class="grid">
+        <thead><tr><th>Assumption / dependency</th><th style="width:36mm;">Owner</th></tr></thead>
+        <tbody>${model.assumptions.map(a=>`
+          <tr>
+            <td>${esc(a.item)}</td>
+            <td style="font-weight:700;color:var(--navy);">${esc(a.owner)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>` : '';
+
+  const risksHtml = model.risksEnabled ? `
+    <div class="doc-section">
+      <h3>${nRisks}. Risks &amp; mitigations</h3>
+      <table class="grid">
+        <thead><tr><th>Risk</th><th>Level</th><th>Mitigation</th></tr></thead>
+        <tbody>${model.risks.map(r=>{
+          const cls = r.level === 'High' ? 'risk-high' : (r.level === 'Medium' ? 'risk-med' : '');
+          return `<tr class="${cls}"><td style="font-weight:700;color:var(--navy);">${esc(r.name)}</td><td style="font-weight:700;color:var(--navy);">${esc(r.level)}</td><td>${esc(r.mitigation)}</td></tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>` : '';
+
+  const notesHtml = model.notesEnabled ? `
+    <div class="note-box">
+      <div class="note-head">Note</div>
+      <div class="note-body">
+        ${model.notes.split(/\n{2,}/).map(par=>`<p>${esc(par)}</p>`).join('')}
+      </div>
+    </div>` : '';
+
+  doc.innerHTML = `
+    <div class="doc-header">
+      <div class="left">${esc(model.appName.toUpperCase())} ${esc(model.appType.toUpperCase())}</div>
+      <div class="right">TEST PLAN</div>
+    </div>
+
+    <div class="cover-bar"></div>
+    <p class="cover-title">Test Plan</p>
+    <p class="cover-subtitle">${esc(model.appName)} ${esc(model.appType)} — Release ${esc(model.release)}</p>
+
+    ${metaHtml}
+    ${introHtml}
+    ${scopeHtml}
+    ${languagesHtml}
+    ${outScopeHtml}
+    ${providersHtml}
+    ${typesHtml}
+    ${a11yHtml}
+    ${criteriaHtml}
+    ${envHtml}
+    ${milesHtml}
+    ${assumptionsHtml}
+    ${risksHtml}
+    ${notesHtml}
+
+    <div class="doc-footer">
+      <span>Droids on Roids — Confidential</span>
+      <span>Test Plan · ${esc(model.appName)} ${esc(model.appType)}</span>
+    </div>
+  `;
+}
+
+renderForm();
+renderPreview();
+</script>
+</body>
+</html>

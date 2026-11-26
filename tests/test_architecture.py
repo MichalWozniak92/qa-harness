@@ -146,7 +146,7 @@ def test_only_keychain_py_reads_the_keychain():
     readers = sorted(p.relative_to(REPO).as_posix() for p in REPO.glob("scripts/**/*.py") if needle.search(p.read_text()))
     assert readers == ["scripts/keychain.py"]
     text = (REPO / "scripts/keychain.py").read_text()
-    assert text.count("assert_namespace(data, service)") == 2  # both entry points check the namespace
+    assert text.count("assert_namespace(data, service)") == 3  # every entry point checks the namespace
 
 
 def test_gates_have_scripts_and_tests_when_automatic_and_reached():

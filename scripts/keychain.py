@@ -6,6 +6,7 @@ another project's entry. Values are returned to the calling process only, never 
 """
 from __future__ import annotations
 
+import re
 import subprocess
 
 from scripts import profile as profile_mod
@@ -34,6 +35,19 @@ def entry_exists(data: dict, suffix: str, runner=subprocess.run) -> bool:
     service = service_name(data, suffix)
     assert_namespace(data, service)
     return _security(["find-generic-password", "-s", service], runner).returncode == 0
+
+
+def read_account(data: dict, suffix: str, runner=subprocess.run) -> str:
+    """The login stored in the entry's account field (Atlassian e-mail, testomat.io project ID). Not a secret."""
+    service = service_name(data, suffix)
+    assert_namespace(data, service)
+    proc = _security(["find-generic-password", "-s", service], runner)
+    if proc.returncode != 0:
+        raise HarnessError(f"Keychain entry {service} is missing. Add it yourself with:\n  " + ADD_HINT.format(service=service))
+    match = re.search(r'"acct"<blob>=(?:0x([0-9A-Fa-f]+)\s+)?"(.*)"', proc.stdout)
+    if not match:
+        raise HarnessError(f"Keychain entry {service} has no account; save the service login in the account field")
+    return bytes.fromhex(match.group(1)).decode("utf-8") if match.group(1) else match.group(2)
 
 
 def read_secret(data: dict, suffix: str, runner=subprocess.run) -> str:

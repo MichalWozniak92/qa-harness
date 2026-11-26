@@ -14,8 +14,7 @@ from scripts import usage_report
 from scripts.common import ROOT, HarnessError
 
 LATER = {
-    "status": 3, "stop": 3, "resume": 3, "suite": 6, "traces": 9, "retention": 9, "sync": 2, "enrich": 2,
-    "daily": 5, "eval": 2, "handoff-check": 5,
+    "status": 3, "stop": 3, "resume": 3, "suite": 6, "traces": 9, "retention": 9, "daily": 5, "handoff-check": 5,
 }
 
 
@@ -115,8 +114,69 @@ def cmd_stats(args) -> int:
         return 0
     data = profile_mod.load(ROOT)
     params = dict(item.split("=", 1) for item in args.param or [])
+    sync_note = None
+    if not args.no_sync and (data.get("tracker") or {}).get("project_key") and qa_db.db_path(ROOT).is_file():
+        sync_note = _sync_if_stale(data)
     result = qa_db.stats(ROOT, data, args.name, args.sql, params)
-    print(json.dumps(result) if args.json else qa_db.render(result))
+    if sync_note:
+        result["sync"] = sync_note
+    print(json.dumps(result) if args.json else qa_db.render(result) + (f"\n{sync_note}" if sync_note else ""))
+    return 0
+
+
+def _sync_if_stale(data: dict) -> str | None:
+    """Incremental Jira sync before a counting query on stale data (brief section 7); no model involved."""
+    import contextlib
+    import sqlite3
+    with contextlib.closing(sqlite3.connect(qa_db.db_path(ROOT))) as conn:
+        if not qa_db.is_stale(qa_db.as_of(conn), data):
+            return None
+    try:
+        from scripts import jira_sync
+        report = jira_sync.sync(ROOT, data)
+        return f"synced first: {report['inserted']} new, {report['updated']} updated"
+    except HarnessError as exc:
+        return f"incremental sync failed, data may be stale: {exc}"
+
+
+def cmd_sync(args) -> int:
+    from scripts import jira_sync
+    report = jira_sync.sync(ROOT, full=args.full)
+    print(json.dumps(report))
+    return 0
+
+
+def cmd_enrich(args) -> int:
+    from scripts import enrich
+    if args.sample:
+        print(f"Review sheet for the tester: {enrich.sample(ROOT, args.sample, args.seed)}")
+        return 0
+    report = enrich.run(ROOT, backfill=args.backfill, limit=args.limit, dry_run=args.dry_run)
+    rejected = report.pop("rejected")
+    report["rejected_count"] = len(rejected)
+    report["rejected_examples"] = rejected[:5]
+    print(json.dumps(report))
+    if report.get("pilot") and report.get("proposed_enrich_budget_usd") is not None:
+        print(f"Pilot run: propose enrich_budget_usd = {report['proposed_enrich_budget_usd']} to the tester "
+              "(measured cost per record x enrich_backfill_limit x 1.5); the full backfill waits for the acceptance.")
+    return 0
+
+
+def cmd_jira(args) -> int:
+    from scripts import jira_count, jira_fetch
+    data = profile_mod.load(ROOT)
+    if args.op == "count":
+        print(json.dumps(jira_count.count(args.jql, data)))
+        return 0
+    run_dir = _run(args.run)
+    run = state.load(run_dir, "run.json", ROOT)
+    key = args.key or run.get("issue")
+    if not key:
+        raise HarnessError("Give --key: the run has no issue")
+    key = profile_mod.issue_key(key, data)
+    summary = jira_fetch.fetch(run_dir, key, data, as_of=args.as_of, attachments=not args.no_attachments)
+    state.set_sizes(run_dir, {f"{key}.raw_json_bytes": summary["raw_json_bytes"], f"{key}.ticket_md_bytes": summary["ticket_md_bytes"]}, ROOT)
+    print(json.dumps(summary))
     return 0
 
 
@@ -135,7 +195,7 @@ def cmd_update(args) -> int:
 
 
 def cmd_upgrade(args) -> int:
-    result = upgrade_mod.upgrade(ROOT, allow_major=args.allow_major)
+    result = upgrade_mod.upgrade(ROOT, allow_major=args.allow_major, remote=args.remote, branch=args.branch)
     print(json.dumps(result, indent=2))
     return 0
 
@@ -211,7 +271,27 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--param", action="append", metavar="KEY=VALUE")
     s.add_argument("--list", action="store_true")
     s.add_argument("--json", action="store_true")
+    s.add_argument("--no-sync", action="store_true", help="Do not sync first even when the data is stale")
     s.set_defaults(handler=cmd_stats)
+
+    s = sub.add_parser("sync", help="Jira project sync into the database, no model (rule 51)")
+    s.add_argument("--full", action="store_true", help="Whole sync window instead of the incremental cursor")
+    s.set_defaults(handler=cmd_sync)
+
+    s = sub.add_parser("enrich", help="Defect enrichment on Haiku through claude -p (rule 53, gate 30)")
+    s.add_argument("--backfill", action="store_true", help="Newest defects up to enrich_backfill_limit (discovery)")
+    s.add_argument("--limit", type=int)
+    s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--sample", type=int, metavar="N", help="Write a review sheet of N enriched records for the tester")
+    s.add_argument("--seed", type=int)
+    s.set_defaults(handler=cmd_enrich)
+
+    s = sub.add_parser("jira", help="Jira reads: one ticket into a run folder, approximate counts")
+    jops = s.add_subparsers(dest="op", required=True)
+    o = jops.add_parser("fetch"); o.add_argument("run"); o.add_argument("--key"); o.add_argument("--as-of")
+    o.add_argument("--no-attachments", action="store_true")
+    o = jops.add_parser("count"); o.add_argument("jql", nargs="?", default="")
+    s.set_defaults(handler=cmd_jira)
 
     s = sub.add_parser("db", help="Create or migrate the project database")
     s.add_argument("action", choices=["init"])
@@ -224,6 +304,8 @@ def parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("upgrade", help="Update core files from the template remote")
     s.add_argument("--allow-major", action="store_true", help="The tester consented to a major version change")
+    s.add_argument("--remote", help="Template remote for this upgrade (default: template_remote.name)")
+    s.add_argument("--branch", help="Template branch for this upgrade (default: template_remote.branch)")
     s.set_defaults(handler=cmd_upgrade)
 
     s = sub.add_parser("version", help="Print the template version")
