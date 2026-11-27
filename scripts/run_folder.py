@@ -60,7 +60,8 @@ def render_plan_view(plan: dict, issue: str | None) -> str:
     lines = [f"# Test plan: {issue or plan['run_id']}", "", "Generated from plan.json by qa.py; do not edit.", "",
              f"- Level: {plan['level']}", f"- Status: {plan['status']}",
              f"- Estimate: {plan.get('estimate_minutes') or 'not estimated'} min"
-             + (f" (time box {plan['time_box_minutes']} min)" if plan.get("time_box_minutes") else ""), ""]
+             + (f" (time box {plan['time_box_minutes']} min)" if plan.get("time_box_minutes") else "")
+             + "; agent execution time on the devices (executors and their checks), not the tester's manual pace", ""]
     if not plan["cases"]:
         lines += ["No cases yet: the Planner has not proposed a plan.", ""]
     else:

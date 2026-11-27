@@ -62,7 +62,7 @@ screen). Code, the running app and earlier results never set an expected result 
 4. For every case: `origin` existing, update or new against `testcases/`; automation full, partial (with
    `automation_ref` and `continuation_step`) or none from the index (rule 30); regression and automation
    candidates; executor `agent` by default, `tester` only for actions the agent cannot do (biometrics,
-   physical cards, MFA, judging sound or haptics); estimate in minutes; batches of at most 10 cases with a
+   physical cards, MFA, judging sound or haptics); estimate in agent execution minutes (executor steps and checks on the device, not the tester's manual pace) and plan within the time box from the start; batches of at most 10 cases with a
    shared start state; `depends_on` only for real order constraints.
 5. Exploratory charters for new or weakly described areas, each hypothesis with a source.
 6. Fit: `python3 qa.py design timebox --plan <draft.json> --time-box <N> --limit <N>`; keep its order,

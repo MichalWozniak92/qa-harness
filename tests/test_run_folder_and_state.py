@@ -26,6 +26,8 @@ def test_start_creates_a_complete_private_run_folder(run_dir, deployed):
     assert run["budget"]["limits"] == {"tokens": 4000000, "cost_usd": 25, "minutes": 240}
     assert run["harness_version"] == (deployed / "VERSION").read_text().strip()
     assert "No cases yet" in (run_dir / "task-QAT-123-test-plan.md").read_text()
+    # Step 2: the tester read 500 minutes as his own pace; the view says whose time it is.
+    assert "agent execution time" in (run_dir / "task-QAT-123-test-plan.md").read_text()
 
 
 def test_start_refusals(deployed, tmp_path):

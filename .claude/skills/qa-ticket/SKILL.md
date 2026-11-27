@@ -34,13 +34,20 @@ For expected results only the requirements registry (rule 58).
 1. **Scope (gate 13).** Read the ticket's type, labels and components with `python3 qa.py jira fetch` (after the run
    exists) or the database row (`python3 qa.py stats --sql "SELECT issue_type, labels, components FROM jira_issues WHERE key = '<KEY>'"`).
    Propose platforms (labels and components crossed with enabled modules) and the plan level: lite, or full for
-   a retest after FAIL, flags, payments, data migrations, personal data or permissions. One question with options;
-   the tester may add a time box ("2 h"). Then `python3 qa.py start <KEY> --mode lite|full --platform ios --platform android`
+   a retest after FAIL, flags, payments, data migrations, processing of personal data or user roles and access
+   rights (an OS permission prompt such as notifications is not a reason for full). Ask one question with options
+   and your recommendation, including the time box in agent execution minutes, and wait for the answer: no role
+   starts before the tester has chosen the platforms, the level and the time box (step 2: a ticket ran in full
+   mode without asking and took 11 role runs). Then `python3 qa.py start <KEY> --mode lite|full --platform ios --platform android`
    and `python3 qa.py state step <run> scope --status done --note "<platforms, level, time box>"`.
 2. **Preparation (in parallel where independent, rule 38).**
    - `python3 qa.py preflight --sync` (gate 1): record failures as limitations, do not stop unless Jira fails.
    - `python3 qa.py jira fetch <run>`: `source/ticket.md` plus the raw JSON size saving in `run.json`.
    - `python3 qa.py enrich` for changed defects (budget `enrich_budget_usd`; skip when not set).
+   - Designs: when the ticket links Figma frames (or `docs/figma-map.json` maps its screens) and the design
+     module is on, ask the tester to export the linked frames as PNG into `<run>/design/figma/` and wait; name the
+     files in the Requirements and Planner orders. Only when the tester declines is "no design" a limitation (the
+     tester's View seat allows a few Figma MCP calls a month, so exports are the normal path).
    - Requirements: write `orders/requirements-1.md` (template in `references/order-template.md`) and start the
      `requirements` subagent. Then `python3 qa.py validate citations <run>/requirements-review.md --run <run>` and
      `python3 qa.py state merge <run> proposals/requirements-<KEY>.json` (pending until gate 4).
