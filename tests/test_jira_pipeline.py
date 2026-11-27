@@ -339,6 +339,13 @@ def test_fetch_writes_raw_and_filtered_ticket(tmp_path, profile_data):
         jira_fetch.fetch_golden(tmp_path / "root", key, profile_data, "2026-11-05", client=client_with(fetch_routes()),
                                 attachments=False)
     assert "Snapshot as of 2026-11-05" in (tmp_path / "root/evals/golden/QAT-7/source/ticket.md").read_text()
+    # A new snapshot replaces source/ entirely: files of a later date must not survive an earlier --as-of (step 2).
+    stale = tmp_path / "root/evals/golden/QAT-7/source/attachments/later-screenshot.png"
+    stale.write_bytes(b"x")
+    (tmp_path / "root/evals/golden/QAT-7/expected.json").write_text("{}")
+    jira_fetch.fetch_golden(tmp_path / "root", "QAT-7", profile_data, "2026-11-04", client=client_with(fetch_routes()),
+                            attachments=False)
+    assert not stale.exists() and (tmp_path / "root/evals/golden/QAT-7/expected.json").read_text() == "{}"
     assert (tmp_path / "root/evals/golden/QAT-7/source/raw/issue.json").is_file()
     with pytest.raises(HarnessError, match="YYYY-MM-DD"):
         jira_fetch.fetch_golden(tmp_path / "root", "QAT-7", profile_data, "2026-11-05T10:00", client=client_with(fetch_routes()))

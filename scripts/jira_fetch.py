@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -254,4 +255,6 @@ def fetch_golden(root: Path, key: str, data: dict, as_of: str, client=None, atta
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", as_of or ""):
         raise HarnessError("A golden snapshot needs --as-of YYYY-MM-DD (the day before the fix), the as_of of expected.json")
     folder = Path(root) / "evals/golden" / key
+    if (folder / "source").is_dir():
+        shutil.rmtree(folder / "source")  # a snapshot replaces source/ whole: later files must not survive an earlier date
     return fetch(folder, key, data, client=client, out_dir=folder / "source", as_of=as_of, attachments=attachments)
