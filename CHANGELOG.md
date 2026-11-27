@@ -4,6 +4,10 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## Unreleased (build step 2)
+
+- Golden snapshots: `fetch_golden` replaces `source/` whole; a description reconstructed from the change history is converted from Jira wiki markup (the AC section was not found); `as_of` is the day before the first QA finding (qa-init skill).
+
 ## 0.1.3 (2026-11-27, build step 2 in progress: first real project)
 
 - `qa.py postman sync`: collection and environment without secrets to `postman.workspace_id`, read-back check, UIDs in `postman/remote.json`; an external write (settings ask, guard asks the tester).
