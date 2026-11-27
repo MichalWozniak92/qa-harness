@@ -351,6 +351,21 @@ def test_fetch_writes_raw_and_filtered_ticket(tmp_path, profile_data):
         jira_fetch.fetch_golden(tmp_path / "root", "QAT-7", profile_data, "2026-11-05T10:00", client=client_with(fetch_routes()))
 
 
+def test_wiki_markup_from_history_becomes_markdown_with_its_ac():
+    """Step 2: a description reconstructed from the change history is Jira wiki markup; `# item` is a numbered list
+    item there, not a heading, so the AC section was not found."""
+    wiki = ("h2. Story\n*As a* customer\n----\n*Acceptance criteria:*\n\n_Hearts_\n\n# *Given* a product, *when* I tap, "
+            "*then* it fills.\n## nested {{code}} step\n# Second criterion with [design|https://example.com/x]\n\n"
+            "*Definition of Ready:*\n\n* Story Acceptance Criteria are present\n** nested bullet")
+    md = jira_fetch.wiki_to_markdown(wiki)
+    assert md.splitlines()[0] == "## Story" and "**As a** customer" in md and "\n---\n" in md
+    assert "1. **Given** a product, **when** I tap, **then** it fills." in md and "   1. nested `code` step" in md
+    assert "[design](https://example.com/x)" in md and "- Story Acceptance Criteria are present" in md and "  - nested bullet" in md
+    ac = jira_fetch.extract_ac(md, "Acceptance Criteria")
+    assert ac.startswith("_Hearts_") and "Second criterion" in ac and "Definition of Ready" not in ac
+    assert jira_fetch.wiki_to_markdown("2 * 3 = 6 and a*b") == "2 * 3 = 6 and a*b"
+
+
 def test_extract_ac_variants():
     assert jira_fetch.extract_ac("**Acceptance Criteria**\n- a\n- b\n**Notes**\n- c", "Acceptance Criteria") == "- a\n- b"
     assert jira_fetch.extract_ac("Acceptance criteria:\nGiven x\n", "Acceptance Criteria") == "Given x"

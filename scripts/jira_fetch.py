@@ -80,6 +80,32 @@ def _ticket_rules(data: dict) -> dict:
     return rules
 
 
+WIKI_BOLD = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])")
+
+
+def wiki_to_markdown(text: str) -> str:
+    """Jira wiki markup (the change history keeps old descriptions in it) to the Markdown the rest of the ticket uses:
+    headings h1.-h6., numbered lists `#`, bullets `*`, rules, bold, inline code and links."""
+    out = []
+    for line in text.splitlines():
+        heading = re.match(r"^h([1-6])\.\s+(.*)$", line)
+        numbered = re.match(r"^(#+)\s+(.*)$", line)
+        bullet = re.match(r"^(\*+)\s+(.*)$", line)
+        if heading:
+            line = "#" * int(heading.group(1)) + " " + heading.group(2)
+        elif numbered:
+            line = "   " * (len(numbered.group(1)) - 1) + "1. " + numbered.group(2)
+        elif bullet:
+            line = "  " * (len(bullet.group(1)) - 1) + "- " + bullet.group(2)
+        elif re.fullmatch(r"-{4,}\s*", line):
+            line = "---"
+        line = WIKI_BOLD.sub(r"**\1**", line)
+        line = re.sub(r"\{\{(.+?)\}\}", r"`\1`", line)
+        line = re.sub(r"\[([^|\]\n]+)\|([^\]\s]+)\]", r"[\1](\2)", line)
+        out.append(line)
+    return "\n".join(out)
+
+
 def _description_at(issue_md: str, history: list[dict], as_of: datetime | None) -> tuple[str, str | None]:
     if as_of is None:
         return issue_md, None
@@ -87,7 +113,8 @@ def _description_at(issue_md: str, history: list[dict], as_of: datetime | None) 
     if not later:
         return issue_md, None
     earliest = min(later, key=lambda h: h["at"])
-    return earliest.get("from_text") or "", f"Description reconstructed as of {as_of.date()} from the change history (plain text)"
+    return (wiki_to_markdown(earliest.get("from_text") or ""),
+            f"Description reconstructed as of {as_of.date()} from the change history (Jira wiki markup converted)")
 
 
 def _history(changelogs: list[dict], field_ids: set[str]) -> list[dict]:
