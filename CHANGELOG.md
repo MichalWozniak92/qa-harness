@@ -6,6 +6,7 @@ needs the tester's consent (`--allow-major`).
 
 ## Unreleased (build step 2)
 
+- Run usage: `usage_report` finds the superagent's session transcripts by run id (an interactive session never registered itself, so the budget ran on time only).
 - `qa.py eval rescore [--source <results>] [--baseline]`: recomputes the checks of stored outputs against the current `expected.json` files, no model call (rubric scores carried over).
 - Eval dry-run estimate uses measured output tokens per stage (it underestimated the first real baseline by half).
 - Golden eval check `covers_all_ac` (test design): every acceptance criterion AC1..ACn is named in at least one case basis; `eval validate` warns when its count differs from the ticket; the eval test design prompt asks for `AC<n>` (eval-test-design-2). Wiki-markup descriptions number acceptance criteria continuously within a section.

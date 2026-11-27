@@ -71,3 +71,22 @@ def test_time_only_plan_b_and_exceeded_budget(run_dir, deployed, tmp_path):
     _, exceeded = usage_report.budget_check(run_dir, deployed, tmp_path / "none")
     assert exceeded == ["minutes"]
     assert usage_report.project_slug_dir("/a/b.c", tmp_path).name == "-a-b-c"
+
+
+def test_unregistered_superagent_session_is_found_by_its_run_id(run_dir, deployed, tmp_path):
+    """Step 2: the first real /qa-ticket run never registered its session, so the budget ran on time only. A main
+    session transcript of the harness folder that names the run is counted as the superagent."""
+    projects = tmp_path / "projects"
+    slug = usage_report.project_slug_dir(str(deployed), projects)
+    usage = {"input_tokens": 10, "output_tokens": 100, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 0}
+    mention = json.dumps({"type": "user", "message": {"content": f"python3 qa.py state show runs/task-X/{run_dir.name}"}})
+    write_transcript(slug / "s-found.jsonl", [mention, assistant("m1", "claude-opus-5-5", usage)])
+    write_transcript(slug / "s-other.jsonl", [assistant("o1", "claude-opus-5-5", usage)])  # another task: not counted
+    sub = slug / "s-found" / "subagents" / "agent-r1.jsonl"
+    write_transcript(sub, [assistant("r1", "claude-opus-5-5", {"input_tokens": 1, "output_tokens": 1})])
+    sub.with_suffix(".meta.json").write_text(json.dumps({"agentType": "requirements"}))
+    report = usage_report.collect(run_dir, deployed, projects)
+    assert report["source"] == "transcripts" and report["roles"]["superagent"]["tokens"] == 1110
+    assert report["roles"]["superagent"]["sessions"] == ["s-found"] and report["roles"]["requirements"]["tokens"] == 2
+    state.add_session(run_dir, "superagent", "s-found", "main", root=deployed)  # registered and found: counted once
+    assert usage_report.collect(run_dir, deployed, projects)["roles"]["superagent"]["tokens"] == 1110

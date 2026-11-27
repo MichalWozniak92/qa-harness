@@ -93,13 +93,35 @@ def _add(role_totals: dict, role: str, usage: dict, session: str) -> None:
     slot["unpriced_models"] = sorted(set(slot["unpriced_models"]) | set(usage.get("unpriced_models", [])))
 
 
+def discover_sessions(run: dict, root: Path = ROOT, projects: Path = PROJECTS) -> list[dict]:
+    """Main session transcripts of the harness folder that name the run: the superagent does not know its session
+    id, so a run started in an interactive session is found here (step 2: the first /qa-ticket run had no session)."""
+    folder = project_slug_dir(str(Path(root).resolve()), projects)
+    if not folder.is_dir():
+        return []
+    started = parse_iso(run["created_at"]).timestamp()
+    needle = run["run_id"].encode()
+    found = []
+    for path in sorted(folder.glob("*.jsonl")):
+        try:
+            if path.stat().st_mtime < started or needle not in path.read_bytes():
+                continue
+        except OSError:
+            continue
+        found.append({"role": "superagent", "session_id": path.stem, "kind": "discovered", "transcript": str(path)})
+    return found
+
+
 def collect(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> dict:
     run_dir = Path(run_dir)
     run = read_json(run_dir / "run.json")
     table = prices(root)
     roles: dict = {}
     found = 0
-    for session in run.get("sessions", []):
+    sessions = list(run.get("sessions", []))
+    known = {s["session_id"] for s in sessions}
+    sessions += [s for s in discover_sessions(run, root, projects) if s["session_id"] not in known]
+    for session in sessions:
         path = Path(session["transcript"]) if session.get("transcript") else None
         if path is None:
             matches = list(projects.glob(f"*/{session['session_id']}.jsonl"))
