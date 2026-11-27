@@ -42,8 +42,12 @@ def project_terms(root: Path) -> set[str]:
 
 
 def template_ref(root: Path) -> str | None:
-    """In a deployment: the template commit of the last qa.py upgrade (second parent of its merge), else the template remote."""
+    """In a deployment: the incoming template commit while qa.py upgrade runs the tests on its uncommitted merge, else the
+    template commit of the last qa.py upgrade (second parent of its merge), else the template remote."""
     git = lambda *a: subprocess.run(["git", *a], cwd=root, capture_output=True, text=True).stdout.strip()
+    incoming = git("rev-parse", "--verify", "-q", "MERGE_HEAD")
+    if incoming:
+        return incoming
     parents = git("log", "--merges", "--grep=upgrade harness core", "-1", "--format=%P").split()
     if len(parents) == 2:
         return parents[1]
@@ -119,3 +123,18 @@ def test_deployment_scans_only_core_files_changed_from_the_template(tmp_path):
     scanned = [p.relative_to(deployment).as_posix() for p in core_files(deployment)]
     assert scanned == ["scripts/common.py"]
     assert contamination(core_files(deployment), project_terms(deployment), deployment) == ["scripts/common.py: Fixture Shop"]
+    # During qa.py upgrade the merge is not committed yet: template changes since the last upgrade are the template's own
+    # (step 2: README lines with generic area words failed the upgrade), so the reference is the incoming commit.
+    def template_update(number: int, commit_merge: bool):
+        sanitize = template / "scripts/sanitize.py"
+        sanitize.write_text(sanitize.read_text() + f"# Template line {number}.\n")
+        subprocess.run([*git, "-C", str(template), "commit", "-qam", f"template update {number}"], check=True)
+        subprocess.run([*git, "-C", str(deployment), "fetch", "-q", "template"], check=True)
+        merge = ["-m", "chore: upgrade harness core 0.1.0 -> 0.1.1"] if commit_merge else ["--no-commit"]
+        subprocess.run([*git, "-C", str(deployment), "merge", "-q", "--no-ff", *merge, "template/main"], check=True)
+
+    template_update(1, commit_merge=True)   # an earlier qa.py upgrade
+    template_update(2, commit_merge=False)  # the upgrade in progress
+    assert template_ref(deployment) == subprocess.run(["git", "-C", str(deployment), "rev-parse", "MERGE_HEAD"],
+                                                      capture_output=True, text=True).stdout.strip()
+    assert [p.relative_to(deployment).as_posix() for p in core_files(deployment)] == ["scripts/common.py"]
