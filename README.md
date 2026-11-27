@@ -316,7 +316,14 @@ flowchart LR
 - **Jira answers 401.** The token in `qa-harness.<slug>.jira` must be a scoped API token for the project's site;
   scripts use the API gateway (`api.atlassian.com/ex/jira/<cloudId>`). Check the entry's age with
   `security find-generic-password -s qa-harness.<slug>.jira | grep mdat` after re-adding it.
+- **testomat.io: "Token project does not match requested project" (HTTP 403).** The entry
+  `qa-harness.<slug>.testomat` holds the API key of another project; copy the key of the project named in the
+  entry's account field and re-add it. A plain `system_ping` passes with any valid key, so preflight also reads
+  `project_info`.
 - **Allow rules ignored, "workspace has not been trusted".** Start Claude Code in `qa/` once and accept trust.
+- **`qa.py stats` says the database does not exist although `.local/db/qa.sqlite` is there.** The command ran
+  inside the sandbox, which cannot read `.local/`. Call it exactly as `python3 qa.py ...` (no `cd`, pipe target
+  file or `$(...)` in the same call); `sandbox.excludedCommands` covers `python3 qa.py *` only.
 - **Stale or broken database.** `python3 qa.py sync --full` rebuilds it from Jira.
 - **Enrichment rejected records.** The report lists them (area outside `config/areas.json`, summary over 25 words,
   steps without a description); they return in the next run.
