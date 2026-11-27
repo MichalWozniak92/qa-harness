@@ -6,6 +6,7 @@ needs the tester's consent (`--allow-major`).
 
 ## Unreleased (build step 2)
 
+- Guard: a Jira, testomat.io or Postman host is refused only in a network call (curl, wget, inline interpreter code), not in plain text; every block says not to work around it and to report it.
 - Run usage: `usage_report` finds the superagent's session transcripts by run id (an interactive session never registered itself, so the budget ran on time only).
 - `qa.py eval rescore [--source <results>] [--baseline]`: recomputes the checks of stored outputs against the current `expected.json` files, no model call (rubric scores carried over).
 - Eval dry-run estimate uses measured output tokens per stage (it underestimated the first real baseline by half).

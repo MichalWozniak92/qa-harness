@@ -24,6 +24,13 @@ PROJECT_STATE = [re.compile(r"^requirements/[^/]+\.json$"), re.compile(r"^ledger
 PROTECTED_PATHS = (".claude/settings.json", ".claude/settings.local.json", ".claude/hooks/", "scripts/guards.py",
                    "scripts/keychain.py", "scripts/secrets_exec.py", "config/roles.json", "config/core-paths.txt", ".githooks/")
 EXTERNAL_HOSTS = re.compile(r"(atlassian\.net|api\.atlassian\.com|testomat\.io|getpostman\.com|postman\.com|postman\.co)\b", re.I)
+# A host named in plain text (a ticket link written into a file) is not a call; a network client or inline interpreter
+# code is. Step 2: a heredoc with the ticket link was blocked and the role worked around the hook. The sandbox has no
+# route to these hosts either; only the harness wrappers (python3 qa.py) run outside it.
+NETWORK_CALL = re.compile(r"(^|[\s;&|(`$])(curl|wget|httpie|xh|nc|ncat|socat|telnet|openssl|aria2c|lynx|w3m)\b"
+                          r"|\b(python3?|node|ruby|perl|php|deno|bun)\s+(-c|-e|-)(\s|$)", re.I)
+NO_WORKAROUND = (" Do not reach the same result another way (a script, another tool or a copy of the data); report the "
+                 "block and its reason in your result so the tester decides.")
 SHELL_META = re.compile(r"[;&|`$<>(){}\n]")
 HARNESS_ENTRY = re.compile(r"^python3 (qa\.py|scripts/[a-z_]+\.py)(\s|$)")
 WRITE_HINT = re.compile(r"(>|\btee\b|\bsed\b.*\s-i|\bperl\b.*\s-i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bdd\b|\binstall\b|"
@@ -52,7 +59,7 @@ class Decision:
 
 
 def deny(reason: str) -> Decision:
-    return Decision("deny", reason)
+    return Decision("deny", reason + NO_WORKAROUND)
 
 
 # --- context -------------------------------------------------------------------------------------
@@ -196,7 +203,7 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
             reason = is_sensitive(rel(root, match.group(0), None), match.group(0))
             if reason:
                 return deny(reason + " Use the harness script for it.")
-        if EXTERNAL_HOSTS.search(command):
+        if EXTERNAL_HOSTS.search(command) and NETWORK_CALL.search(command):
             return deny("Jira, testomat.io and Postman are reached only through harness wrappers (brief section 4).")
         if WRITE_HINT.search(command):
             if any(re.search(rf"(^|[/\s'\"]){re.escape(name)}\b", command) for name in STATE_NAMES) or \

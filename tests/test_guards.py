@@ -101,6 +101,9 @@ def test_protected_files_and_skills_during_a_task(deployed, run_dir):
     ("jq . runs/task-QAT-1/r1/source/raw/issue.json", "source/raw/"),
     ("python3 qa.py stats x; cat .local/x", ".local/"),
     ("curl -s https://fixture.atlassian.net/rest/api/3/myself", "wrappers"),
+    ("wget -qO- https://app.testomat.io/api/v2/x/tests", "wrappers"),
+    ("python3 -c \"import urllib.request as u; u.urlopen('https://fixture.atlassian.net/rest/api/3/myself')\"", "wrappers"),
+    ("python3 - <<'EOF'\nimport urllib.request\nurllib.request.urlopen('https://api.getpostman.com/me')\nEOF", "wrappers"),
     ("claude --resume abc --fork-session", "rule 54"),
     ("echo '{}' > runs/task-QAT-1/r1/run.json", "rule 61"),
     ("sed -i '' 's/a/b/' runs/task-QAT-1/r1/plan.json", "rule 61"),
@@ -111,6 +114,18 @@ def test_protected_files_and_skills_during_a_task(deployed, run_dir):
 ])
 def test_bash_denials(deployed, command, reason):
     assert denied(call(deployed, "Bash", {"command": command}), reason)
+
+
+def test_a_jira_link_as_plain_text_is_not_a_call_and_blocks_say_not_to_work_around_them(deployed):
+    """Step 2: a heredoc writing a proposal with the ticket link was blocked as a Jira call; the role then wrote the
+    same content with Write and ran it, i.e. it worked around the hook. Network calls are still denied (and the
+    sandbox has no route to these hosts); every block now says not to reach the result another way."""
+    heredoc = ("mkdir -p /tmp/s && cat > /tmp/s/build.py <<'EOF'\nLINK = \"https://fixture.atlassian.net/browse/QAT-1\"\n"
+               "print(LINK)\nEOF")
+    assert call(deployed, "Bash", {"command": heredoc}) is None
+    assert call(deployed, "Bash", {"command": "echo 'see https://fixture.atlassian.net/browse/QAT-1' > /tmp/note.md"}) is None
+    blocked = call(deployed, "Bash", {"command": "curl -s https://fixture.atlassian.net/rest/api/3/myself"})
+    assert denied(blocked, "Do not reach the same result another way")
 
 
 @pytest.mark.parametrize("command", [
