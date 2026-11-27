@@ -91,8 +91,33 @@ STAGE_SCHEMAS = {
                        "evidence_line": {"type": "string", "minLength": 1}}},
 }
 CHECK_FIELDS = {"covers_defect": {"defect"}, "finds_ambiguity": {"ambiguity"}, "log_class": {"expected"},
-                "min_items": {"count"}, "rubric_min": {"rubric", "min_mean"}, "flags_decoy": {"keywords"}}
-CHECK_STAGES = {"log_class": {"log_triage"}, "min_items": {"requirements_review", "test_design", "bug_report"}}
+                "min_items": {"count"}, "rubric_min": {"rubric", "min_mean"}, "flags_decoy": {"keywords"},
+                "covers_all_ac": {"count"}}
+CHECK_STAGES = {"log_class": {"log_triage"}, "min_items": {"requirements_review", "test_design", "bug_report"},
+                "covers_all_ac": {"test_design"}}
+AC_REF = re.compile(r"\bAC\s*#?\s*(\d+)(?:\s*(?:-|–|to)\s*(?:AC\s*#?\s*)?(\d+))?|\bacceptance criteri(?:on|a)\s*#?\s*(\d+)", re.I)
+
+
+def ac_numbers(text: str) -> set[int]:
+    """Acceptance criteria named in a case basis: AC3, AC 3, AC3-AC5, AC 3–5, acceptance criterion 3."""
+    found = set()
+    for match in AC_REF.finditer(text or ""):
+        if match.group(3):
+            found.add(int(match.group(3)))
+            continue
+        first, last = int(match.group(1)), int(match.group(2) or match.group(1))
+        found.update(range(first, last + 1) if 0 <= last - first <= 50 else {first})
+    return found
+
+
+def ac_count(ticket_md: str) -> int | None:
+    """Number of acceptance criteria in the ticket's AC section: top-level numbered items, or AC<n> labels."""
+    match = re.search(r"(?mi)^##\s+Acceptance criteria\s*$(.*?)(?=^##\s|\Z)", ticket_md, re.S)
+    if not match:
+        return None
+    numbered = re.findall(r"(?m)^(\d+)\.\s", match.group(1))
+    labels = re.findall(r"(?m)^\s*(?:[-*]\s*)?AC\s*(\d+)\b", match.group(1))
+    return len(numbered) or len(set(labels)) or None
 
 
 # --- validation -----------------------------------------------------------------------------------------
@@ -229,6 +254,15 @@ def keyword_warnings(data: dict, folder: Path) -> list[str]:
     return warnings
 
 
+def ac_warnings(data: dict, folder: Path) -> list[str]:
+    """covers_all_ac counts that differ from the acceptance criteria the snapshot lists."""
+    path = Path(folder) / "source/ticket.md"
+    listed = ac_count(path.read_text(encoding="utf-8", errors="replace")) if path.is_file() else None
+    counts = sorted({c["count"] for t in data["tasks"] for c in t["checks"] if c["type"] == "covers_all_ac"})
+    return [f"covers_all_ac count {count} differs from the {listed} acceptance criteria in source/ticket.md"
+            for count in counts if listed is not None and count != listed]
+
+
 def validate_all(root: Path = ROOT) -> list[dict]:
     """Every golden ticket folder with its errors and warnings (sorted by folder name)."""
     base = Path(root) / GOLDEN
@@ -246,7 +280,7 @@ def validate_all(root: Path = ROOT) -> list[dict]:
             if data is not None:
                 entry["errors"] = validate_expected(data, root, folder)
                 if not entry["errors"]:
-                    entry["data"], entry["warnings"] = data, keyword_warnings(data, folder)
+                    entry["data"], entry["warnings"] = data, keyword_warnings(data, folder) + ac_warnings(data, folder)
         entries.append(entry)
     return entries
 
@@ -374,6 +408,7 @@ class Parsed:
     triage: dict = field(default_factory=dict)
     format_errors: list[str] = field(default_factory=list)
     citation_errors: list[str] | None = None
+    ac_refs: set = field(default_factory=set)
 
 
 def parse_review(text: str, corpus: str) -> Parsed:
@@ -424,6 +459,7 @@ def parse_cases(output: dict) -> Parsed:
     parsed.search_text = "\n".join("\n".join([str(c.get("title", "")), *map(str, c.get("steps") or []), str(c.get("expected", ""))])
                                    for c in cases)
     parsed.judge_text = render_cases(cases)
+    parsed.ac_refs = set().union(*(ac_numbers(str(c.get("basis", ""))) for c in cases)) if cases else set()
     return parsed
 
 
@@ -505,6 +541,11 @@ def run_check(root: Path, ticket: dict, check: dict, parsed: Parsed, runner, bud
         row.update(passed=passed, detail=detail)
     elif kind == "min_items":
         row.update(passed=(parsed.items or 0) >= check["count"], detail=f"{parsed.items or 0} items, at least {check['count']}")
+    elif kind == "covers_all_ac":
+        wanted = set(range(1, check["count"] + 1))
+        missing = sorted(wanted - parsed.ac_refs)
+        detail = f"{len(wanted) - len(missing)} of {len(wanted)} acceptance criteria named in a case basis"
+        row.update(passed=not missing, detail=detail + (f"; missing {', '.join(f'AC{n}' for n in missing)}" if missing else ""))
     else:
         record = calibration.get(check["rubric"])
         if not judge_mod.is_calibrated(record):

@@ -86,15 +86,20 @@ WIKI_BOLD = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])")
 def wiki_to_markdown(text: str) -> str:
     """Jira wiki markup (the change history keeps old descriptions in it) to the Markdown the rest of the ticket uses:
     headings h1.-h6., numbered lists `#`, bullets `*`, rules, bold, inline code and links."""
-    out = []
+    out, counters = [], {}
     for line in text.splitlines():
         heading = re.match(r"^h([1-6])\.\s+(.*)$", line)
         numbered = re.match(r"^(#+)\s+(.*)$", line)
         bullet = re.match(r"^(\*+)\s+(.*)$", line)
+        if heading or re.fullmatch(r"-{4,}\s*", line) or re.fullmatch(r"\*[^*\n]+\*:?\s*", line.strip()):
+            counters = {}  # a new section restarts numbering; italic group titles inside a list do not
         if heading:
             line = "#" * int(heading.group(1)) + " " + heading.group(2)
         elif numbered:
-            line = "   " * (len(numbered.group(1)) - 1) + "1. " + numbered.group(2)
+            level = len(numbered.group(1))
+            counters = {depth: n for depth, n in counters.items() if depth <= level}
+            counters[level] = counters.get(level, 0) + 1
+            line = "   " * (level - 1) + f"{counters[level]}. " + numbered.group(2)
         elif bullet:
             line = "  " * (len(bullet.group(1)) - 1) + "- " + bullet.group(2)
         elif re.fullmatch(r"-{4,}\s*", line):

@@ -44,11 +44,12 @@
     {
       "id": "plan-covers-defects",
       "stage": "test_design",
-      "criterion": "The plan covers both known defects with at least four cases",
+      "criterion": "The plan covers both known defects and every acceptance criterion, with at least as many cases as criteria",
       "checks": [
         {"type": "covers_defect", "defect": "D1"},
         {"type": "covers_defect", "defect": "D2"},
         {"type": "min_items", "count": 4},
+        {"type": "covers_all_ac", "count": 2},
         {"type": "rubric_min", "rubric": "test-case", "min_mean": 3.5}
       ]
     },

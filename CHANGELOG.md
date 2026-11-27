@@ -6,6 +6,7 @@ needs the tester's consent (`--allow-major`).
 
 ## Unreleased (build step 2)
 
+- Golden eval check `covers_all_ac` (test design): every acceptance criterion AC1..ACn is named in at least one case basis; `eval validate` warns when its count differs from the ticket; the eval test design prompt asks for `AC<n>` (eval-test-design-2). Wiki-markup descriptions number acceptance criteria continuously within a section.
 - Golden snapshots: `fetch_golden` replaces `source/` whole; a description reconstructed from the change history is converted from Jira wiki markup (the AC section was not found); `as_of` is the day before the first QA finding (qa-init skill).
 
 ## 0.1.3 (2026-11-27, build step 2 in progress: first real project)

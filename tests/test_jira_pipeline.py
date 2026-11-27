@@ -360,7 +360,12 @@ def test_wiki_markup_from_history_becomes_markdown_with_its_ac():
     md = jira_fetch.wiki_to_markdown(wiki)
     assert md.splitlines()[0] == "## Story" and "**As a** customer" in md and "\n---\n" in md
     assert "1. **Given** a product, **when** I tap, **then** it fills." in md and "   1. nested `code` step" in md
-    assert "[design](https://example.com/x)" in md and "- Story Acceptance Criteria are present" in md and "  - nested bullet" in md
+    assert "2. Second criterion with [design](https://example.com/x)" in md
+    assert "- Story Acceptance Criteria are present" in md and "  - nested bullet" in md
+    # Numbering runs on across italic group titles (the team cites "AC 10" in a grouped list) and restarts at the next
+    # bold title, heading or rule.
+    grouped = jira_fetch.wiki_to_markdown("*Acceptance criteria:*\n_Hearts_\n# a\n# b\n_Page_\n# c\n----\n*Testing:*\n# t")
+    assert [l for l in grouped.splitlines() if l[:1].isdigit()] == ["1. a", "2. b", "3. c", "1. t"]
     ac = jira_fetch.extract_ac(md, "Acceptance Criteria")
     assert ac.startswith("_Hearts_") and "Second criterion" in ac and "Definition of Ready" not in ac
     assert jira_fetch.wiki_to_markdown("2 * 3 = 6 and a*b") == "2 * 3 = 6 and a*b"

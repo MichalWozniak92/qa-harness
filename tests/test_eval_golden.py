@@ -2,6 +2,7 @@
 import contextlib
 import copy
 import json
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -104,7 +105,7 @@ class Fake:
             self.calls.append(("judge", cmd, input))
             out = self.judge(sum(1 for c in self.calls if c[0] == "judge"), input)
         else:
-            name = next(v for k, v in STAGE_OF.items() if f"prompt-version: {k}-1" in system)
+            name = next(v for k, v in STAGE_OF.items() if re.search(rf"prompt-version: {k}-\d+ ", system))
             self.calls.append((name, cmd, input))
             out = self.stage(name, sum(1 for c in self.calls if c[0] == name))
         return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
@@ -571,3 +572,35 @@ def test_cli_run_validate_and_compare(golden, capsys):
     (golden / "base.json").write_text(json.dumps({"k": 3, "tasks": [], "metrics": {"checks": {"format": {"rate": 1.0}}}}))
     assert ev.main(["compare", "--current", "cur.json", "--baseline", "base.json"], root=golden) == 1
     assert "Worse (justify, rule 48): check format" in capsys.readouterr().out
+
+
+# --- acceptance criteria coverage (step 2: the tester wants every AC checked at least once) ----------
+
+def test_ac_numbers_and_ac_count():
+    assert ev.ac_numbers("AC1; AC 3, AC4; AC5-AC7; AC 8–9; acceptance criterion 10; heuristic: error guessing; BACK 2") == \
+        {1, 3, 4, 5, 6, 7, 8, 9, 10}
+    assert ev.ac_count(TICKET) == 2
+    fetched = ("# X-1: T\n\n## Acceptance criteria\n\nLocation: description section 'Acceptance Criteria'.\n\n_Group_\n\n"
+               "1. a\n2. b\n   1. nested\n3. c\n\n## Acceptance criteria change history\n\n1. not an AC\n")
+    assert ev.ac_count(fetched) == 3 and ev.ac_count("# No AC section\n1. x\n") is None
+
+
+def test_covers_all_ac_check_and_its_validation(golden):
+    data = expected(golden)
+    parsed = ev.parse_cases(CASES)
+    assert parsed.ac_refs == {1, 2}
+    ok = ev.run_check(golden, data, {"type": "covers_all_ac", "count": 2}, parsed, None, ev.Budget(1.0), {}, "haiku")
+    assert ok["passed"] and ok["detail"] == "2 of 2 acceptance criteria named in a case basis"
+    gap = ev.run_check(golden, data, {"type": "covers_all_ac", "count": 4}, parsed, None, ev.Budget(1.0), {}, "haiku")
+    assert not gap["passed"] and gap["detail"] == "2 of 4 acceptance criteria named in a case basis; missing AC3, AC4"
+    design = next(t for t in data["tasks"] if t["stage"] == "test_design")
+    design["checks"].append({"type": "covers_all_ac", "count": 3})
+    review = next(t for t in data["tasks"] if t["stage"] == "requirements_review")
+    review["checks"].append({"type": "covers_all_ac", "count": 2})
+    write_expected(golden, data)
+    entry = next(e for e in ev.validate_all(golden) if e["key"] == "SHOP-12")
+    assert any("covers_all_ac" in e and "not available for stage requirements_review" in e for e in entry["errors"])
+    review["checks"].pop()
+    write_expected(golden, data)
+    entry = next(e for e in ev.validate_all(golden) if e["key"] == "SHOP-12")
+    assert entry["warnings"] == ["covers_all_ac count 3 differs from the 2 acceptance criteria in source/ticket.md"]
