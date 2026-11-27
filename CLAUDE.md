@@ -25,8 +25,8 @@ bans live in hooks and deny rules. This file holds only rules every session need
 8. Never production; only environments listed in the profile (rule 8).
 9. Never read secrets, `.local/`, `.env.local` or `source/raw/`. Scripts read them; wrappers inject
    secrets into test processes (rules 9 and 51).
-10. Numbers come from `python3 qa.py stats` (a count or at most 50 rows with the data date), never from
-    listing records yourself (rule 52).
+10. Numbers come from `python3 qa.py stats <name>` (a count or at most 50 rows with the data date; the named
+    queries: `python3 qa.py stats --list`), never from listing records yourself (rule 52).
 11. Start only roles from `config/roles.json`. No forks: a side question goes to the Consultant with a
     list of files. Any other subagent needs the tester's consent first (rules 43 and 54).
 12. Roles get an order file and inputs, never the conversation or a summary of it (rule 54).
