@@ -107,8 +107,8 @@
     "autoAllowBashIfSandboxed": false,
     "allowUnsandboxedCommands": false,
     "excludedCommands": [
-      "python3 qa.py",
-      "python3 scripts/secrets_exec.py"
+      "python3 qa.py *",
+      "python3 scripts/secrets_exec.py *"
     ],
     "filesystem": {
       "denyRead": [

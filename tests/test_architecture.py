@@ -134,7 +134,9 @@ def test_settings_disable_auto_memory_forks_and_keep_roles_away_from_secrets():
                  "Read(./.env.local)", "Edit(./.claude/hooks/**)", "Write(./scripts/secrets_exec.py)"):
         assert rule in deny, rule
     assert "./.local" in project["sandbox"]["filesystem"]["denyRead"]
-    assert set(project["sandbox"]["excludedCommands"]) == {"python3 qa.py", "python3 scripts/secrets_exec.py"}
+    # Entries use Bash rule syntax: without a wildcard only the bare command matches (step 2, S4b), so every entry
+    # ends with " *" to cover the subcommands and arguments.
+    assert set(project["sandbox"]["excludedCommands"]) == {"python3 qa.py *", "python3 scripts/secrets_exec.py *"}
     for wrapper in ("./scripts/secrets_exec.py", "./scripts/keychain.py", "./.claude/hooks"):
         assert wrapper in project["sandbox"]["filesystem"]["denyWrite"]
     for tool in ROLES["forbidden_for_roles"]["disallowed_tools"]:
