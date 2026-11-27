@@ -66,11 +66,13 @@ Rounds of at most 4 questions, each with 2-4 options and your recommendation fir
 9. **Jira data**: `python3 qa.py sync` (zero tokens), then `python3 qa.py enrich --backfill` (pilot: at most two
    batches, it proposes `enrich_budget_usd`). After the tester accepts the budget, set it and run the backfill;
    `python3 qa.py enrich --sample 10` writes a review sheet for the tester; record the verdict in the decision log.
-10. **Golden tickets**: show candidates with a counting query; the tester picks 5-10 closed tickets and writes
-    `evals/golden/<KEY>/expected.json` (template `templates/golden-expected.example.json`); fetch sources with
-    `python3 qa.py jira fetch --golden --key <KEY> --as-of <YYYY-MM-DD>`, the day before the first QA finding: the
-    first reopen comment with issues or the first linked defect, whichever is earlier (findings in comments are
-    answers too).
+10. **Golden tickets**: show candidates with a counting query (closed tickets with linked defects); the tester picks
+    5-10. Fetch sources with `python3 qa.py jira fetch --golden --key <KEY> --as-of <YYYY-MM-DD>`, the day before the
+    first QA finding: the first reopen comment with issues or the first linked defect, whichever is earlier (findings
+    in comments are answers too). Draft `evals/golden/<KEY>/expected.json` (template
+    `templates/golden-expected.example.json`): known defects from the linked defects and reopen comments, the
+    ambiguities behind them, tasks, and keywords that do not appear in `source/ticket.md`. The tester corrects every
+    draft (decision 2026-11-27); `python3 qa.py eval validate` until it passes without warnings.
 11. **Test plan**: order the `planner` for `test-plan.json` (discovery mode), `python3 qa.py validate test-plan <file>`,
     show it to the tester, then `python3 qa.py state promote <run> test-plan --by <tester>` and
     `python3 qa.py testplan render --plan docs/test-plan/test-plan.json --out docs/test-plan`.
