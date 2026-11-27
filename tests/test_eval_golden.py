@@ -647,3 +647,39 @@ def test_rescore_recomputes_checks_from_stored_outputs_without_model_calls(golde
 
 def expected_template():
     return json.loads((REPO / ev.TEMPLATE).read_text())["tasks"]
+
+
+# --- full mode: focused passes and a merge (step 2: lite against full on the golden set) -----------------
+
+def test_full_mode_runs_focused_passes_and_scores_only_the_merge(golden):
+    data = expected(golden)
+    fake = Fake()
+    review = next(t for t in data["tasks"] if t["stage"] == "requirements_review")
+    result = ev.run_task(golden, data, review, 1, "opus", fake, ev.Budget(5.0), {}, mode="full")
+    calls = [c for c in fake.calls if c[0] == "requirements_review"]
+    systems = [c[1][c[1].index("--system-prompt") + 1] for c in calls]
+    assert len(calls) == 5 and [s.split("## Pass: ")[1].split("\n")[0] for s in systems[:4]] == \
+        ["ambiguity", "gaps", "contradictions", "edge cases"]
+    assert "## Merge" in systems[4] and calls[4][2].count("<pass name=") == 4 and "<pass name=" not in calls[0][2]
+    attempt = result["attempts"][0]
+    assert attempt["calls"] == 5 and attempt["cost_usd"] == pytest.approx(0.05) and attempt["passed"]
+    assert attempt["wall_ms"] == 4000 and attempt["duration_ms"] == 10000  # passes run in parallel in a real run
+    design = next(t for t in data["tasks"] if t["stage"] == "test_design")
+    fake = Fake()
+    ev.run_task(golden, data, design, 1, "opus", fake, ev.Budget(5.0), {}, mode="full")
+    assert len([c for c in fake.calls if c[0] == "test_design"]) == 4
+    triage = next(t for t in data["tasks"] if t["stage"] == "log_triage")
+    fake = Fake()
+    ev.run_task(golden, data, triage, 1, "haiku", fake, ev.Budget(5.0), {}, mode="full")
+    assert len(fake.calls) == 1  # stages without passes run once
+
+
+def test_full_mode_report_estimate_and_cli_guard(golden, capsys):
+    plan = ev.run(golden, dry_run=True, mode="full")
+    lite = ev.run(golden, dry_run=True)
+    assert plan["mode"] == "full" and plan["calls"] > lite["calls"] and plan["estimate_usd"] > lite["estimate_usd"]
+    report = ev.run(golden, runner=Fake(), mode="full", now=datetime(2026, 11, 27, tzinfo=timezone.utc))
+    assert report["mode"] == "full" and report["filters"]["mode"] == "full"
+    with pytest.raises(HarnessError, match="baseline"):
+        ev.run(golden, runner=Fake(), mode="full", baseline=True)
+    assert ev.main(["run", "--mode", "full", "--dry-run"], root=golden) == 0 and '"mode": "full"' in capsys.readouterr().out
