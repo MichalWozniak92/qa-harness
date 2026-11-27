@@ -455,6 +455,17 @@ def test_claude_print_errors_and_token_log(tmp_path):
     assert (tmp_path / "docs/token-log.md").read_text().count("|") > 10
 
 
+def test_claude_print_schema_drops_meta_keywords():
+    """The CLI validates --json-schema with a draft-07 validator that rejects a 2020-12 `$schema` (step 2 pilot)."""
+    for name in ("enrichment", "judge"):
+        schema = read_json(REPO / f"config/{name}.schema.json")
+        cmd = claude_print.command("haiku", "p", schema, 0.1)
+        sent = json.loads(cmd[cmd.index("--json-schema") + 1])
+        assert not {"$schema", "$id", "$comment"} & set(sent)
+        assert sent["properties"] == schema["properties"]
+    assert "$schema" in read_json(REPO / "config/enrichment.schema.json")  # the file itself stays a 2020-12 schema
+
+
 def test_enrichment_schema_is_valid():
     from scripts.jsonschema_lite import check_schema
     check_schema(read_json(REPO / "config/enrichment.schema.json"))

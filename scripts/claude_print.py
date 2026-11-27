@@ -17,6 +17,8 @@ from pathlib import Path
 
 from scripts.common import HarnessError
 
+META_KEYWORDS = {"$schema", "$id", "$comment"}
+
 
 @dataclass
 class PrintResult:
@@ -37,7 +39,10 @@ def command(model: str, system_prompt: str, schema: dict | None, max_budget_usd:
            "--system-prompt", system_prompt, "--tools", tools, "--no-session-persistence",
            "--permission-mode", permission_mode]
     if schema is not None:
-        cmd += ["--json-schema", json.dumps(schema)]
+        # The CLI checks --json-schema with a draft-07 validator that rejects a 2020-12 `$schema` (step 2 pilot);
+        # the harness files keep their meta keywords and are still validated locally by jsonschema_lite.
+        sent = {k: v for k, v in schema.items() if k not in META_KEYWORDS}
+        cmd += ["--json-schema", json.dumps(sent)]
     return cmd
 
 
