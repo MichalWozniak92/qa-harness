@@ -298,6 +298,8 @@ def fetch_routes():
         {"id": "12", "filename": "late.txt", "mimeType": "text/plain", "size": 1, "created": "2026-11-19T10:00:00.000+0100"}]
     main["fields"]["subtasks"] = [{"key": "QAT-8"}]
     linked = {"fields": {"summary": "Linked", "status": {"name": "Done"}, "description": doc(para(text("linked text")))}}
+    late = {"fields": {"summary": "Late defect found in testing", "status": {"name": "Done"}, "created": "2026-11-20T10:00:00.000+0100",
+                       "description": doc(para(text("found after the snapshot")))}}
     comments = [{"author": {"displayName": "Ann PO"}, "created": "2026-11-03T10:00:00.000+0100", "body": doc(para(text("Old note")))},
                 {"author": {"displayName": "Ann PO"}, "created": "2026-11-12T10:00:00.000+0100", "body": doc(para(text("Decision: 12.00 EUR")))}]
     changelog = [{"issueId": "1", "changeHistories": [
@@ -306,7 +308,7 @@ def fetch_routes():
     return {("GET", "/rest/api/3/field"): [], ("GET", "/rest/api/3/issue/QAT-7"): main,
             ("GET", "/rest/api/3/issue/QAT-7/comment"): lambda p, url: {"comments": comments if "startAt=0" in url else [], "total": 2},
             ("POST", "/rest/api/3/changelog/bulkfetch"): {"issueChangeLogs": changelog},
-            ("GET", "/rest/api/3/issue/QAT-2"): linked, ("GET", "/rest/api/3/issue/QAT-3"): linked,
+            ("GET", "/rest/api/3/issue/QAT-2"): linked, ("GET", "/rest/api/3/issue/QAT-3"): late,
             ("GET", "/rest/api/3/issue/QAT-100"): linked, ("GET", "/rest/api/3/issue/QAT-8"): linked,
             ("GET", "/rest/api/3/attachment/content/9"): b"%PDF", ("GET", "/rest/api/3/attachment/content/12"): b"late"}
 
@@ -326,6 +328,10 @@ def test_fetch_writes_raw_and_filtered_ticket(tmp_path, profile_data):
     old = (tmp_path / "golden/source/ticket.md").read_text()
     assert snapshot["comments"] == 1 and "Decision: 12.00 EUR" not in old and "Snapshot as of 2026-11-05" in old
     assert "Old description text" in old and "reconstructed" in old and "late.txt" not in old and "attachments not requested" in old
+    # Step 2: the snapshot listed defects linked after the as_of date, which are the golden ticket's answers.
+    assert "Late defect found in testing" in ticket and "Late defect" not in old and "found after the snapshot" not in old
+    assert "- Status:" in ticket and "- Status:" not in old and "- Resolved:" not in old and "[Done]" not in old
+    assert "1 linked issue created after the snapshot date left out" in old
     with pytest.raises(HarnessError, match="AI and data policy"):
         jira_fetch.fetch(tmp_path, "QAT-7", dict(profile_data, ai_policy={}), client=client_with(fetch_routes()))
     # Golden tickets: one folder per key (step 2: a run folder kept only the last ticket.md).
