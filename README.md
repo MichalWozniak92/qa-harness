@@ -241,7 +241,9 @@ Start herdr, then Claude Code in `qa/` (the superagent). Talk in Polish; every f
 (pilot of two batches, then a budget proposal), `python3 qa.py enrich --sample 10` (a review sheet for you in
 `.local/review/`), `python3 qa.py state promote <run> <artifact> --by <you>` (code map, areas, project context,
 critical paths, test plan), `python3 qa.py testplan render --plan docs/test-plan/test-plan.json --out docs/test-plan`,
-`python3 qa.py capabilities`.
+`python3 qa.py capabilities`, `python3 qa.py postman build --openapi <spec> --base-url <test environment>` and, after
+your consent, `python3 qa.py postman sync` (collection and environment without secrets to `postman.workspace_id`,
+checked by a read; the UIDs stay in `postman/remote.json`, so the next sync replaces instead of copying).
 
 **A ticket (`/qa-ticket <KEY>`), steps 1-3.**
 1. Scope: the superagent proposes platforms and plan level (lite, or full for risky tickets); you confirm with one

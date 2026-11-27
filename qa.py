@@ -233,7 +233,7 @@ PASSTHROUGH = {
     "capabilities": ("docs/capabilities.md from profile, gate 1 results and files", "scripts.capabilities"),
     "preflight": ("Gate 1: one small read per integration into docs/integrations.json", "scripts.preflight"),
     "testomat": ("testomat.io reads: pull a baseline, list upstream conflicts before publication (gate 20)", "scripts.testomat"),
-    "postman": ("Postman collection: build --openapi <file> --out postman (no secrets, no tests)", None),
+    "postman": ("Postman: build --openapi <file> (no secrets, no tests) | sync to the profile workspace (external write)", None),
     "eval": ("Golden tickets: run | validate | compare, pass@k and pass^k against the baseline (gate 26)", "scripts.eval_golden"),
     "judge": ("Rubric judge: score | sheet | calibrate with the tester's scores (section 14)", "scripts.judge"),
 }
@@ -256,8 +256,10 @@ def cmd_passthrough(args) -> int:
             raise HarnessError(f"Choose one of: {', '.join(DESIGN)}")
         return _module_main(DESIGN[rest[0]], rest[1:])
     if args.command == "postman":
+        if rest[:1] == ["sync"]:
+            return _module_main("scripts.postman_api", rest)
         if not rest or rest[0] != "build":
-            raise HarnessError("Use: qa.py postman build --openapi <file> --out postman")
+            raise HarnessError("Use: qa.py postman build --openapi <file> [--out postman] | qa.py postman sync")
         if "--out" not in rest:
             rest += ["--out", str(ROOT / "postman")]
         return _module_main("scripts.postman_build", rest[1:])

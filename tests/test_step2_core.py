@@ -592,3 +592,57 @@ def test_preflight_testomat_reads_the_project_not_only_ping(monkeypatch):
     assert preflight.check_testomat({"project_slug": "demo"}) == ("ok", "project_info answered for the project")
     assert testomat.api_error({"is_error": True, "text": "boom", "data": None}) == "boom"
     assert testomat.api_error({"is_error": False, "text": "", "data": [1]}) is None
+
+
+def test_postman_project_sync_keeps_uids_and_refuses_secrets(tmp_path, monkeypatch, capsys):
+    """Step 2: `qa.py postman sync` sends postman/ to the profile workspace, verifies by a read, keeps the UIDs."""
+    calls = []
+    remote = {}
+
+    def send(method, url, headers, body, timeout):
+        calls.append((method, url.split("getpostman.com")[1]))
+        payload = json.loads(body) if body else None
+        kind = "collection" if "/collections" in url else "environment"
+        if method in {"POST", "PUT"}:
+            remote[kind] = payload[kind]
+            return 200, {kind: {"uid": f"{kind[0]}-uid"}}
+        return 200, {kind: remote[kind]}
+    root = tmp_path
+    (root / "postman").mkdir()
+    collection = {"info": {"name": "Shop API"}, "item": [{"name": "Ping"}]}
+    environment = {"name": "Shop API (no secrets)", "values": [{"key": "baseUrl", "value": "https://staging.example.com"},
+                                                               {"key": "token", "value": "", "type": "secret"}]}
+    (root / "postman/collection.postman_collection.json").write_text(json.dumps(collection))
+    (root / "postman/environment.postman_environment.json").write_text(json.dumps(environment))
+    data = {"project_slug": "shop", "postman": {"workspace_id": "w1"}}
+    client = postman_api.PostmanClient("PMAK-x", send)
+    first = postman_api.sync_project(root, data, client)
+    assert first["collection"]["created"] and first["collection"]["verified"] and first["environment"]["verified"]
+    assert ("POST", "/collections?workspace=w1") in calls and ("POST", "/environments?workspace=w1") in calls
+    kept = json.loads((root / "postman/remote.json").read_text())
+    assert kept["workspace_id"] == "w1" and kept["collection_uid"] == "c-uid" and kept["environment_uid"] == "e-uid"
+    calls.clear()
+    second = postman_api.sync_project(root, data, client)
+    assert not second["collection"]["created"] and ("PUT", "/collections/c-uid") in calls and ("PUT", "/environments/e-uid") in calls
+    # Another workspace in the profile: create there instead of replacing the old UIDs.
+    calls.clear()
+    postman_api.sync_project(root, {**data, "postman": {"workspace_id": "w2"}}, client)
+    assert ("POST", "/collections?workspace=w2") in calls
+    environment["values"][1]["value"] = "eyJsecret"
+    (root / "postman/environment.postman_environment.json").write_text(json.dumps(environment))
+    with pytest.raises(HarnessError, match="secret"):
+        postman_api.sync_project(root, data, client)
+    environment["values"][1]["value"] = ""
+    environment["values"][0]["value"] = "https://api.prod.example.com"
+    (root / "postman/environment.postman_environment.json").write_text(json.dumps(environment))
+    with pytest.raises(HarnessError, match="production"):
+        postman_api.sync_project(root, data, client)
+    with pytest.raises(HarnessError, match="workspace_id"):
+        postman_api.sync_project(root, {"project_slug": "shop"}, client)
+    monkeypatch.setattr(postman_api, "from_profile", lambda d: client)
+    environment["values"][0]["value"] = "https://staging.example.com"
+    (root / "postman/environment.postman_environment.json").write_text(json.dumps(environment))
+    (root / "config").mkdir()
+    (root / "config/project.json").write_text(json.dumps(data))
+    assert postman_api.main(["sync"], root=root) == 0 and '"verified": true' in capsys.readouterr().out
+    assert postman_api.main(["sync"], root=tmp_path / "none") == 2
