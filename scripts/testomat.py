@@ -27,6 +27,18 @@ def credentials(data: dict, runner=None) -> tuple[str, str]:
     return keychain.read_account(data, "testomat", **kwargs), keychain.read_secret(data, "testomat", **kwargs)
 
 
+def api_error(result: dict) -> str | None:
+    """The error of an MCP tool answer. The server reports API failures as a normal answer whose JSON carries
+    `error` and `status` (step 2: 403 'Token project does not match requested project' with isError false)."""
+    if result.get("is_error"):
+        return (result.get("text") or "tool error")[:300]
+    data = result.get("data")
+    if isinstance(data, dict) and data.get("error"):
+        details = (data.get("details") or {}).get("error") if isinstance(data.get("details"), dict) else data.get("details")
+        return f"HTTP {data.get('status', '?')}: {details or data['error']}"[:300]
+    return None
+
+
 def mcp(data: dict, tools: str = "read", popen=None, runner=None) -> StdioClient:
     """MCP client with TESTOMATIO_TOOLS=read|core|full; the superagent's .mcp.json uses read only."""
     if tools not in {"read", "core", "full"}:

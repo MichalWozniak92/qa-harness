@@ -1,10 +1,11 @@
 """Gate 1, connection preflight: one small read per integration, results in docs/integrations.json.
 
-Jira: approximate count of the project (no issue content). testomat.io: `system_ping` through the read-only
-MCP server. Postman: `GET /me`. Proxyman: `get_proxy_status` through its bundled MCP server. Miro and Lucid
-use OAuth that only an interactive session can complete, so the superagent records their one read itself
-(`--record miro=ok`). Optionally the incremental Jira sync runs first (gate 1 requires it at run start).
-Failures are recorded as limitations, never hidden; no response content is stored.
+Jira: approximate count of the project (no issue content). testomat.io: `system_ping` and `project_info`
+(the token must belong to the project ID) through the read-only MCP server. Postman: `GET /me`. Proxyman:
+`get_proxy_status` through its bundled MCP server. Miro and Lucid use OAuth that only an interactive session
+can complete, so the superagent records their one read itself (`--record miro=ok`). Optionally the incremental
+Jira sync runs first (gate 1 requires it at run start). Failures are recorded as limitations, never hidden; no
+response content is stored.
 """
 from __future__ import annotations
 
@@ -30,8 +31,11 @@ def check_jira(data: dict) -> tuple[str, str]:
 def check_testomat(data: dict) -> tuple[str, str]:
     from scripts import testomat
     with testomat.mcp(data, "read") as client:
-        result = client.call("system_ping")
-    return ("failed", "system_ping returned an error") if result["is_error"] else ("ok", "system_ping answered")
+        if testomat.api_error(client.call("system_ping")):
+            return "failed", "system_ping returned an error"
+        # A ping answers for any valid token; the project read proves the token belongs to the project ID (step 2).
+        error = testomat.api_error(client.call("project_info"))
+    return ("failed", f"project_info: {error}") if error else ("ok", "project_info answered for the project")
 
 
 def check_postman(data: dict) -> tuple[str, str]:

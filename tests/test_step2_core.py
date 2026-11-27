@@ -565,3 +565,30 @@ def test_postman_build_from_openapi(tmp_path, capsys):
     if Path(postman_build.RUBY).exists():
         with pytest.raises(HarnessError, match="bad yaml"):
             postman_build.load_spec(yaml_path, runner=failing)
+
+
+def test_preflight_testomat_reads_the_project_not_only_ping(monkeypatch):
+    """Step 2: system_ping answered with a token of another project; the project read returns the API error as text."""
+    from scripts import testomat
+    answers = {"system_ping": {"is_error": False, "text": "pong", "data": None},
+               "project_info": {"is_error": False, "text": "", "data": {
+                   "error": "Request failed with status 403", "status": 403,
+                   "details": {"error": "Token project does not match requested project"}}}}
+
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def call(self, name, arguments=None):
+            return answers[name]
+
+    monkeypatch.setattr(testomat, "mcp", lambda data, tools="read": Client())
+    status, detail = preflight.check_testomat({"project_slug": "demo"})
+    assert status == "failed" and "Token project does not match requested project" in detail and "403" in detail
+    answers["project_info"] = {"is_error": False, "text": "", "data": {"data": {"title": "Demo"}}}
+    assert preflight.check_testomat({"project_slug": "demo"}) == ("ok", "project_info answered for the project")
+    assert testomat.api_error({"is_error": True, "text": "boom", "data": None}) == "boom"
+    assert testomat.api_error({"is_error": False, "text": "", "data": [1]}) is None
