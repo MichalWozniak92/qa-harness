@@ -61,7 +61,9 @@ MIN_CALL_USD = 0.01
 MAX_FILE_CHARS = 60000
 MAX_FINDINGS = 15
 RESOURCE_TOLERANCE = 0.10
-OUTPUT_TOKENS_GUESS = 2000
+# Output tokens per call for the dry-run estimate. Measured on the first project's baseline (30 Opus calls, mean about
+# 5,700 output tokens: reviews and plans are long); a flat 2,000 underestimated the run by half (step 2).
+OUTPUT_TOKENS_GUESS = {"requirements_review": 5500, "test_design": 6500, "log_triage": 800, "bug_report": 1500}
 SETS = ("capability", "regression")
 IMPLICIT = ("format", "citations")
 LOG_CLASSES = ["application", "environment", "platform", "integration", "test"]
@@ -792,7 +794,7 @@ def eval_k(root: Path) -> int:
 
 
 def estimate(root: Path, plan: list[dict], k: int, model: str | None, calibration: dict, judge_model: str) -> dict:
-    """Planned calls and a rough list-price estimate (input chars / 4, a fixed output guess)."""
+    """Planned calls and a rough list-price estimate (input chars / 4, a measured output guess per stage)."""
     prices = read_json(Path(root) / PRICES) if (Path(root) / PRICES).is_file() else {"models": {}, "aliases": {}}
 
     def price(name: str, tokens_in: int, tokens_out: int) -> float | None:
@@ -805,7 +807,7 @@ def estimate(root: Path, plan: list[dict], k: int, model: str | None, calibratio
         system, _ = stage_prompt(root, item["stage"])
         user, _ = render_inputs(folder, resolve_inputs(folder, item["task"])[0], item["ticket"])
         name = model or stage_model(root, item["stage"])
-        cost = price(name, (len(system) + len(user)) // 4, OUTPUT_TOKENS_GUESS)
+        cost = price(name, (len(system) + len(user)) // 4, OUTPUT_TOKENS_GUESS.get(item["stage"], 2000))
         calls, chars = calls + k, chars + k * (len(system) + len(user))
         if cost is None:
             unknown.add(name)
