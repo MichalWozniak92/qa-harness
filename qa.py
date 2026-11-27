@@ -185,6 +185,15 @@ def cmd_jira(args) -> int:
     if args.op == "count":
         print(json.dumps(jira_count.count(args.jql, data)))
         return 0
+    if args.golden:
+        if not args.key:
+            raise HarnessError("Give --key with --golden")
+        summary = jira_fetch.fetch_golden(ROOT, profile_mod.issue_key(args.key, data), data, args.as_of,
+                                          attachments=not args.no_attachments)
+        print(json.dumps(summary))
+        return 0
+    if not args.run:
+        raise HarnessError("Give the run folder (or --golden for a golden ticket)")
     run_dir = _run(args.run)
     run = state.load(run_dir, "run.json", ROOT)
     key = args.key or run.get("issue")
@@ -373,8 +382,10 @@ def parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("jira", help="Jira reads: one ticket into a run folder, approximate counts")
     jops = s.add_subparsers(dest="op", required=True)
-    o = jops.add_parser("fetch"); o.add_argument("run"); o.add_argument("--key"); o.add_argument("--as-of")
+    o = jops.add_parser("fetch"); o.add_argument("run", nargs="?"); o.add_argument("--key"); o.add_argument("--as-of")
     o.add_argument("--no-attachments", action="store_true")
+    o.add_argument("--golden", action="store_true", help="Golden ticket sources into evals/golden/<KEY>/source/ "
+                   "(--key and --as-of YYYY-MM-DD, no run)")
     o = jops.add_parser("count"); o.add_argument("jql", nargs="?", default="")
     s.set_defaults(handler=cmd_jira)
 

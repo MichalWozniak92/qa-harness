@@ -234,3 +234,11 @@ def fetch(run_dir: Path, key: str, data: dict, client=None, out_dir: Path | None
             "ticket_md_bytes": len(text.encode()), "comments": len(kept_comments), "attachments_saved": len(saved),
             "attachments_skipped": len(skipped), "linked": len(linked_raw), "ac_found": bool(ac_text),
             "ac_changes": len(ac_changes), "as_of": as_of, "requests": client.requests}
+
+
+def fetch_golden(root: Path, key: str, data: dict, as_of: str, client=None, attachments: bool = True) -> dict:
+    """Golden ticket sources from before the fix into evals/golden/<KEY>/source/ (the `as_of` of expected.json)."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", as_of or ""):
+        raise HarnessError("A golden snapshot needs --as-of YYYY-MM-DD (the day before the fix), the as_of of expected.json")
+    folder = Path(root) / "evals/golden" / key
+    return fetch(folder, key, data, client=client, out_dir=folder / "source", as_of=as_of, attachments=attachments)

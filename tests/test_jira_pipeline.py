@@ -328,6 +328,14 @@ def test_fetch_writes_raw_and_filtered_ticket(tmp_path, profile_data):
     assert "Old description text" in old and "reconstructed" in old and "late.txt" not in old and "attachments not requested" in old
     with pytest.raises(HarnessError, match="AI and data policy"):
         jira_fetch.fetch(tmp_path, "QAT-7", dict(profile_data, ai_policy={}), client=client_with(fetch_routes()))
+    # Golden tickets: one folder per key (step 2: a run folder kept only the last ticket.md).
+    for key in ("QAT-7", "QAT-7"):
+        jira_fetch.fetch_golden(tmp_path / "root", key, profile_data, "2026-11-05", client=client_with(fetch_routes()),
+                                attachments=False)
+    assert "Snapshot as of 2026-11-05" in (tmp_path / "root/evals/golden/QAT-7/source/ticket.md").read_text()
+    assert (tmp_path / "root/evals/golden/QAT-7/source/raw/issue.json").is_file()
+    with pytest.raises(HarnessError, match="YYYY-MM-DD"):
+        jira_fetch.fetch_golden(tmp_path / "root", "QAT-7", profile_data, "2026-11-05T10:00", client=client_with(fetch_routes()))
 
 
 def test_extract_ac_variants():

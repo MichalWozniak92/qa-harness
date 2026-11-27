@@ -153,7 +153,7 @@ def resolve_inputs(folder: Path, task: dict) -> tuple[list[Path], list[str]]:
         elif target.is_file():
             files.append(target)
         elif item == "source/ticket.md":
-            errors.append("source/ticket.md is missing: fetch the ticket snapshot from before the fix (--as-of) into source/")
+            errors.append("source/ticket.md is missing: python3 qa.py jira fetch --golden --key <KEY> --as-of <as_of>")
         elif explicit:
             errors.append(f"input {item!r} does not exist in {folder.name}/")
     files = list(dict.fromkeys(files))
