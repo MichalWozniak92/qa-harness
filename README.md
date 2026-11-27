@@ -322,7 +322,7 @@ flowchart LR
   `project_info`.
 - **Allow rules ignored, "workspace has not been trusted".** Start Claude Code in `qa/` once and accept trust.
 - **`qa.py stats` says the database does not exist although `.local/db/qa.sqlite` is there.** The command ran
-  inside the sandbox, which cannot read `.local/`. Call it exactly as `python3 qa.py ...` (no `cd`, pipe target
+  inside the sandbox, which cannot read `.local/`. Call it exactly as `python3 qa.py ...` (no `cd`, redirect to a
   file or `$(...)` in the same call); `sandbox.excludedCommands` covers `python3 qa.py *` only.
 - **Stale or broken database.** `python3 qa.py sync --full` rebuilds it from Jira.
 - **Enrichment rejected records.** The report lists them (area outside `config/areas.json`, summary over 25 words,
