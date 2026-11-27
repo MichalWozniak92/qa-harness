@@ -770,7 +770,8 @@ def enrichment_accuracy(root: Path, tickets: list[dict], db: Path | None = None)
 
 
 def propose_moves(root: Path, tasks: list[dict], current_name: str | None = None) -> list[dict]:
-    """Capability tasks with pass^k = 1 now and in the previous result file that ran them."""
+    """Capability tasks with pass^k = 1 now and in the previous result file that ran them. A rescore scores outputs
+    of an earlier run again, so it is never one of the two runs."""
     folder = Path(root) / RESULTS
     previous = sorted((p for p in folder.glob("*.json") if p.name != current_name), reverse=True) if folder.is_dir() else []
     cache: dict[Path, dict] = {}
@@ -778,7 +779,8 @@ def propose_moves(root: Path, tasks: list[dict], current_name: str | None = None
     def find(path: Path, ticket: str, task: str) -> dict | None:
         if path not in cache:
             try:
-                cache[path] = {(t["ticket"], t["task"]): t for t in read_json(path).get("tasks", [])}
+                report = read_json(path)
+                cache[path] = {} if report.get("rescored_from") else {(t["ticket"], t["task"]): t for t in report.get("tasks", [])}
             except (HarnessError, AttributeError, KeyError, TypeError):
                 cache[path] = {}
         return cache[path].get((ticket, task))
@@ -960,7 +962,7 @@ def rescore(root: Path = ROOT, source: str = BASELINE, baseline: bool = False, r
                   enrichment=enrichment_accuracy(root, tickets))
     report.pop("baseline_of", None)
     report.pop("comparison", None)
-    report["propose_move_to_regression"] = propose_moves(root, results, name)
+    report["propose_move_to_regression"] = []  # the same outputs scored again are not a second run
     baseline_path = root / BASELINE
     if not baseline and baseline_path.is_file():
         report["comparison"] = compare(report, read_json(baseline_path))

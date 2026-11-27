@@ -629,6 +629,10 @@ def test_rescore_recomputes_checks_from_stored_outputs_without_model_calls(golde
     assert "covers_defect" not in types and "covers_all_ac" in types and not task["attempts"][0]["passed"]
     assert next(c for c in task["attempts"][0]["checks"] if c["type"] == "covers_all_ac")["detail"].endswith("missing AC3")
     assert not rescored["full_run"] and (golden / rescored["results_file"]).is_file()
+    # The same outputs scored again are not a second run: no move-to-regression proposal from a rescore.
+    assert rescored["propose_move_to_regression"] == []
+    later = ev.propose_moves(golden, first["tasks"], "later.json")  # a new real run counts the earlier real run, not the rescore
+    assert later and {p["runs"][0] for p in later} == {"20261126T100000Z.json"}
     with pytest.raises(HarnessError, match="not full"):
         ev.rescore(golden, first["results_file"], baseline=True)
     data["tasks"].append(next(t for t in expected_template() if t["id"] == "triage-application"))
