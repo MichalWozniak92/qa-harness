@@ -62,6 +62,7 @@
       "Bash(python3 qa.py state accept-requirements:*)",
       "Bash(python3 qa.py state promote:*)",
       "Bash(python3 qa.py eval run:*)",
+      "Bash(python3 qa.py eval rescore:*)",
       "Bash(python3 qa.py judge calibrate:*)",
       "Bash(python3 qa.py postman sync:*)",
       "Bash(python3 qa.py init:*)",

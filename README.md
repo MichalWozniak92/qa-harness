@@ -260,7 +260,8 @@ Execution, verification, reports and closure follow in later build steps.
 `python3 qa.py state accept-requirements <run> --by <you>`), `static` (`--mode static`, the static analysis role on
 documents, code or a diff), `stats` (below), `eval` (`python3 qa.py eval run [--ticket KEY] [--k 3]`, golden
 tickets with pass@k and pass^k against the baseline; `python3 qa.py eval compare --current <result>` blocks a skill
-change when regression pass^k drops), rubric judge (`python3 qa.py judge sheet|calibrate|score`).
+change when regression pass^k drops; `python3 qa.py eval rescore [--baseline]` scores the stored outputs again after
+you change an `expected.json`, with no model call), rubric judge (`python3 qa.py judge sheet|calibrate|score`).
 
 **Numbers.** Ask the superagent "how many open bugs by priority and area"; it runs
 `python3 qa.py stats bugs_by_area` (a count or at most 50 rows, with the data date and scope; stale data is synced

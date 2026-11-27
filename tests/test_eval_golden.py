@@ -604,3 +604,42 @@ def test_covers_all_ac_check_and_its_validation(golden):
     write_expected(golden, data)
     entry = next(e for e in ev.validate_all(golden) if e["key"] == "SHOP-12")
     assert entry["warnings"] == ["covers_all_ac count 3 differs from the 2 acceptance criteria in source/ticket.md"]
+
+
+def test_rescore_recomputes_checks_from_stored_outputs_without_model_calls(golden, capsys):
+    """Step 2: after the tester changed expected.json (checks dropped for defects that break an explicit AC), the
+    baseline is rescored from the stored outputs at zero tokens."""
+    fake = Fake()
+    first = ev.run(golden, runner=fake, baseline=True, now=datetime(2026, 11, 26, 10, 0, tzinfo=timezone.utc))
+    calls_before = len(fake.calls)
+    data = expected(golden)
+    design = next(t for t in data["tasks"] if t["stage"] == "test_design")
+    design["checks"] = [c for c in design["checks"] if c["type"] not in ("covers_defect", "covers_all_ac")] + [
+        {"type": "covers_all_ac", "count": 3}]
+    data["tasks"] = [t for t in data["tasks"] if t["id"] != "triage-application"]
+    write_expected(golden, data)
+
+    def no_model(*args, **kwargs):
+        raise AssertionError("rescore must not call the model")
+    rescored = ev.rescore(golden, first["results_file"], runner=no_model, now=datetime(2026, 11, 26, 11, 0, tzinfo=timezone.utc))
+    assert len(fake.calls) == calls_before and rescored["spent_usd"] == 0
+    assert rescored["rescored_from"] == first["results_file"] and rescored["dropped"] == ["SHOP-12/triage-application"]
+    task = next(t for t in rescored["tasks"] if t["task"] == design["id"])
+    types = [c["type"] for c in task["attempts"][0]["checks"]]
+    assert "covers_defect" not in types and "covers_all_ac" in types and not task["attempts"][0]["passed"]
+    assert next(c for c in task["attempts"][0]["checks"] if c["type"] == "covers_all_ac")["detail"].endswith("missing AC3")
+    assert not rescored["full_run"] and (golden / rescored["results_file"]).is_file()
+    with pytest.raises(HarnessError, match="not full"):
+        ev.rescore(golden, first["results_file"], baseline=True)
+    data["tasks"].append(next(t for t in expected_template() if t["id"] == "triage-application"))
+    design["checks"][-1]["count"] = 2
+    write_expected(golden, data)
+    again = ev.rescore(golden, first["results_file"], baseline=True, now=datetime(2026, 11, 26, 12, 0, tzinfo=timezone.utc))
+    assert again["full_run"] and read_json(golden / ev.BASELINE)["baseline_of"] == again["results_file"]
+    assert ev.main(["rescore", "--source", first["results_file"]], root=golden) == 0 and "rescored from" in capsys.readouterr().out
+    with pytest.raises(HarnessError, match="not found"):
+        ev.rescore(golden, "evals/results/none.json")
+
+
+def expected_template():
+    return json.loads((REPO / ev.TEMPLATE).read_text())["tasks"]

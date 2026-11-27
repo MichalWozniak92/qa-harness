@@ -667,10 +667,14 @@ def run_task(root: Path, ticket: dict, task: dict, k: int, model: str, runner=No
             break
         if any(c.get("budget_skip") for c in checks):
             break
-        explicit = [c for c in checks if c["counted"] and c["type"] not in IMPLICIT]
         attempt.update(checks=checks, judge_cost_usd=round(sum(c.get("judge_cost_usd", 0.0) for c in checks), 6),
-                       passed=all(c["passed"] for c in checks if c["counted"]) if explicit else None)
+                       passed=_attempt_passed(checks))
         attempts.append(attempt)
+    return task_result(ticket, task, model, k, attempts, prompt)
+
+
+def task_result(ticket: dict, task: dict, model: str, k: int, attempts: list[dict], prompt: dict) -> dict:
+    """pass@k, pass^k and resources of one task from its scored attempts (a run or a rescore)."""
     complete = len(attempts) == k
     evaluable = complete and all(a["passed"] is not None for a in attempts)
     passes = sum(1 for a in attempts if a["passed"])
@@ -679,7 +683,7 @@ def run_task(root: Path, ticket: dict, task: dict, k: int, model: str, runner=No
         for check in attempt["checks"]:
             if check["type"] == "rubric_min" and check["counted"]:
                 rubrics.setdefault(check["target"], []).append(check["mean"])
-    return {"ticket": ticket["key"], "task": task["id"], "stage": stage, "set": task.get("set", ticket["set"]),
+    return {"ticket": ticket["key"], "task": task["id"], "stage": task["stage"], "set": task.get("set", ticket["set"]),
             "decoy": bool(task.get("decoy")), "criterion": task["criterion"], "model": model, "k": k,
             "complete": complete, "evaluable": evaluable, "passes": passes,
             "pass_at_k": (passes >= 1) if evaluable else None, "pass_hat_k": (passes == k) if evaluable else None,
@@ -687,6 +691,11 @@ def run_task(root: Path, ticket: dict, task: dict, k: int, model: str, runner=No
             "duration_ms": spread([a["duration_ms"] for a in attempts]),
             "rubrics": {name: spread(values) for name, values in sorted(rubrics.items())},
             "prompt": prompt, "attempts": attempts}
+
+
+def _attempt_passed(checks: list[dict]):
+    explicit = [c for c in checks if c["counted"] and c["type"] not in IMPLICIT]
+    return all(c["passed"] for c in checks if c["counted"]) if explicit else None
 
 
 def _share(tasks: list[dict], key: str) -> float | None:
@@ -862,12 +871,7 @@ def run(root: Path = ROOT, ticket: str | None = None, stage: str | None = None, 
     claude_print.append_token_log(root, "eval golden", budget.calls, f"{len(results)} tasks, k={k}"
                                   + (f", stopped: {budget.stopped}" if budget.stopped else ""))
     moment = now or now_utc()
-    folder = root / RESULTS
-    folder.mkdir(parents=True, exist_ok=True)
-    name = moment.strftime("%Y%m%dT%H%M%SZ") + ".json"
-    suffix = 2
-    while (folder / name).exists():
-        name, suffix = moment.strftime("%Y%m%dT%H%M%SZ") + f"-{suffix}.json", suffix + 1
+    folder, name = _results_name(root, moment)
     tickets = list({i["key"]: i["ticket"] for i in items}.values())
     complete = all(r["complete"] for r in results) and not not_run
     report = {"schema_version": 1, "created_at": iso(moment), "results_file": f"{RESULTS}/{name}", "k": k,
@@ -889,6 +893,82 @@ def run(root: Path = ROOT, ticket: str | None = None, stage: str | None = None, 
         if not report["full_run"]:
             raise HarnessError(f"Results written to {RESULTS}/{name}, but the baseline was not: the run was not full "
                                f"(stopped: {budget.stopped or 'no'}, skipped tickets: {len(skipped)}, tasks not run: {len(not_run)})")
+        write_json_atomic(baseline_path, dict(report, baseline_of=f"{RESULTS}/{name}"))
+        report["baseline_written"] = BASELINE
+    return report
+
+
+def _results_name(root: Path, moment) -> tuple[Path, str]:
+    folder = Path(root) / RESULTS
+    folder.mkdir(parents=True, exist_ok=True)
+    name = moment.strftime("%Y%m%dT%H%M%SZ") + ".json"
+    suffix = 2
+    while (folder / name).exists():
+        name, suffix = moment.strftime("%Y%m%dT%H%M%SZ") + f"-{suffix}.json", suffix + 1
+    return folder, name
+
+
+def rescore(root: Path = ROOT, source: str = BASELINE, baseline: bool = False, runner=None, now=None) -> dict:
+    """Score the stored outputs of an earlier run against the current expected.json files, with no model call:
+    the checks of each task are recomputed, rubric scores are carried over from the source run (a rubric check
+    the source never judged is not counted), tasks no longer in the set are dropped."""
+    root = Path(root)
+    path = Path(source) if Path(source).is_absolute() else root / source
+    if not path.is_file():
+        raise HarnessError(f"{source} not found")
+    old = read_json(path)
+    current = {(i["key"], i["id"]): i for i in discover(root)}
+    results, dropped = [], []
+    for item in old.get("tasks", []):
+        found = current.get((item["ticket"], item["task"]))
+        if not found:
+            dropped.append(f"{item['ticket']}/{item['task']}")
+            continue
+        ticket, task = found["ticket"], found["task"]
+        folder = root / GOLDEN / ticket["key"]
+        user, corpus = render_inputs(folder, resolve_inputs(folder, task)[0], ticket)
+        attempts = []
+        for attempt in item.get("attempts", []):
+            attempt = dict(attempt)
+            if "output" in attempt and not attempt.get("error"):
+                parsed = parse_output(task["stage"], attempt["output"], corpus)
+                checks = [{"type": "format", "target": task["stage"], "passed": not parsed.format_errors, "counted": True,
+                           "detail": "; ".join(parsed.format_errors[:5])}]
+                if parsed.citation_errors is not None:
+                    checks.append({"type": "citations", "target": "inputs", "passed": not parsed.citation_errors,
+                                   "counted": True, "detail": "; ".join(parsed.citation_errors[:5])})
+                judged = {c["target"]: c for c in attempt.get("checks", []) if c["type"] == "rubric_min"}
+                for check in task["checks"]:
+                    if check["type"] == "rubric_min":
+                        checks.append(judged.get(check["rubric"]) or {
+                            "type": "rubric_min", "target": check["rubric"], "passed": None, "counted": False,
+                            "detail": "not judged in the source run: not counted"})
+                    else:
+                        checks.append(run_check(root, ticket, check, parsed, runner, Budget(0.0), {}, ""))
+                attempt.update(checks=checks, passed=_attempt_passed(checks))
+            attempts.append(attempt)
+        results.append(task_result(ticket, task, item.get("model", ""), item.get("k", old.get("k", 0)), attempts,
+                                   item.get("prompt", {})))
+    missing = sorted(f"{key}/{task_id}" for key, task_id in current if not any(
+        r["ticket"] == key and r["task"] == task_id for r in results))
+    moment = now or now_utc()
+    folder, name = _results_name(root, moment)
+    tickets = list({i["key"]: i["ticket"] for i in current.values()}.values())
+    report = dict(old, created_at=iso(moment), results_file=f"{RESULTS}/{name}", rescored_from=str(source),
+                  spent_usd=0.0, dropped=dropped, not_run=missing, tasks=results, metrics=metrics(results),
+                  full_run=bool(old.get("full_run")) and not dropped and not missing,
+                  enrichment=enrichment_accuracy(root, tickets))
+    report.pop("baseline_of", None)
+    report.pop("comparison", None)
+    report["propose_move_to_regression"] = propose_moves(root, results, name)
+    baseline_path = root / BASELINE
+    if not baseline and baseline_path.is_file():
+        report["comparison"] = compare(report, read_json(baseline_path))
+    write_json_atomic(folder / name, report)
+    if baseline:
+        if not report["full_run"]:
+            raise HarnessError(f"Rescored results written to {RESULTS}/{name}, but the baseline was not: the set is not "
+                               f"full (dropped: {len(dropped)}, not in the source run: {len(missing)})")
         write_json_atomic(baseline_path, dict(report, baseline_of=f"{RESULTS}/{name}"))
         report["baseline_written"] = BASELINE
     return report
@@ -1024,6 +1104,10 @@ def main(argv: list[str] | None = None, root: Path = ROOT, runner=None) -> int:
     r.add_argument("--json", action="store_true")
     v = sub.add_parser("validate", help="Validate every evals/golden/*/expected.json, or one file")
     v.add_argument("--file")
+    rs = sub.add_parser("rescore", help="Score stored outputs again after expected.json changed (no model call)")
+    rs.add_argument("--source", default=BASELINE, help="A results file or the baseline (default)")
+    rs.add_argument("--baseline", action="store_true", help="Store the rescored full set as the baseline")
+    rs.add_argument("--json", action="store_true")
     c = sub.add_parser("compare", help="Compare a result file with the baseline (gate 26)")
     c.add_argument("--current", required=True)
     c.add_argument("--baseline", default=BASELINE)
@@ -1037,6 +1121,11 @@ def main(argv: list[str] | None = None, root: Path = ROOT, runner=None) -> int:
                 print(json.dumps(report, indent=2, ensure_ascii=False))
             else:
                 print(summary_markdown(report), end="")
+            return 0
+        if args.command == "rescore":
+            report = rescore(root, args.source, args.baseline, runner)
+            print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else
+                  f"rescored from {report['rescored_from']} (no model call)\n" + summary_markdown(report), end="")
             return 0
         if args.command == "validate":
             if args.file:
