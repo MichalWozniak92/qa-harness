@@ -75,12 +75,15 @@ def append_token_log(root: Path, job: str, result_rows: list[PrintResult], note:
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.is_file():
         path.write_text("# Token log\n\nModel jobs outside interactive sessions (enrichment, judge, eval) and weekly "
-                        "reviews. Costs are list-price estimates on a subscription.\n\n"
+                        "reviews. Costs are list-price estimates on a subscription. Input tokens = uncached input plus cache "
+                        "writes.\n\n"
                         "| Date | Job | Model | Calls | Input tokens | Output tokens | Cache read | Cost USD | Note |\n"
                         "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n", encoding="utf-8")
     if not result_rows:
         return
-    totals = {k: sum(r.usage.get(k, 0) for r in result_rows) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens")}
+    totals = {k: sum(r.usage.get(k, 0) for r in result_rows) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens",
+                                                                        "cache_creation_input_tokens")}
+    totals["input_tokens"] += totals.pop("cache_creation_input_tokens")  # an isolated call writes its prompt to the cache
     cost = sum(r.cost_usd for r in result_rows)
     models = ", ".join(sorted({r.model for r in result_rows}))
     with path.open("a", encoding="utf-8") as handle:

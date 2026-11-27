@@ -453,6 +453,12 @@ def test_claude_print_errors_and_token_log(tmp_path):
     assert "--json-schema" not in claude_print.command("haiku", "p", None, 0.1)
     claude_print.append_token_log(tmp_path, "judge", [])
     assert (tmp_path / "docs/token-log.md").read_text().count("|") > 10
+    # The prompt of an isolated call is written to the cache, so input counts uncached plus cache-write tokens (step 2:
+    # the enrichment rows showed 4 input tokens).
+    row = claude_print.PrintResult(None, "", 0.01, "claude-haiku-5-5", usage={
+        "input_tokens": 2, "output_tokens": 50, "cache_read_input_tokens": 600, "cache_creation_input_tokens": 9000})
+    claude_print.append_token_log(tmp_path, "enrich", [row, row])
+    assert "| enrich | claude-haiku-5-5 | 2 | 18004 | 100 | 1200 | 0.0200 |" in (tmp_path / "docs/token-log.md").read_text()
 
 
 def test_claude_print_schema_drops_meta_keywords():
