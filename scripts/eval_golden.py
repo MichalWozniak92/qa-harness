@@ -721,6 +721,7 @@ def run_task(root: Path, ticket: dict, task: dict, k: int, model: str, runner=No
         output = result.output if schema else result.text
         if result.is_error or (schema and not isinstance(output, dict)) or (not schema and not str(output or "").strip()):
             attempt["error"] = result.subtype or "no output"
+            attempt["error_text"] = (result.text or "")[:300]
             attempts.append(attempt)
             continue
         attempt["output"] = output
@@ -833,7 +834,7 @@ def enrichment_accuracy(root: Path, tickets: list[dict], db: Path | None = None)
             "steps_recall": round(step_hits / step_total, 4) if step_total else None, "per_ticket": per}
 
 
-def propose_moves(root: Path, tasks: list[dict], current_name: str | None = None) -> list[dict]:
+def propose_moves(root: Path, tasks: list[dict], current_name: str | None = None, mode: str = "lite") -> list[dict]:
     """Capability tasks with pass^k = 1 now and in the previous result file that ran them. A rescore scores outputs
     of an earlier run again, so it is never one of the two runs."""
     folder = Path(root) / RESULTS
@@ -844,7 +845,8 @@ def propose_moves(root: Path, tasks: list[dict], current_name: str | None = None
         if path not in cache:
             try:
                 report = read_json(path)
-                cache[path] = {} if report.get("rescored_from") else {(t["ticket"], t["task"]): t for t in report.get("tasks", [])}
+                same = not report.get("rescored_from") and report.get("mode", "lite") == mode
+                cache[path] = {(t["ticket"], t["task"]): t for t in report.get("tasks", [])} if same else {}
             except (HarnessError, AttributeError, KeyError, TypeError):
                 cache[path] = {}
         return cache[path].get((ticket, task))
@@ -962,7 +964,7 @@ def run(root: Path = ROOT, ticket: str | None = None, stage: str | None = None, 
                               for n, r in sorted(calibration.items()) if judge_mod.is_calibrated(r)},
               "skipped": skipped, "not_counted": not_counted, "not_run": not_run,
               "tasks": results, "metrics": metrics(results), "enrichment": enrichment_accuracy(root, tickets)}
-    report["propose_move_to_regression"] = propose_moves(root, results, name)
+    report["propose_move_to_regression"] = propose_moves(root, results, name, mode)
     baseline_path = root / BASELINE
     if not baseline and baseline_path.is_file():
         report["comparison"] = compare(report, read_json(baseline_path))

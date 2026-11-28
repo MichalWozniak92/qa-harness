@@ -50,7 +50,7 @@ def runner_for(responses):
 
 @pytest.fixture
 def root(template):
-    shutil.copytree(REPO / "evals/rubrics", template / "evals/rubrics")
+    shutil.copytree(REPO / "evals/rubrics", template / "evals/rubrics", ignore=shutil.ignore_patterns("calibration*"))
     return template
 
 

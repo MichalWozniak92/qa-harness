@@ -117,7 +117,7 @@ class Fake:
 @pytest.fixture
 def golden(template):
     root = template
-    shutil.copytree(REPO / "evals/rubrics", root / "evals/rubrics")
+    shutil.copytree(REPO / "evals/rubrics", root / "evals/rubrics", ignore=shutil.ignore_patterns("calibration*"))
     folder = root / "evals/golden/SHOP-12"
     (folder / "source/attachments").mkdir(parents=True)
     (folder / "source/raw").mkdir()
@@ -471,6 +471,10 @@ def test_model_errors_infrastructure_failures_and_per_call_caps(golden):
     assert result["attempts"][0]["error"] == "error_during_execution" and result["passes"] == 1 and result["pass_hat_k"] is False
     empty = ev.run_task(golden, data, data["tasks"][3], 1, "haiku", Fake(lambda name, n: payload("  ")), ev.Budget(1.0), {})
     assert empty["attempts"][0]["error"] == "success"
+    # Step 2: half the full-mode attempts failed with no trace of why; the model's message is kept now.
+    limited = Fake(lambda name, n: payload("Claude usage limit reached; resets 5pm", error=True, subtype="success"))
+    result = ev.run_task(golden, data, data["tasks"][0], 1, "opus", limited, ev.Budget(1.0), {})
+    assert result["attempts"][0]["error"] == "success" and "usage limit reached" in result["attempts"][0]["error_text"]
     capped = ev.Budget(1.0)
     result = ev.run_task(golden, data, data["tasks"][2], 3, "haiku", Fake(lambda name, n: payload(None, error=True, subtype="error_max_budget_usd")), capped, {})
     assert result["attempts"] == [] and capped.stopped.startswith("per-call budget cap reached (USD 1.00) in SHOP-12/triage-application")
@@ -631,6 +635,9 @@ def test_rescore_recomputes_checks_from_stored_outputs_without_model_calls(golde
     assert not rescored["full_run"] and (golden / rescored["results_file"]).is_file()
     # The same outputs scored again are not a second run: no move-to-regression proposal from a rescore.
     assert rescored["propose_move_to_regression"] == []
+    full = dict(read_json(golden / first["results_file"]), mode="full", results_file="evals/results/20261126T130000Z.json")
+    (golden / full["results_file"]).write_text(json.dumps(full))  # a full-mode experiment is not a lite run either
+    assert ev.propose_moves(golden, first["tasks"], "later.json", mode="lite")[0]["runs"][0] == "20261126T100000Z.json"
     later = ev.propose_moves(golden, first["tasks"], "later.json")  # a new real run counts the earlier real run, not the rescore
     assert later and {p["runs"][0] for p in later} == {"20261126T100000Z.json"}
     with pytest.raises(HarnessError, match="not full"):
