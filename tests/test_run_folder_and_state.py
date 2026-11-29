@@ -43,6 +43,9 @@ def test_start_refusals(deployed, tmp_path):
     with pytest.raises(HarnessError, match="already has an active run"):
         run_folder.create_run(deployed, "QAT-2")
     assert run_folder.create_run(deployed, "QAT-2", allow_parallel=True).is_dir()
+    # Decision 2026-11-29: the profile budget is the lite budget; a full run gets 1.5 times each limit.
+    full = run_folder.create_run(deployed, "QAT-3", mode="full")
+    assert read_json(full / "run.json")["budget"]["limits"] == {"tokens": 6000000, "cost_usd": 37.5, "minutes": 360}
 
 
 def test_start_needs_confirmed_policy_and_budget(template, tmp_path):

@@ -20,6 +20,7 @@ RUN_DIRS = [
 ]
 STATE_FILES = ["run.json", "plan.json", "run-results.json", "created-records.jsonl", "risk-acceptance.json"]
 TASK_MODES = {"lite", "full", "retest", "regression", "automation"}
+FULL_BUDGET_FACTOR = 1.5  # decision 2026-11-29: run_budget is the lite budget; full adds a second Requirements look
 
 
 def new_run_id() -> str:
@@ -125,7 +126,11 @@ def create_run(root: Path = ROOT, issue: str | None = None, mode: str = "lite", 
         for folder in RUN_DIRS:
             (run_dir / folder).mkdir(parents=True, mode=0o700, exist_ok=True)
         now = iso()
-        limits = data["run_budget"]
+        limits = dict(data["run_budget"])
+        if mode == "full":
+            limits = {"tokens": int(limits["tokens"] * FULL_BUDGET_FACTOR),
+                      "cost_usd": round(float(limits["cost_usd"]) * FULL_BUDGET_FACTOR, 2),
+                      "minutes": int(limits["minutes"] * FULL_BUDGET_FACTOR)}
         run = {
             "schema_version": 1, "revision": 1, "run_id": run_id, "kind": kind, "mode": mode, "issue": issue,
             "parent_run_id": parent_run_id, "harness_version": harness_version(root), "created_at": now, "updated_at": now,

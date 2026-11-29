@@ -50,8 +50,13 @@ def test_collect_per_role_with_subagents_print_runs_and_budget(run_dir, deployed
     report = usage_report.collect(run_dir, deployed, projects)
     roles = report["roles"]
     assert report["source"] == "transcripts"
-    assert roles["superagent"]["tokens"] == 2 * 1110 and roles["superagent"]["unpriced_models"] == ["claude-unknown"]
+    # Decision 2026-11-29: tokens count input, cache writes and output; cache reads are reported apart (they were
+    # 13M of the first real run's superagent tokens and cost a tenth).
+    assert roles["superagent"]["tokens"] == 2 * 110 and roles["superagent"]["cache_read"] == 2 * 1000
+    assert roles["superagent"]["unpriced_models"] == ["claude-unknown"]
     assert roles["superagent"]["minutes"] == pytest.approx(30.0, abs=0.1)
+    # Minutes are the time the sessions worked on the run, not the time since the run was created.
+    assert report["totals"]["minutes"] == pytest.approx(30.0, abs=0.1) and report["totals"]["cache_read"] == 2000
     assert roles["verifier"]["tokens"] == 10 and roles["exec-ios"]["tokens"] == 2 and roles["enrichment"]["tokens"] == 500
     assert "exec-android" not in roles
     report, exceeded = usage_report.budget_check(run_dir, deployed, projects)
@@ -87,7 +92,7 @@ def test_unregistered_superagent_session_is_found_by_its_run_id(run_dir, deploye
     write_transcript(sub, [assistant("r1", "claude-opus-5-5", {"input_tokens": 1, "output_tokens": 1})])
     sub.with_suffix(".meta.json").write_text(json.dumps({"agentType": "requirements"}))
     report = usage_report.collect(run_dir, deployed, projects)
-    assert report["source"] == "transcripts" and report["roles"]["superagent"]["tokens"] == 1110
+    assert report["source"] == "transcripts" and report["roles"]["superagent"]["tokens"] == 110
     assert report["roles"]["superagent"]["sessions"] == ["s-found"] and report["roles"]["requirements"]["tokens"] == 2
     state.add_session(run_dir, "superagent", "s-found", "main", root=deployed)  # registered and found: counted once
-    assert usage_report.collect(run_dir, deployed, projects)["roles"]["superagent"]["tokens"] == 1110
+    assert usage_report.collect(run_dir, deployed, projects)["roles"]["superagent"]["tokens"] == 110

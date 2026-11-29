@@ -294,7 +294,7 @@ rubric calibration scores, golden-ticket `expected.json`, every write to Jira, t
 | `jira_sync_window_months`, `db_max_staleness_hours`, `stats_max_rows` | Sync window (24), staleness before a counting query syncs first (4 h), row cap (50). |
 | `enrich_issue_types`, `enrich_batch_size`, `enrich_backfill_limit`, `enrich_budget_usd` | Enrichment scope and budget (the budget comes from the pilot measurement). |
 | `critical_paths`, `env_dependencies`, `test_commands`, `user_roles`, `process_map` | From discovery and the interview. |
-| `run_budget`, `scenario_limit`, `batch_limits`, `context_threshold_pct` | Task limits (rules 44, 56, 65). |
+| `run_budget`, `scenario_limit`, `batch_limits`, `context_threshold_pct` | Task limits (rules 44, 56, 65). `run_budget` is the lite budget (a full run gets 1.5x): tokens count input, cache writes and output (cache reads only through the list-price cost), minutes count the time the run's sessions worked. |
 | `figma_export`, `figma_links`, `miro_links`, `lucid_links` | Design and board sources (`figma_export: manual` by default). |
 | `retention_days`, `allowed_remote_pattern`, `artifact_language`, `eval_k` | Retention, remote check, artifact language, eval repetitions. |
 

@@ -4,6 +4,10 @@ Sources (step 0, A17): main and pane sessions write ~/.claude/projects/<cwd-slug
 background subagents write <session_id>/subagents/agent-<id>.jsonl with agentType in a .meta.json,
 and claude -p runs report total_cost_usd, which harness scripts append to <run>/usage-print.jsonl.
 Plan B when no transcript is found: the budget runs on elapsed time only.
+
+What counts (decision 2026-11-29): tokens are input, cache writes and output (cache reads are reported apart and
+weigh in through the list-price cost); minutes are the time the run's sessions worked (union of their spans). The
+profile's run_budget is the lite budget; a full run gets 1.5 times each limit (run_folder.FULL_BUDGET_FACTOR).
 """
 from __future__ import annotations
 
@@ -79,10 +83,30 @@ def transcript_usage(path: Path, table: dict) -> dict:
                 totals["unpriced_models"].append(model)
         else:
             totals["cost_usd"] += cost
-    totals["tokens"] = totals["input"] + totals["output"] + totals["cache_read"] + totals["cache_write"]
+    # Decision 2026-11-29: the token limit counts input, cache writes and output; cache reads (a tenth of the price,
+    # 13M of the first real run's superagent tokens) are reported apart and weigh in through cost_usd.
+    totals["tokens"] = totals["input"] + totals["output"] + totals["cache_write"]
+    if times:
+        totals["span"] = (min(times), max(times))
     if len(times) > 1:
         totals["minutes"] = (parse_iso(max(times)) - parse_iso(min(times))).total_seconds() / 60
     return totals
+
+
+def active_minutes(spans: list[tuple[str, str]]) -> float:
+    """Minutes in which at least one session worked on the run (union of the sessions' first-to-last message)."""
+    intervals = sorted((parse_iso(a), parse_iso(b)) for a, b in spans)
+    total, current = 0.0, None
+    for start, end in intervals:
+        if current and start <= current[1]:
+            current = (current[0], max(current[1], end))
+            continue
+        if current:
+            total += (current[1] - current[0]).total_seconds()
+        current = (start, end)
+    if current:
+        total += (current[1] - current[0]).total_seconds()
+    return total / 60
 
 
 def _add(role_totals: dict, role: str, usage: dict, session: str) -> None:
@@ -122,6 +146,7 @@ def collect(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> dict
     sessions = list(run.get("sessions", []))
     known = {s["session_id"] for s in sessions}
     sessions += [s for s in discover_sessions(run, root, projects) if s["session_id"] not in known]
+    spans = []
     for session in sessions:
         path = Path(session["transcript"]) if session.get("transcript") else None
         if path is None:
@@ -130,7 +155,10 @@ def collect(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> dict
         if path is None or not path.is_file():
             continue
         found += 1
-        _add(roles, session["role"], transcript_usage(path, table), session["session_id"])
+        usage = transcript_usage(path, table)
+        if usage.get("span"):
+            spans.append(usage["span"])  # subagents run inside their main session's time
+        _add(roles, session["role"], usage, session["session_id"])
         sub_dir = path.parent / session["session_id"] / "subagents"
         for sub in sorted(sub_dir.glob("agent-*.jsonl")) if sub_dir.is_dir() else []:
             meta_path = sub.with_suffix(".meta.json")
@@ -147,8 +175,10 @@ def collect(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> dict
     elapsed = (now_utc() - parse_iso(run["created_at"])).total_seconds() / 60
     totals = {
         "tokens": sum(r["tokens"] for r in roles.values()),
+        "cache_read": sum(r.get("cache_read", 0) for r in roles.values()),
         "cost_usd": round(sum(r["cost_usd"] for r in roles.values()), 4),
-        "minutes": round(elapsed, 1),
+        # Time the sessions worked on the run; elapsed time only without transcripts (an open run kept growing).
+        "minutes": round(active_minutes(spans) if spans else elapsed, 1),
     }
     for slot in roles.values():
         slot["cost_usd"] = round(slot["cost_usd"], 4)
@@ -171,8 +201,11 @@ def budget_check(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) ->
 
 
 def render(report: dict, exceeded: list[str]) -> str:
-    lines = [f"Usage for run {report['run_id']} (source: {report['source']}): {report['totals']['tokens']} tokens, "
-             f"${report['totals']['cost_usd']:.2f} list-price estimate, {report['totals']['minutes']} min elapsed"]
+    totals = report["totals"]
+    lines = [f"Usage for run {report['run_id']} (source: {report['source']}): {totals['tokens']} tokens "
+             f"(input, cache writes, output; {totals.get('cache_read', 0)} cache reads apart), "
+             f"${totals['cost_usd']:.2f} list-price estimate, {totals['minutes']} min "
+             + ("of session work" if report["source"] == "transcripts" else "elapsed")]
     for role, slot in sorted(report["roles"].items()):
         lines.append(f"  {role}: {slot['tokens']} tokens, ${slot['cost_usd']:.2f}, {len(slot['sessions'])} sessions"
                      + (f", unpriced models {slot['unpriced_models']}" if slot["unpriced_models"] else ""))
