@@ -312,7 +312,7 @@ def calibrate(root: Path, rubric: str, tester_scores_path: Path, runner=None, mo
     model = model or role_model(root)
     criteria = [c["id"] for c in spec["criteria"]]
     pairs: dict[str, list[tuple[int, int]]] = {cid: [] for cid in criteria}
-    results, judge_errors, judged, spent, stopped = [], [], 0, 0.0, None
+    results, judge_errors, judged, spent, stopped, retried = [], [], 0, 0.0, None, 0
     for item in items:
         remaining = float(max_budget_usd) - spent
         if remaining < MIN_CALL_USD:
@@ -321,6 +321,12 @@ def calibrate(root: Path, rubric: str, tester_scores_path: Path, runner=None, mo
         verdict = judge(root, spec, item["text"], runner=runner, model=model, budget=min(remaining, CALL_CAP_USD))
         results.append(verdict.result)
         spent += verdict.result.cost_usd
+        if len(verdict.scores) < len(criteria) and float(max_budget_usd) - spent >= MIN_CALL_USD:
+            retried += 1  # step 2: one incomplete answer dropped an item; ask once more, keep the second answer
+            verdict = judge(root, spec, item["text"], runner=runner, model=model,
+                            budget=min(float(max_budget_usd) - spent, CALL_CAP_USD))
+            results.append(verdict.result)
+            spent += verdict.result.cost_usd
         judge_errors += [f"{item['id']}: {e}" for e in verdict.errors]
         for cid, score in verdict.scores.items():
             pairs[cid].append((item["scores"][cid], score))
@@ -333,7 +339,7 @@ def calibrate(root: Path, rubric: str, tester_scores_path: Path, runner=None, mo
     good = judged >= MIN_ITEMS and overall["within_one"] >= GOOD_WITHIN_ONE and overall["kappa"] >= GOOD_KAPPA
     record = {"items": judged, **overall, "per_criterion": {cid: agreement(pairs[cid]) for cid in criteria if pairs[cid]},
               "calibrated_at": iso(now or now_utc()), "judge_model": results[-1].model if results else model,
-              "verdict": "good" if good else "weak", "judge_errors": judge_errors, "stopped": stopped,
+              "verdict": "good" if good else "weak", "judge_errors": judge_errors, "stopped": stopped, "retried": retried,
               "scores_file": scores_path.relative_to(root).as_posix() if is_relative_to(scores_path, root) else str(scores_path),
               "cost_usd": round(spent, 6)}
     data = load_calibration(root)
@@ -419,6 +425,8 @@ def main(argv: list[str] | None = None, root: Path = ROOT, runner=None) -> int:
         record = summary["record"]
         print(f"Calibration of {args.rubric}: verdict {record['verdict']} ({record['items']} items, kappa {record['kappa']:.2f}, "
               f"within one {record['within_one']:.2f}); written to {CALIBRATION}")
+        if record.get("retried"):
+            print(f"Incomplete judge answers asked again: {record['retried']}")
         if record["judge_errors"]:
             print(f"Rejected judge scores: {len(record['judge_errors'])} (not counted)")
         print("Decision-log row:")

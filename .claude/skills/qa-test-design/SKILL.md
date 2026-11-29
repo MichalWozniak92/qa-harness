@@ -113,6 +113,12 @@ cases by priority and origin, estimate against the time box, cut cases, ASSUMPTI
   addressee in `docs/process-map.md`, added to `clarification-questions.md` under "From the Planner"
   (rules 11 and 19).
 - Steps hold one action each with data written out; every case ends with an explicit Pass and Fail line.
+- One case per behaviour: options of the same behaviour (each toggle switched on, each payment type) are data
+  variants in one case, with a variants table; a separate case only when the steps or the expected behaviour
+  differ (tester, step 2: a case per toggle was too granular). A case may name several AC in its basis.
+- The expected result fits in one to three short sentences with exact values; no step, wait or restore the
+  check does not need; the test account is named. Check a starting state against the code map before using
+  it (an error screen that the earlier tab already loaded data for cannot appear).
 - A changed expected result of an existing case without a registry change is marked for the tester's
   decision in the summary (rule 63).
 - Accounts by full identifier from the test account registry, never passwords.

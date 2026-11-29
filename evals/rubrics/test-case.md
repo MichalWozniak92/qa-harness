@@ -7,14 +7,17 @@ Judge only what the artifact says; never reward length.
 ## steps_logic: Logic and order of steps
 
 - 1: Steps are missing, out of order or cannot be followed (a step needs a state no earlier step creates).
-- 3: Steps can be followed, but one step mixes several actions or the order needs guessing.
-- 5: One action per step, in an order that reaches the tested state directly (shortest path to the state).
+- 3: Steps can be followed, but one step mixes several actions, the order needs guessing, or a step or wait is
+  not needed for the check (a wait longer than the behaviour needs, restoring a state the check does not use).
+- 5: One action per step, in an order that reaches the tested state directly (shortest path to the state), with
+  no step or wait the check does not need.
 
 ## single_goal: One goal
 
 - 1: The case checks several unrelated behaviours; a failure would not say what broke.
 - 3: One main goal plus a side check that belongs in another case.
-- 5: Exactly one behaviour is checked; the title names it.
+- 5: Exactly one behaviour is checked; the title names it. Variants of the same behaviour (for example each
+  option switched on in turn) listed as data variants in one case count as one goal.
 
 ## observable_result: Observable expected result with a basis
 
@@ -27,14 +30,18 @@ Judge only what the artifact says; never reward length.
 ## explicit_data: Data given explicitly
 
 - 1: Data is implied ("a valid user", "some product") and the tester must invent it.
-- 3: Most data is given, but one value or account state is left implicit.
-- 5: Every input, account type and data state is written out (or named as a generated value with its rule).
+- 3: Most data is given, but one value or account state is left implicit, or the account is described by its
+  state without naming which test account to use.
+- 5: Every input, the named test account and every data state are written out (or named as a generated value
+  with its rule).
 
 ## readability: Readability
 
 - 1: Hard to follow: jargon, long sentences, mixed languages or unexplained abbreviations.
-- 3: Readable with effort: some long or ambiguous sentences.
-- 5: Short plain sentences a new tester can execute without asking.
+- 3: Readable with effort: some long or ambiguous sentences, or an expected result longer than about three
+  short sentences (a narrative of everything that should not happen).
+- 5: Short plain sentences a new tester can execute without asking; the expected result fits in one to three
+  short sentences with exact values.
 
 ```json
 {"rubric": "test-case", "criteria": [

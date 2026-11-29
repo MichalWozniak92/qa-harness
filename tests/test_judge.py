@@ -182,8 +182,11 @@ def test_calibrate_counts_only_valid_judge_scores_and_respects_the_budget(root):
     write_scores(root)
     half_bad = runner_for(lambda i, _: payload(scores([4] * 5, quote="not in the artifact" if i % 2 else "SAVE10")))
     summary = judge.calibrate(root, "test-case", root / "evals/rubrics/calibration/test-case.json", runner=half_bad)
-    assert summary["record"]["items"] == 5 and summary["record"]["verdict"] == "weak"
-    assert len(summary["record"]["judge_errors"]) == 25 and summary["record"]["pairs"] == 25
+    # Step 2: an incomplete judge answer dropped an item; it is asked once more, and only a second failure counts.
+    assert summary["record"]["items"] == 10 and summary["record"]["retried"] == 9 and summary["record"]["judge_errors"] == []
+    always_bad = runner_for(lambda i, _: payload(scores([4] * 5, quote="not in the artifact" if i % 3 else "SAVE10")))
+    summary = judge.calibrate(root, "test-case", root / "evals/rubrics/calibration/test-case.json", runner=always_bad)
+    assert summary["record"]["items"] < 10 and summary["record"]["judge_errors"] and summary["record"]["verdict"] == "weak"
     expensive = runner_for(lambda i, _: payload(scores([4] * 5), cost=0.6))
     capped = judge.calibrate(root, "test-case", root / "evals/rubrics/calibration/test-case.json", runner=expensive, max_budget_usd=1.0)
     assert capped["record"]["items"] == 2 and capped["record"]["stopped"].startswith("max budget reached")
@@ -265,7 +268,7 @@ def test_cli_score_sheet_and_calibrate(root, capsys):
     assert judge.main(["calibrate", "--rubric", "test-case", "--scores", "evals/rubrics/calibration/test-case.json"], root=root,
                       runner=runner_for(lambda i, _: payload(scores([4] * 4 + [1], quote="invented" if i == 0 else "SAVE10")))) == 0
     out = capsys.readouterr().out
-    assert "verdict" in out and "Decision-log row:" in out and "Rejected judge scores: 5" in out
+    assert "verdict" in out and "Decision-log row:" in out and "Incomplete judge answers asked again: 1" in out
     assert judge.main(["calibrate", "--rubric", "nope", "--scores", "x.json"], root=root) == 2
 
 
