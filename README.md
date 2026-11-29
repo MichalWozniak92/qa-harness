@@ -4,10 +4,9 @@ A QA harness for Claude Code: one superagent that talks to the tester and delega
 role subagents and herdr panes, with switchable modules per project. This repository is the
 **template**; each project gets a clone in a folder of the application repository (for example `qa/`).
 
-> Status: template version 0.1.0, build step 1 (skeleton). Discovery, the task loop, executors,
-> verification and reports arrive in build steps 2-9. Sections "Deploying to a project", "Working with
-> the harness", "Configuration", "Data flow", "Maintenance", "Troubleshooting" and "Security and data"
-> are added by the steps that build them.
+> Status: build step 2 (discovery and task steps 1-3 without devices), proven on a first real project.
+> Executors, verification, reports and closure arrive in build steps 3-9; the "Maintenance" section is added
+> by the step that builds it.
 
 ## What it is
 
@@ -110,7 +109,7 @@ flowchart TB
 | `docs/` (project) | Profile, process map, data rules, roles matrix, code map, capabilities, `source/` (ingested materials), `test-plan/`. |
 | `requirements/` (project) | Requirements registry, the test oracle, one JSON per ticket or document. |
 | `testcases/` (project) | Cases in check-tests Markdown, one file per case named by its local ID `L-<hex>`. |
-| `evals/golden/` (project) | Golden tickets: sources from before the fix and the tester's `expected.json`. |
+| `evals/golden/` (project) | Golden tickets: sources from before the first QA finding and `expected.json` (drafted by the harness, corrected by the tester). |
 | `runs/` (ignored) | Private run folders (0700): orders, results, proposals, sources, evidence, state. |
 | `.local/` (ignored) | Client data and credentials: the SQLite database, review sheets, browser profile. Roles cannot read it. |
 | `.cache/` (ignored) | Builds, worktrees, hook state; roles may read it. |
@@ -221,7 +220,9 @@ hooks, settings and wrappers from edits by the session that runs inside it.
    materials is read before that (rule 25). Prepare: Jira site and project key, where acceptance criteria live,
    links to Figma, Miro and Lucid, client materials (specs, statement of work, designs, API docs), test account
    identifiers (no passwords), devices, the run budget, who resolves requirement, design and implementation
-   questions, and 5-10 closed tickets with known defects for the golden set.
+   questions, and 5-10 closed tickets with known defects for the golden set (the superagent finds candidates,
+   fetches their sources from before the first QA finding with `python3 qa.py jira fetch --golden` and drafts
+   `expected.json` for you to correct).
 5. Add the keychain entries `doctor` lists (`qa-harness.<project_slug>.jira|testomat|postman`).
 6. `qa.py init` writes `config/project.json`, `.mcp.json` (servers of enabled modules only), `docs/` files and the
    `.git/info/exclude` line of the application repository; nothing reaches the client repository.
@@ -246,12 +247,16 @@ your consent, `python3 qa.py postman sync` (collection and environment without s
 checked by a read; the UIDs stay in `postman/remote.json`, so the next sync replaces instead of copying).
 
 **A ticket (`/qa-ticket <KEY>`), steps 1-3.**
-1. Scope: the superagent proposes platforms and plan level (lite, or full for risky tickets); you confirm with one
-   choice and may give a time box ("2 h").
+1. Scope: the superagent proposes platforms, the plan level and a time box in agent execution minutes and waits
+   for your answer before any role starts. Full is for payments, data migrations, personal data processing and
+   user roles or access rights (not for OS permission prompts); it only adds a second Requirements look, with
+   your consent.
 2. Preparation: preflight and sync, `python3 qa.py jira fetch <run>` (`source/ticket.md` with all comments and the
-   AC change history), the Requirements role (review table with citations, questions per addressee, registry
-   proposal), existing cases (`python3 qa.py testomat pull --run <run>`), defect history and duplicates.
-3. Plan: the Planner proposes cases (technique, registry basis, coverage item, automation status, executor);
+   AC change history), linked Figma frames exported by you into `<run>/design/figma/`, one Requirements run
+   (review table with citations, questions per addressee, registry proposal), existing cases
+   (`python3 qa.py testomat pull --run <run>`), defect history and duplicates.
+3. Plan: one Planner run inside the time box proposes cases (technique, registry basis, coverage item, automation
+   status, executor; options of one behaviour as variants in one case; estimates in agent minutes);
    `python3 qa.py validate testcases <run>` must pass; you accept the plan and its requirement IDs
    (`python3 qa.py state accept-plan <run> --by <you>`, which also writes `requirements/<KEY>.json`).
 Execution, verification, reports and closure follow in later build steps.
@@ -259,7 +264,8 @@ Execution, verification, reports and closure follow in later build steps.
 **Modes available now.** `review` (`python3 qa.py start <KEY> --mode review`, Requirements only, accept entries with
 `python3 qa.py state accept-requirements <run> --by <you>`), `static` (`--mode static`, the static analysis role on
 documents, code or a diff), `stats` (below), `eval` (`python3 qa.py eval run [--ticket KEY] [--k 3]`, golden
-tickets with pass@k and pass^k against the baseline; `python3 qa.py eval compare --current <result>` blocks a skill
+tickets with pass@k and pass^k against the baseline, `--mode full` for an experiment with focused passes and a
+merge; `python3 qa.py eval compare --current <result>` blocks a skill
 change when regression pass^k drops; `python3 qa.py eval rescore [--baseline]` scores the stored outputs again after
 you change an `expected.json`, with no model call), rubric judge (`python3 qa.py judge sheet|calibrate|score`).
 

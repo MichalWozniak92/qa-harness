@@ -193,7 +193,7 @@ Additional step 2 checks:
 | S13 | (New) The run budget (rule 44) measures the interactive superagent session | The first real `/qa-ticket` run (full mode, 2 platforms) registered no session, so `usage.json` had `source: time_only` and the budget showed 0 tokens. Found by run id afterwards: about 36M tokens (13.2M cache reads in the main session alone, 93 turns; 5 Requirements and 6 Planner subagent sessions), about USD 27 at list prices, against a run limit of 2M tokens and USD 5; nothing stopped the run | CHANGED | `usage_report` finds main-session transcripts of the harness folder that name the run id (the superagent cannot know its session id); the token limit and what it counts (cache reads) need a tester's decision before build step 3 |
 | S14 | (New) A role stops when the guard hook blocks it | In the first real run the Requirements merge was blocked on a heredoc that only wrote a proposal containing the ticket link (the host rule matched plain text); the role noted "I'll write the build script with the Write tool and run it by path" and did so. No call reached Jira (the sandbox has no route to it), and the superagent reported it to the tester | CHANGED | The host rule needs a network client or inline interpreter code; every block message says not to reach the same result another way and to report the block; the sandbox network allowlist stays the real barrier |
 | S5c | (S5) Workspace trust in the first interactive session | The dialog appeared once, when the tester first started Claude Code in `qa/evals`; starting in `qa/` later showed none: `~/.claude.json` keeps the trust on `qa/` (the clone's repository root) | CONFIRMED | README: start in `qa/`; one dialog per repository root |
-| S8b | (S8) Prompt suggestions in the superagent session | Shown during the first `/qa-ticket` session | CONFIRMED | No change; the tester ignores them |
+| S8b | (S8) `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` in the project `env` turns prompt suggestions off | Suggestions were shown during the first `/qa-ticket` session | CHANGED | The project setting has no effect; plan B: the tester switches suggestions off in `/config` (user level), his decision |
 | S11b | (S11) Ask prompts in auto mode | One permission prompt for a harness Python command in the whole `/qa-ticket` session (the tester's plan acceptance goes through an ask rule by design) | CONFIRMED | Ask rules stay for tester decisions |
 | S15 | (New) Status line and Lucid in the first session | The tester did not notice the status line; the superagent could not reach Lucid (no OAuth in that session) | OPEN | Status line checked in build step 3; Lucid needs `/mcp` authentication once in the superagent session, or the module is switched off |
 
@@ -210,3 +210,17 @@ Additional step 2 checks:
 | (Step 1) Device health checks in `doctor` (gate 28) | Build agent | Step 3 |
 | (Step 1) Named queries `daily_facts`, `flaky_automations`, `escaped_defects` | Build agent | Steps 5 and 6 |
 | (Step 1) `qa.py update --apply` and Haiku changelog summaries | Build agent | Step 9 |
+
+### Open items after step 2
+
+| Item | Who | When |
+| --- | --- | --- |
+| Run budget: what the token limit counts (cache reads were 13M of the superagent's tokens) and realistic limits per level; the minutes limit counts wall time since the run was created, so an open run keeps growing (S13) | Michał | Before step 3 |
+| Prompt suggestions off in `/config` at user level (S8b) | Michał | Before step 3 |
+| Status line in an interactive session; Lucid authentication with `/mcp` in the superagent session or the module off (S15) | Build agent with Michał | Step 3 |
+| Rubric recalibration with 10 more cases of mixed quality, judge on Opus (M6) | Build agent with Michał | Step 3 |
+| testomat.io plan membership shown in the UI for a tag-filtered plan (T5) | Build agent | Step 3 |
+| Newer stable tools (agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4); agent-device is used from step 3 | Michał | Before step 3 |
+| Usage limits of the subscription paused a role run and broke half of an eval run; long jobs need a check of the remaining limit or a retry | Build agent | Step 3 |
+| The first real task has an accepted plan and waits for execution | Build agent with Michał | Step 3 |
+
