@@ -4,7 +4,7 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
-## Unreleased (build step 2)
+## 0.2.0 (2026-11-29, build step 2: discovery and task steps 1-3 without devices, proven on a first real project)
 
 - One Requirements run and one Planner run per task at every level (full adds a second Requirements look with consent); the judge runs on Opus; golden coverage is `covers_all_ac` without `min_items` by AC count.
 - Test-case rubric and Planner rules follow the tester's calibration: options of one behaviour are variants in one case, expected results of one to three sentences, a named test account, no unneeded steps or waits; calibration asks the judge once more after an incomplete answer.
