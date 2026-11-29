@@ -128,9 +128,9 @@ def test_settings_disable_auto_memory_forks_and_keep_roles_away_from_secrets():
         assert settings["sandbox"]["enabled"] is True and settings["sandbox"]["allowUnsandboxedCommands"] is False
     assert project["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1" and project["env"]["CLAUDE_CODE_FORK_SUBAGENT"] == "0"
     assert project["env"]["CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"] == "1"
-    # S8b: the env variable in the project file did not hide prompt suggestions; the documented setting does
-    # (scope "any file").
-    assert project["promptSuggestionEnabled"] is False
+    # Decision 2026-11-29: prompt suggestions stay on (the tester finds them useful); no env variable overrides the
+    # setting, since CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION takes precedence over promptSuggestionEnabled.
+    assert project["promptSuggestionEnabled"] is True and "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION" not in project["env"]
     assert project["permissions"]["defaultMode"] == "auto"  # decision 2026-11-26, build step 1
     deny = project["permissions"]["deny"]
     for rule in ("Agent(fork)", "Bash(security find-generic-password:*)", "Read(./.local/**)", "Read(**/source/raw/**)",

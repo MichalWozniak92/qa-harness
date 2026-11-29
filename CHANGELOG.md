@@ -4,6 +4,10 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.2.1 (2026-11-29)
+
+- Prompt suggestions on: project settings set `promptSuggestionEnabled: true` and no longer set `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` (the tester's decision; replaces section 14's "suggestions off").
+
 ## 0.2.0 (2026-11-29, build step 2: discovery and task steps 1-3 without devices, proven on a first real project)
 
 - Run budget: tokens count input, cache writes and output (cache reads apart), minutes count session work, full runs get 1.5x the profile budget.
