@@ -34,7 +34,8 @@ def test_collect_per_role_with_subagents_print_runs_and_budget(run_dir, deployed
     projects = tmp_path / "projects"
     main = projects / "-slug" / "s-main.jsonl"
     usage = {"input_tokens": 10, "output_tokens": 100, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 0}
-    write_transcript(main, [assistant("m1", "claude-opus-5-5", usage, "2026-11-26T10:00:00Z"),
+    write_transcript(main, [assistant("s0", "<synthetic>", {"input_tokens": 0, "output_tokens": 0}),  # Claude Code's own
+                            assistant("m1", "claude-opus-5-5", usage, "2026-11-26T10:00:00Z"),
                             assistant("m1", "claude-opus-5-5", usage, "2026-11-26T10:00:01Z"),  # streamed duplicate
                             assistant("m2", "claude-unknown", usage, "2026-11-26T10:30:00Z")])
     sub = projects / "-slug" / "s-main" / "subagents" / "agent-a1.jsonl"

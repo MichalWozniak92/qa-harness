@@ -63,7 +63,8 @@ def transcript_usage(path: Path, table: dict) -> dict:
         if entry.get("timestamp"):
             times.append(entry["timestamp"])
         message = entry.get("message") or {}
-        if entry.get("type") == "assistant" and message.get("usage") and message.get("id"):
+        if (entry.get("type") == "assistant" and message.get("usage") and message.get("id")
+                and message.get("model") != "<synthetic>"):  # messages Claude Code inserts itself, no model call
             messages[message["id"]] = (message.get("model", ""), message["usage"])
     totals = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "tokens": 0, "cost_usd": 0.0,
               "unpriced_models": [], "messages": len(messages), "minutes": 0.0}
