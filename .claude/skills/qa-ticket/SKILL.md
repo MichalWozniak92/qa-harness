@@ -51,8 +51,10 @@ For expected results only the requirements registry (rule 58).
    - Requirements: write `orders/requirements-1.md` (template in `references/order-template.md`) and start the
      `requirements` subagent. Then `python3 qa.py validate citations <run>/requirements-review.md --run <run>` and
      `python3 qa.py state merge <run> proposals/requirements-<KEY>.json` (pending until gate 4).
-   - High-risk ticket (payments, personal data, permissions): a second independent `requirements` run with
-     `--second-look` in its order; compare only the differences.
+   - Full level (payments, data migrations, processing of personal data, user roles and access rights): with the
+     tester's consent, a second independent `requirements` run with `--second-look` in its order; compare only the
+     differences. Otherwise one Requirements run (decision 2026-11-29: focused passes found nothing more on the
+     golden set at 6-7x the cost).
    - Existing cases: `python3 qa.py testomat pull --run <run>` (baseline for conflict detection at publication)
      and a grep in `testcases/` for the area.
    - Possible duplicates and defect history of the area: `python3 qa.py stats bugs_by_area`,
@@ -60,8 +62,8 @@ For expected results only the requirements registry (rule 58).
    - Device reservation, provenance and environment readiness arrive in build step 3; write them as
      limitations of this run.
    `python3 qa.py state step <run> prepare --status done --note "<limitations>"`.
-3. **Plan (gate 4).** Write `orders/planner-1.md` and start the `planner` subagent (also in lite mode). In full
-   mode run three planner passes (main, edge, negative) with their own orders and merge them. Then:
+3. **Plan (gate 4).** Write `orders/planner-1.md` with the time box and start one `planner` run (lite and full
+   alike; full only widens the edge and negative cases inside the time box). Then:
    `python3 qa.py state merge <run> proposals/plan-<n>.json`, `python3 qa.py validate testcases <run>` until it
    passes, `python3 qa.py budget <run>`. Show the tester the plan view `task-<KEY>-test-plan.md`, the pending
    requirement IDs with their status, the questions from `clarification-questions.md` grouped by addressee, the

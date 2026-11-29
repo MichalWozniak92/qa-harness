@@ -1,4 +1,4 @@
-# Review checklists (load before the review passes)
+# Review checklists (load before the review)
 
 Source: brief section 6, "Requirements review"; playbook v2. The review is an informal review (group 1 of
 "Techniki testowania 2.0"); a walkthrough, technical review or inspection runs only on request in `static`
@@ -74,10 +74,10 @@ changes the expected result (rule 58).
 - Values computed from a rule (totals, discounts, deadlines) stay a rule plus `computed_values`; never write
   a number you computed by hand.
 
-## 7. Second look and merge
+## 7. Second look
 
 - Second look: same template, fresh context, no access to the first review; output
   `requirements-review.second-look.md`. The superagent compares differences only (rule 26).
-- Merge pass: read `review-passes/*.md`, remove duplicates (same quote and problem), keep the 15 rows with
-  the highest test impact (P0 paths and critical paths first), renumber R1..Rn and list the dropped rows in
-  the digest under "Findings not in the table".
+- One table: remove duplicates (same quote and problem), keep the 15 rows with the highest test impact (P0
+  paths and critical paths first), number them R1..Rn and list the dropped rows in the digest under
+  "Findings not in the table".

@@ -1,7 +1,7 @@
 ---
 name: qa-requirements-review
 description: Requirements digest and review of one ticket or document with verbatim citations, closed questions per addressee and requirements registry proposals. Used by the Requirements role in every task and in review mode.
-argument-hint: "<run folder> [--pass all|ambiguity|gaps|contradictions|edge-cases|merge] [--second-look]"
+argument-hint: "<run folder> [--second-look]"
 ---
 
 # qa-requirements-review: digest and review of requirements
@@ -15,10 +15,10 @@ talk to the tester, never start another role and never publish anything.
 ## Context
 
 The superagent starts you with an order file: run folder, ticket key (or document slug), mode (task lite,
-task full, `review`), the pass and whether this is a second look. You get files, never the conversation
+task full, `review`) and whether this is a second look. You get files, never the conversation
 (rule 54). The review is the first step of every task and the whole of `review` mode (rule 40). The
 Planner reads only your digest and registry proposals, never the raw sources, so a source you skip is lost
-for every later role. Load `references/checklists.md` before the review passes and
+for every later role. Load `references/checklists.md` before the review and
 `references/output-templates.md` before writing any output file.
 
 ## Goal
@@ -53,13 +53,12 @@ Code is outside the hierarchy: it shows behaviour today and is never the oracle 
    (spec, design, board, API docs) is a limitation, because incomplete context is this phase's main risk.
 2. Digest: summary, screens and flows in scope, every AC rewritten as Given/When/Then, decisions from
    comments, current behaviour from code, labels, components, linked issues, attachments, limitations.
-3. Review passes (checklists in `references/checklists.md`): ambiguities; gaps at every step (errors,
+3. Review in one run (checklists in `references/checklists.md`): ambiguities; gaps at every step (errors,
    permissions, cancel, limits); missing design states per screen; contradictions between AC, spec,
    design, decisions and code; outdated AC (rule 55). Only this story.
-4. Passes by mode: task lite runs one pass (`--pass all`) for every finding type. In `review` mode and full
-   tasks the superagent runs ambiguity, gaps, contradictions and edge-cases passes in parallel; each writes
-   `review-passes/<pass>.md`, and a `--pass merge` run builds the one table (deduplicated, top 15 by test impact).
-5. Second look (`--second-look`, high-risk tickets: payments, personal data, permissions): a fresh run writes
+4. One run covers every finding type and checklist, in every mode; keep the 15 rows with the highest test
+   impact (decision 2026-11-29: separate passes and a merge found nothing more on the golden set).
+5. Second look (`--second-look`, full level with the tester's consent): a fresh run writes
    `requirements-review.second-look.md` with the same template without reading the first review; the
    superagent compares only the differences.
 6. Registry proposal, change list and questions grouped by addressee.

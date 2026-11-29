@@ -380,7 +380,7 @@ def test_calibrated_rubrics_call_the_judge_and_rejected_scores_do_not_count(gold
     assert result["rubrics"] == {"test-case": {"mean": 4.0, "min": 4.0, "max": 4.0}} and fake.count("judge") == 3
     assert result["attempts"][0]["judge_cost_usd"] == 0.02
     jcmd = next(c[1] for c in fake.calls if c[0] == "judge")
-    assert jcmd[jcmd.index("--model") + 1] == "sonnet"
+    assert jcmd[jcmd.index("--model") + 1] == "opus"  # the judge role model from config/roles.json
     assert ev.metrics([result])["rubrics"]["test-case"] == {"mean": 4.0, "min": 4.0, "max": 4.0, "n": 2}
     only_rubric = dict(data["tasks"][1], checks=[{"type": "rubric_min", "rubric": "test-case", "min_mean": 4.5}])
     low = ev.run_task(golden, data, only_rubric, 1, "opus", Fake(judge=lambda n, i: judge(1, i)), ev.Budget(1.0), {"test-case": {

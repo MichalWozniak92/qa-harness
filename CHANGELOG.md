@@ -6,6 +6,7 @@ needs the tester's consent (`--allow-major`).
 
 ## Unreleased (build step 2)
 
+- One Requirements run and one Planner run per task at every level (full adds a second Requirements look with consent); the judge runs on Opus; golden coverage is `covers_all_ac` without `min_items` by AC count.
 - Test-case rubric and Planner rules follow the tester's calibration: options of one behaviour are variants in one case, expected results of one to three sentences, a named test account, no unneeded steps or waits; calibration asks the judge once more after an incomplete answer.
 - `/qa-ticket`: the scope question (platforms, level, time box) is answered before any role starts; full mode is not triggered by OS permission prompts; linked Figma frames are requested from the tester; plan estimates are labelled as agent execution time.
 - `qa.py eval run --mode full`: the roles' full mode on the golden set (four review passes and a merge, three design passes and a merge; only the merge is scored), to compare it with the lite baseline.

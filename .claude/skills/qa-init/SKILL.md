@@ -71,8 +71,8 @@ Rounds of at most 4 questions, each with 2-4 options and your recommendation fir
     first QA finding: the first reopen comment with issues or the first linked defect, whichever is earlier (findings
     in comments are answers too). Draft `evals/golden/<KEY>/expected.json` (template
     `templates/golden-expected.example.json`): known defects from the linked defects and reopen comments, the
-    ambiguities behind them, tasks (a test_design task gets `min_items` and `covers_all_ac` equal to the ticket's AC
-    count), and keywords that do not appear in `source/ticket.md`. The tester corrects every
+    ambiguities behind them, tasks (a test_design task gets `covers_all_ac` equal to the ticket's AC count; one case
+    may cover several AC, so no `min_items` by AC count), and keywords that do not appear in `source/ticket.md`. The tester corrects every
     draft (decision 2026-11-27); `python3 qa.py eval validate` until it passes without warnings.
 11. **Test plan**: order the `planner` for `test-plan.json` (discovery mode), `python3 qa.py validate test-plan <file>`,
     show it to the tester, then `python3 qa.py state promote <run> test-plan --by <tester>` and

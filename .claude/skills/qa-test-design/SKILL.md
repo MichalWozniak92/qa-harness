@@ -1,7 +1,7 @@
 ---
 name: qa-test-design
 description: Test design for the Planner role. Risks with sources, a technique per case, oracle from the requirements registry, scripts for boundaries, pairwise, decision tables and computed values, a plan proposal with case drafts, a time-box cut with remaining risks and exploratory charters; in discovery the business test plan draft.
-argument-hint: "<run folder> [--level lite|full] [--pass all|main|edge|negative|merge] [--time-box <minutes>] [--discovery]"
+argument-hint: "<run folder> [--level lite|full] [--time-box <minutes>] [--discovery]"
 ---
 
 # qa-test-design: plan and test cases
@@ -70,9 +70,10 @@ screen). Code, the running app and earlier results never set an expected result 
 7. IDs: `python3 qa.py new-id --suite <suite> --title "<title>"` for each new case (`L-<hex>`).
 8. Write the drafts and the proposal; run `python3 qa.py validate testcases <run>` until it passes.
 
-Passes: lite is one pass with the checklist of main, edge and negative cases. Full runs three passes
-(main, edge, negative) that the superagent starts separately; each writes `plan-passes/<group>.json`
-(cases only) and a `--pass merge` run deduplicates them into the proposal.
+One run in every level, with the checklist of main, edge and negative cases, planned inside the time box from
+the start (decision 2026-11-29: three passes and a merge found nothing more on the golden set at 6-7x the cost
+and needed two refit rounds on a real ticket). Full widens edge and negative cases, never the case count beyond
+the time box.
 
 ## Exclusions
 

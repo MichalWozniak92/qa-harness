@@ -9,8 +9,8 @@ conversation history (rule 54). Paths are relative to the harness root unless th
 - Role: requirements | static-analysis | planner | consultant
 - Run: <run folder>
 - Ticket: <KEY> (or "discovery")
-- Mode / pass: task | review | discovery | static; pass all | ambiguity | gaps | contradictions | edge-cases | merge
-- Plan level and time box: lite | full; <minutes or none>
+- Mode: task | review | discovery | static; second look: yes | no
+- Plan level and time box: lite | full; <agent minutes, answered by the tester at scope>
 
 ## Goal
 <one sentence: what file(s) to produce>

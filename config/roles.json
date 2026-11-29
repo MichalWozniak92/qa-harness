@@ -160,7 +160,7 @@
     },
     "judge": {
       "kind": "print",
-      "model": "sonnet",
+      "model": "opus",
       "build_step": 2,
       "summary": "judge.py: rubric scores with quotes, fresh context."
     },

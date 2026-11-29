@@ -63,7 +63,8 @@ def test_repo_rubrics_load_with_levels_and_criteria(root):
             section = rubric["text"].split(f"## {criterion['id']}:", 1)[1].split("\n## ", 1)[0]
             assert all(f"- {level}:" in section for level in (1, 3, 5)), (name, criterion["id"])
     assert [c["id"] for c in judge.load_rubric(root, "test-case")["criteria"]] == CRITERIA
-    assert judge.role_model(root) == "sonnet" and judge.role_model(root / "nowhere") == "sonnet"
+    # Decision 2026-11-29: Opus agreed best with the tester in the first calibration; Sonnet stays the fallback.
+    assert judge.role_model(root) == "opus" and judge.role_model(root / "nowhere") == "sonnet"
 
 
 def test_load_rubric_errors(root):
