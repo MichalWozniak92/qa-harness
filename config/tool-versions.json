@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "checked_at": "2026-11-29",
-  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; not installed, the tester decides)",
+  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not)",
   "stable_rule": "Release without alpha, beta, rc, nightly, canary or preview tags, published at least 7 days before the check. Security fixes are exempt.",
   "update_policy_values": {
     "auto_stable": "qa.py update --apply may install the newest stable release between tasks, one tool at a time, after harness tests, doctor and smoke.",
@@ -33,10 +33,10 @@
       "latest_source": "brew:herdr"
     },
     "agent-device": {
-      "pinned": "0.21.39",
-      "installed": "0.21.39 (~/.local/bin/agent-device)",
+      "pinned": "0.21.41",
+      "installed": "0.21.41 (~/.local/bin/agent-device)",
       "version_command": "agent-device --version",
-      "install": "npm i -g --prefix \"$HOME/.local\" agent-device@0.21.39 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM)",
+      "install": "npm i -g --prefix \"$HOME/.local\" agent-device@0.21.41 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM)",
       "update_policy": "major_needs_consent",
       "required_by": [
         "mobile-ios",
@@ -191,8 +191,9 @@
       "notes": "macOS system Ruby, used only to convert OpenAPI YAML to JSON for postman_build.py (YAML.safe_load); nothing installed."
     },
     "gh": {
-      "pinned": "2.92.0",
-      "installed": "2.92.0",
+      "pinned": "2.106.0",
+      "installed": "2.106.0",
+      "notes": "Updated 2026-11-29 with Michal's consent via brew upgrade, which installs only the newest formula: 2.106.0 was 4 days old (exception to the 7-day stable rule; low risk, GitHub operations only)",
       "version_command": "gh --version",
       "update_policy": "auto_stable",
       "required_by": [

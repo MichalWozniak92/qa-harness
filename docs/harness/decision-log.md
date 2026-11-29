@@ -221,7 +221,7 @@ Additional step 2 checks:
 | Status line in an interactive session; Lucid authentication with `/mcp` in the superagent session or the module off (S15) | Build agent with Michał | Step 3 |
 | Rubric recalibration with 10 more cases of mixed quality, judge on Opus (M6) | Build agent with Michał | Step 3 |
 | testomat.io plan membership shown in the UI for a tag-filtered plan (T5) | Build agent | Step 3 |
-| Newer stable tools (agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4); agent-device is used from step 3 | Michał | Before step 3 |
+| Tools: agent-device 0.21.41 and gh 2.106.0 updated (gh 4 days old: brew installs only the newest); node 26, ffmpeg 9.1, jq 1.8.2 and coverage 7.17.4 not taken | Michał | Done 2026-11-29 |
 | Usage limits of the subscription paused a role run and broke half of an eval run; long jobs need a check of the remaining limit or a retry | Build agent | Step 3 |
 | The first real task has an accepted plan and waits for execution | Build agent with Michał | Step 3 |
 

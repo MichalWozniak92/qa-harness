@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+from conftest import REPO
 from scripts import tool_versions
 from scripts.common import read_json
 
@@ -77,7 +78,8 @@ def test_check_updates_reports_newer_major_errors_and_writes_cache(template):
     assert read_json(template / tool_versions.CHECK_CACHE)["checked_at"].startswith("2026-11-26")
     assert tool_versions.last_check_age_days(template, NOW) == 0
     text = tool_versions.render_updates(list(rows.values()))
-    assert "NEWER agent-device: 0.21.39 -> 0.22.0 (major: needs consent)" in text and "ERROR claude-code" in text
+    pinned = read_json(REPO / "config/tool-versions.json")["tools"]["agent-device"]["pinned"]
+    assert f"NEWER agent-device: {pinned} -> 0.22.0 (major: needs consent)" in text and "ERROR claude-code" in text
 
 
 def test_major_change_rules_and_missing_cache(template):

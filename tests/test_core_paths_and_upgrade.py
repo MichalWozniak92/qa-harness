@@ -60,6 +60,7 @@ def repos(tmp_path):
             shutil.copytree(source, template / name, ignore=shutil.ignore_patterns("__pycache__", "*.local.*", "project.json"))
         else:
             shutil.copy2(source, template / name)
+    (template / "VERSION").write_text("0.1.0\n")  # independent of the repository's own version
     git(template, "init", "-q", "-b", "main")
     git(template, "add", "-A")
     git(template, "commit", "-qm", "template 0.1.0")
