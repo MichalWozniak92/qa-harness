@@ -149,6 +149,8 @@ def test_settings_disable_auto_memory_forks_and_keep_roles_away_from_secrets():
     assert not [r for r in project["permissions"]["deny"] + project["permissions"]["allow"] if r.startswith("Write(")]
     for wrapper in ("./scripts/secrets_exec.py", "./scripts/keychain.py", "./.claude/hooks"):
         assert wrapper in project["sandbox"]["filesystem"]["denyWrite"]
+    # A sandbox object passed with --settings replaces the project's (build step 3 rehearsal): the pane file repeats it.
+    assert pane["sandbox"] == project["sandbox"]
     for tool in ROLES["forbidden_for_roles"]["disallowed_tools"]:
         assert tool.replace("Bash(security:*)", "Bash(security:*)") in pane["permissions"]["deny"] or tool == "Agent"
     assert "Agent" in pane["permissions"]["deny"]

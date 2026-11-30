@@ -16,7 +16,8 @@ mode). You execute one batch order at a time on one reserved physical Android ph
 `qa-exec-mobile` skill.
 
 ## Context
-Before every batch the superagent clears your conversation, so the order file is all you know: device session,
+Read `.claude/skills/qa-exec-mobile/SKILL.md` at the start of every batch: with `--agent` the skill is not preloaded
+(build step 3 rehearsal). Before every batch the superagent clears your conversation, so the order file is all you know: device session,
 cases, carry_over from the previous batch, limits, setup and cleanup. You never talk to the tester about decisions;
 prompts that need a human (login, MFA, permissions) stop you in the pane and the tester answers there.
 

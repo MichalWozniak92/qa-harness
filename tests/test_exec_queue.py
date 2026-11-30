@@ -85,6 +85,8 @@ def test_queue_orders_and_validation(exec_run, deployed, reserved):
     assert validate_orders.check(exec_run, exec_run / "orders/exec-android-b1.md", deployed) == []
     run = state.load(exec_run, "run.json", deployed)
     assert run["batches"][0]["status"] == "ordered" and run["batches"][0]["result"] == "results/exec-android-b1.json"
+    assert exec_queue.write_order(exec_run, "android-b2", deployed)["session_setup"]  # b1 has not finished yet
+    state.update_batch(exec_run, "android-b1", {"status": "done"}, deployed)
     last = exec_queue.write_order(exec_run, "android-b2", deployed)
     assert last["cleanup"] and not last["session_setup"]
     with pytest.raises(HarnessError, match="not in the queue"):
@@ -216,6 +218,21 @@ def test_finalize_preset_status_and_quick_stop(exec_run, deployed, reserved):
     assert "| android | 4 | 0 | 1 |" in text and "android-b3 exec-manual pending" in text
     with pytest.raises(HarnessError, match="has no order"):
         exec_queue.finalize(exec_run, "android-b3", "batch_limit", "x", deployed)
+
+
+def test_returned_cases_go_back_into_the_queue(exec_run, deployed, reserved):
+    exec_queue.build_queue(exec_run, deployed)
+    exec_queue.write_order(exec_run, "android-b1", deployed)
+    write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, returned=[{"id": "L-aaaa01", "reason": "tooling"},
+                                                                                       {"id": "L-aaaa02", "reason": "tooling"}]))
+    state.update_batch(exec_run, "android-b1", {"status": "running"}, deployed)
+    assert [b["id"] for b in exec_queue.build_queue(exec_run, deployed)] == ["android-b1", "android-b2", "android-b3"]
+    state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
+    queue = exec_queue.build_queue(exec_run, deployed)
+    assert [(b["id"], b["status"], b["cases"]) for b in queue][:2] == [("android-b1", "interrupted", ["L-aaaa01", "L-aaaa02"]),
+                                                                      ("android-b2", "pending", ["L-aaaa01", "L-aaaa02"])]
+    order = exec_queue.write_order(exec_run, "android-b2", deployed)
+    assert order["session_setup"] and order["carry_over"] == ["App left on Settings"]
 
 
 def test_manual_batch_waits_for_agent_batches_and_budget_limits(exec_run, deployed, reserved):

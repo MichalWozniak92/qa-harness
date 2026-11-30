@@ -49,7 +49,9 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
     size = (data.get("exec") or {}).get("max_cases_per_batch", 10)
     done = results_index(run_dir, root)
     queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"}]
-    taken = {(c, b["platform"]) for b in queue for c in b["cases"]}
+    # Only a running batch holds its cases; cases of interrupted or finished batches without a result (returned[],
+    # no result file) go back into the queue (brief section 8).
+    taken = {(c, b["platform"]) for b in queue if b["status"] == "running" for c in b["cases"]}
     for platform in platforms or run["platforms"]:
         cases = [c for c in plan["cases"] if platform in c["platforms"] and (c["id"], platform) not in done
                  and (c["id"], platform) not in taken]
@@ -176,7 +178,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         "app_id": session["build"]["app_id"],
         "build": f"{session['build'].get('version_name')} ({session['build'].get('version_code')})",
         "cases": cases, "limits": _limits(run, data, batch, cases), "carry_over": carry_over,
-        "session_setup": batch["executor"] != "exec-manual" and same[0]["id"] == batch_id,
+        "session_setup": batch["executor"] != "exec-manual" and not any(
+            b["status"] == "done" for b in same if b["number"] < batch["number"]),
         "cleanup": batch["executor"] != "exec-manual" and bool(agent_batches) and agent_batches[-1]["id"] == batch_id,
         "proxy": {"method": proxy["method"], "target": proxy.get("target"),
                   "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target")) if proxy["method"] == "app_debug_menu" else None},
@@ -204,7 +207,8 @@ def _run_path(run_dir: Path, root: Path) -> str:
 def render_order(order: dict) -> str:
     run = order.get("run_path") or "<run>"
     lines = [f"# Order {order['batch_id']} ({order['executor']})", "",
-             "Execute this batch with the qa-exec-mobile skill. The JSON twin of this file has the same facts for scripts.", "",
+             "Your procedure: read `.claude/skills/qa-exec-mobile/SKILL.md` first (and its references when the topic comes up), "
+             "then execute this batch. The JSON twin of this file has the same facts for scripts.", "",
              "## Device", "",
              f"- Run folder: `{run}` (write `<run>` in commands as this path; files below are relative to it).",
              f"- Platform: {order['platform']}; device session: `{order['device_session']}` (device, build, proxy, settings).",
