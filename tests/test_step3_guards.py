@@ -109,8 +109,12 @@ def test_pane_sessions_are_registered_and_counted(exec_run, deployed, tmp_path):
     assert guards.register_pane_session({"session_id": "x"}, deployed, {"QA_ROLE": "exec-android", "QA_RUN_DIR": "/tmp"}) is None
     sessions = usage_report.pane_sessions(exec_run)
     assert sessions == [{"role": "exec-android", "session_id": "s-7", "kind": "pane", "transcript": str(transcript)}]
-    report = usage_report.collect(exec_run, deployed, tmp_path / "projects")
-    assert report["roles"]["exec-android"]["tokens"] == 150
+    projects = tmp_path / "projects"
+    slug = usage_report.project_slug_dir(str(deployed.resolve()), projects)
+    slug.mkdir(parents=True)
+    (slug / "s-7.jsonl").write_text(transcript.read_text() + json.dumps({"type": "user", "message": {"content": exec_run.name}}) + "\n")
+    report = usage_report.collect(exec_run, deployed, projects)
+    assert report["roles"]["exec-android"]["tokens"] == 150 and "superagent" not in report["roles"]
     assert guards.session_start({"source": "fork"})["continue"] is False
 
 

@@ -160,9 +160,9 @@ def collect(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> dict
     roles: dict = {}
     found = 0
     sessions = list(run.get("sessions", []))
-    known = {s["session_id"] for s in sessions}
-    sessions += [s for s in discover_sessions(run, root, projects) if s["session_id"] not in known]
     sessions += [s for s in pane_sessions(run_dir) if s["session_id"] not in {x["session_id"] for x in sessions}]
+    known = {s["session_id"] for s in sessions}  # pane sessions live in the same project folder: never "superagent"
+    sessions += [s for s in discover_sessions(run, root, projects) if s["session_id"] not in known]
     spans = []
     for session in sessions:
         path = Path(session["transcript"]) if session.get("transcript") else None
