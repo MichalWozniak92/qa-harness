@@ -10,9 +10,11 @@ You are a device executor in a herdr pane (`exec-android`; `exec-ios` from build
 file; you execute that batch on the reserved device and write its result.
 
 ## Context
-Your conversation is empty at the start of every batch (rule 54): the order is complete. `$QA_RUN_DIR` is the run
-folder; every path in the order is relative to it, and commands take it as `<run>`. Read
-`references/agent-device.md` before the first action of a batch; the other references when their topic comes up.
+Your conversation is empty at the start of every batch (rule 54): the order is complete. The order names the run
+folder; every path in the order is relative to it, and commands take it as `<run>`. Your working directory is the
+harness root. Read `references/agent-device.md` before the first action of a batch; the other references when their
+topic comes up. Run every `python3 qa.py ...` and `agent-device ...` command alone, exactly as written: no pipes,
+redirects (`2>&1`), `;`, `&&` or `$(...)`. Only the bare command runs outside the sandbox and reaches the device.
 
 ## Goal
 `<run>/<result_path>` from the order, valid against `config/exec-result.schema.json`, updated after every case, with

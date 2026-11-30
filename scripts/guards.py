@@ -33,6 +33,7 @@ NO_WORKAROUND = (" Do not reach the same result another way (a script, another t
                  "block and its reason in your result so the tester decides.")
 SHELL_META = re.compile(r"[;&|`$<>(){}\n]")
 HARNESS_ENTRY = re.compile(r"^python3 (qa\.py|scripts/[a-z_]+\.py)(\s|$)")
+EXCLUDED_ENTRY = re.compile(r"^(python3 (qa\.py|scripts/[a-z_]+\.py)|agent-device)(\s|$)")
 WRITE_HINT = re.compile(r"(>|\btee\b|\bsed\b.*\s-i|\bperl\b.*\s-i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bdd\b|\binstall\b|"
                         r"\bln\b|\bchmod\b|\btouch\b|python3?\s+-c|\bnode\s+-e|\bjq\b.*>|\bwrite_text\b|\bopen\()")
 KEYCHAIN = re.compile(r"\bsecurity\s+(find-generic-password|find-internet-password|dump-keychain|export|unlock-keychain|"
@@ -208,12 +209,32 @@ def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None, role: 
     return None
 
 
+def unquoted(command: str) -> str:
+    """The command with quoted text removed; inside double quotes `$` and backticks stay, because the shell expands them."""
+    command = re.sub(r"'[^']*'", "''", command)
+    return re.sub(r'"((?:[^"\\]|\\.)*)"', lambda m: '"' + "".join(c for c in m.group(1) if c in "$`") + '"', command)
+
+
 def is_harness_invocation(command: str) -> bool:
     command = command.strip()
-    return bool(HARNESS_ENTRY.match(command)) and not SHELL_META.search(command)
+    return bool(HARNESS_ENTRY.match(command)) and not SHELL_META.search(unquoted(command))
+
+
+def check_excluded_form(command: str) -> Decision | None:
+    """Sandbox exclusions match only the bare command (step 2 S4b, build step 3 rehearsal): a pipe, redirect or chain
+    runs `python3 qa.py` or `agent-device` inside the sandbox, where it cannot reach the device, the keychain or .local/."""
+    stripped = command.strip()
+    if EXCLUDED_ENTRY.match(stripped) and SHELL_META.search(unquoted(stripped)):
+        return deny("Run python3 qa.py ... and agent-device ... alone: no pipes, redirects (2>&1, > file), ;, && or $(...). "
+                    "The sandbox exclusion matches only the bare command; decorated, it runs sandboxed and cannot reach "
+                    "the device, the keychain or .local/. Read the output as it is.")
+    return None
 
 
 def check_bash(command: str, root: Path, role: str) -> Decision | None:
+    decision = check_excluded_form(command)
+    if decision:
+        return decision
     if KEYCHAIN.search(command):
         return deny("Reading the keychain from the shell is refused. Harness wrappers inject secrets into the test process (rule 9, rule 64).")
     if "--fork-session" in command:

@@ -38,6 +38,21 @@ def test_executors_may_drive_their_device(deployed, command):
     assert guards.pre_tool_use(payload, deployed, env) is None
 
 
+@pytest.mark.parametrize("command", ["python3 qa.py device network runs/x --platform android 2>&1 | tail -n 30",
+                                     "agent-device open com.app --session s 2>&1; echo exit=$?",
+                                     "python3 qa.py status runs/x && echo done", 'python3 qa.py exec skip r --reason "$(cat x)"'])
+def test_excluded_commands_must_run_bare(deployed, command):
+    for env in ({}, {"QA_ROLE": "exec-android"}):
+        payload, env = bash(command, env)
+        assert "Run python3 qa.py ... and agent-device ... alone" in guards.pre_tool_use(payload, deployed, env).reason
+
+
+def test_quoted_text_is_not_shell_syntax(deployed):
+    payload, env = bash('python3 qa.py exec skip runs/x --platform android --case L-aaaa01 --reason "mocks (build step 8); later"')
+    assert guards.pre_tool_use(payload, deployed, env) is None
+    assert guards.unquoted("a 'b|c' \"d $(e)\"") == "a '' \"$\""
+
+
 def test_stop_and_plan_reopening_ask_the_tester(deployed):
     for command in ("python3 qa.py stop runs/x", "python3 qa.py state reopen-plan runs/x --by T --reason r",
                     "python3 qa.py state budget-limits runs/x --by T --cost-usd 9"):

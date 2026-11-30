@@ -201,8 +201,7 @@ def prompt(run_dir: Path, role: str, order_md: str, root: Path = ROOT, herdr: He
     info = agent_info(herdr, role)
     if info["agent_status"] not in SETTLED:
         raise HarnessError(f"{role} is {info['agent_status']}; prompt only an idle pane (a blocked pane waits for the tester)")
-    order_path = (run_dir / order_md).relative_to(Path(root).resolve()) if (run_dir / order_md).is_relative_to(Path(root).resolve()) \
-        else run_dir / order_md
+    order_path = run_dir / order_md  # absolute: a pane's environment may name another folder (build step 3 rehearsal)
     cache = {"role": role, "run_dir": str(run_dir), "batch_id": batch["id"], "order": order_md, "result": batch["result"],
              "limits": batch.get("limits") or {}, "prompted_at": iso(), "session_id": info["session_id"]}
     pane_cache(root, role).parent.mkdir(parents=True, exist_ok=True)
