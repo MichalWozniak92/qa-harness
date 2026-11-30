@@ -755,9 +755,13 @@
           "minimum": 0
         },
         "context_threshold_pct": {
-          "type": "integer",
+          "type": "number",
           "minimum": 10,
           "maximum": 95
+        },
+        "context_threshold_tokens": {
+          "type": "integer",
+          "minimum": 10000
         }
       }
     },
