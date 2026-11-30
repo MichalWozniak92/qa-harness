@@ -4,6 +4,24 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.2.2 (2026-11-30, build step 3 in progress: execution in herdr panes, automation first)
+
+- herdr panes without a model in between: `qa.py herdr start|clear|prompt|wait-any|interrupt|close|notify|read|start-manual`
+  (`scripts/herdr_ctl.py`, `scripts/herdr_ctl.sh`); `/clear` is verified by a new session ID; wait-any reads the herdr
+  event socket (polling as plan B) and enforces the batch time and cost limits from outside the pane.
+- Execution queue and orders: `qa.py exec plan|next|order|validate|maestro|skip|finalize|quick-stop`, orders with
+  carry_over and the run folder path, validated against the template sections and automation first (gate 21).
+- Devices: `qa.py device list|health|reserve|release|stay-awake|boot-check|shot|tree|record|note|proxy|proxy-confirm|network`;
+  health in doctor (gate 28), baseline boot (gate 3), device-session-<platform>.json with every changed setting; proxy
+  methods `system` and `app_debug_menu` (gate 5).
+- `automation/index.json` from Maestro flow headers (`qa.py automation index|diff`), Maestro runs full and prefix,
+  execution ledger rows (unverified until build step 5), artifact collector (`qa.py collect`), `qa.py image prep`.
+- `qa.py envcheck` (gate 31), `qa.py provenance` (gate 2), `qa.py manual` for the exec-manual pane, `qa.py status`,
+  `qa.py stop`, `qa.py resume`, `qa.py cleanup-check` (gate 12), `qa.py state reopen-plan|budget-limits`.
+- Guards: device command policy, excluded commands only bare, images only from prepped/, batch limits with a token
+  cap (`context_threshold_tokens`), pane sessions counted in the run budget; print jobs stop at subscription limits.
+- `exec-android` and `provenance` definitions, `qa-exec-mobile` skill, `/qa-ticket` steps 4 and 7.
+
 ## 0.2.1 (2026-11-29)
 
 - Prompt suggestions on: project settings set `promptSuggestionEnabled: true` and no longer set `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` (the tester's decision; replaces section 14's "suggestions off").
