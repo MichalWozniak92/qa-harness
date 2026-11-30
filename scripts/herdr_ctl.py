@@ -349,7 +349,11 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
         return {"event": "none", "detail": "no open panes in this run"}
     by_pane = {p["pane_id"]: p for p in panes}
     agents = [p for p in panes if p["kind"] == "agent"]
+    scripts_ = [p for p in panes if p["kind"] == "script"]
     started = time.monotonic()
+    finished = _script_done(run_dir, run, scripts_)
+    if finished:
+        return finished
     for pane in agents:  # an event before the subscription would be lost: read the current state first
         status = agent_info(herdr, pane["role"])["agent_status"]
         if status == "blocked" or (status in SETTLED and pane_cache(root, pane["role"]).is_file()
@@ -383,6 +387,9 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
                         status = agent_info(herdr, agent["role"])["agent_status"]
                         if status in SETTLED | {"blocked"}:
                             return _settled_event(run_dir, root, agent["role"], status)
+            finished = _script_done(run_dir, run, scripts_)
+            if finished:
+                return finished
             for agent in agents:
                 reason = limit_exceeded(root, agent["role"], herdr)
                 if reason:
@@ -391,6 +398,20 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
         if client is not None:
             client.close()
     return {"event": "timeout", "waited_ms": timeout_ms}
+
+
+def _script_done(run_dir: Path, run: dict, panes: list[dict]) -> dict | None:
+    """A script pane (exec-manual) is done when its batch result has the completion marker manual_run.py writes; the
+    pane's exit event alone was missed in the first demo (two wait-any timeouts after the tester had finished)."""
+    from scripts.manual_run import done_marker
+    for pane in panes:
+        for batch in run.get("batches", []):
+            if batch["executor"] == "exec-manual" and batch.get("result") and batch["status"] in {"ordered", "running"}:
+                result = Path(run_dir) / batch["result"]
+                if done_marker(result).is_file():
+                    return {"event": "done", "role": pane["role"], "status": "script finished", "result": batch["result"],
+                            "result_exists": result.is_file()}
+    return None
 
 
 def _batch_running(run: dict, batch_id: str) -> bool:

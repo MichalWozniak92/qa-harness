@@ -108,8 +108,9 @@ For expected results only the requirements registry (rule 58).
      7. `python3 qa.py exec quick-stop <run> <batch>` (gate 18): a failed critical case stops the queue until the tester
         decides. Show `python3 qa.py status <run>` to the tester at every batch boundary.
    - The tester's batch (exec-manual) runs after the last agent batch of the platform: `python3 qa.py exec order` for it,
-     then `python3 qa.py herdr start-manual <run> --batch <id>`; the tester answers in that pane; wait with `wait-any`
-     (event `exited`), then merge `results/exec-manual-<p>-b<n>.json`.
+     then `python3 qa.py herdr start-manual <run> --batch <id>`; tell the tester in Polish what the pane needs (the
+     command prints the keys: evidence first, then the verdict; TalkBack or other device settings the tester switches
+     himself); wait with `wait-any` (event `done` when the script finished), then merge `results/exec-manual-<p>-b<n>.json`.
    - Interruptions: `python3 qa.py stop <run>` is the kill switch (also from a second terminal); after a broken session
      `python3 qa.py resume <run>` lists what to check and clean first, and only then what to repeat (rule 60).
    `python3 qa.py state step <run> execute --status done --note "<counts per platform, limitations>"`.

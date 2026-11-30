@@ -202,6 +202,8 @@ def note(run_dir: Path, platform: str, key: str, before: str | None, after: str 
             raise HarnessError(f"{key} was never recorded as changed; record the change first")
         entry = {"key": key, "before": before, "after": after, "restored": False, "by": by, "at": iso(), "restored_at": None}
         session["settings"].append(entry)
+    elif not restored and after is not None:
+        entry.update(after=after, by=by, at=iso())  # a later change of the same key: keep the first "before"
     if restored:
         entry.update(restored=True, restored_at=iso())
     if text:

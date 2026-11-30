@@ -297,3 +297,25 @@ def test_build_queue_picks_lifted_cases_again(exec_run, deployed):
 def test_execution_needs_an_accepted_plan(run_dir, deployed):
     with pytest.raises(HarnessError, match="accepted plan"):
         exec_queue.build_queue(run_dir, deployed)
+
+
+def test_blocked_before_any_try_and_mocked_data_merge(exec_run, deployed, reserved):
+    exec_queue.build_queue(exec_run, deployed)
+    exec_queue.write_order(exec_run, "android-b1", deployed)
+    shot = exec_run / "screenshots/L-aaaa01-x-pass.png"
+    shot.write_bytes(b"png")
+    now = iso()
+    blocked = {"id": "L-aaaa02", "status": "BLOCKED", "executed_by": "agent", "attempts": [], "evidence": [],
+               "reason": "the HTTP 500 rule is not prepared", "unblock": "a qa- Proxyman rule (build step 8)"}
+    mocked = dict(_case("L-aaaa01", by="maestro", evidence=["screenshots/L-aaaa01-x-pass.png"]), data_mode="Mocked FE")
+    mocked["attempts"][0]["first_failure_step"] = 2
+    write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[mocked, blocked]))
+    outcome = state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
+    assert outcome["ledger_rows"] == 1
+    scenarios = {s["id"]: s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]}
+    assert scenarios["L-aaaa01"]["data_mode"] == "Mocked FE" and "timing" not in scenarios["L-aaaa02"]
+    empty_pass = _case("L-aaaa01", evidence=["screenshots/L-aaaa01-x-pass.png"])
+    empty_pass["attempts"] = []
+    write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[empty_pass]))
+    with pytest.raises(HarnessError, match="fewer than 1"):
+        state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)

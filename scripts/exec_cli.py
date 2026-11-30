@@ -145,7 +145,11 @@ def cmd_herdr(args) -> int:
         _print(herdr_ctl.start(run_dir, args.role, ROOT, retest=args.retest, from_pane=args.pane))
     elif op == "start-manual":
         command = f"python3 qa.py manual {run_dir} --batch {args.batch}"
-        _print(herdr_ctl.start_script(run_dir, "exec-manual", command, ROOT, from_pane=args.pane))
+        result = herdr_ctl.start_script(run_dir, "exec-manual", command, ROOT, from_pane=args.pane)
+        result["tell_the_tester"] = ("The exec-manual pane shows each case; answer with one letter after '>': "
+                                     "c screenshot, r start/stop recording, p PASS, f FAIL, b BLOCKED, s skip, o note, q stop. "
+                                     "A PASS needs a screenshot or recording. The pane closes itself at the end.")
+        _print(result)
     elif op == "clear":
         _print(herdr_ctl.clear(run_dir, args.role, ROOT))
     elif op == "prompt":
@@ -258,8 +262,10 @@ def cmd_manual(args) -> int:
 def cmd_image(args) -> int:
     from scripts import image_prep
     run_dir = _run(args.run)
-    print(image_prep.prep(run_dir, Path(args.file) if Path(args.file).is_absolute() else run_dir / args.file,
-                          args.max, args.crop).relative_to(run_dir))
+    source = Path(args.file)
+    if not source.is_absolute():  # relative to the run folder, or to the harness root (rehearsal: doubled run path)
+        source = run_dir / source if (run_dir / source).exists() or not (ROOT / source).exists() else ROOT / source
+    print(image_prep.prep(run_dir, source, args.max, args.crop).relative_to(run_dir))
     return 0
 
 

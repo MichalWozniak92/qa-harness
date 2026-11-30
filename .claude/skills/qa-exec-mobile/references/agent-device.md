@@ -12,6 +12,9 @@ the local adb server and its daemon.
 - End the batch that has cleanup with `agent-device close --session <name>`.
 
 ## Loop
+- Refs belong to one snapshot generation: after a `--settle` diff or a `python3 qa.py device tree` call the earlier
+  refs are superseded ("needs a complete snapshot", "minted from a superseded snapshot generation"); run
+  `snapshot -i` before the next press by ref (first demo).
 - Act with `press|click|fill|longpress <target> --settle` or `scroll <dir> --settle`, `back --settle`: the command waits
   for a quiet UI and prints the diff. Continue from the diff; run `snapshot -i` only when the diff lacks the next target
   or did not settle. `--level digest` keeps answers short.

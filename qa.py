@@ -291,6 +291,11 @@ def cmd_passthrough(args) -> int:
 
 def cmd_validate(args) -> int:
     rest = list(args.rest)
+    if rest and not rest[0].startswith("-") and not Path(rest[0]).exists():
+        try:  # a run ID or ticket key instead of the run folder path (first demo of build step 3)
+            rest[0] = str(run_folder.resolve_run(ROOT, rest[0]))
+        except HarnessError:
+            pass
     if args.kind == "test-plan":
         return _module_main("scripts.render_test_plan", ["validate", "--plan", *rest])
     return _module_main(VALIDATE[args.kind], rest)

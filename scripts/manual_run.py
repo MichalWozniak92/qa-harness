@@ -72,6 +72,9 @@ def run(run_dir: Path, batch_id: str, root: Path = ROOT, prompt_fn=input, out=pr
     schema = read_json(Path(root) / "config/exec-result.schema.json")
     out(f"Tester batch {batch_id}: {len(order['cases'])} cases on {session['device']['model']} "
         f"(Android {session['device']['os_version']}), build {order['build']}.")
+    out("For each case: prepare the preconditions, do the steps on the phone, then answer after '>' with one letter. "
+        "Evidence first (c screenshot, r recording), then the verdict (p, f, b, s). A PASS without evidence becomes "
+        "INCONCLUSIVE. " + HELP)
     stopped = False
     for case in order["cases"]:
         if case["id"] in done:
@@ -154,6 +157,11 @@ def run(run_dir: Path, batch_id: str, root: Path = ROOT, prompt_fn=input, out=pr
             out(f"(artifacts not collected: {exc})")
         out(f"{case['id']}: {status}")
     write_json_atomic(result_path, result)
+    done_marker(result_path).write_text(iso() + "\n", encoding="utf-8")  # wait-any sees the end without the pane
     out("")
-    out(f"Done: {result_path.relative_to(run_dir)}. The superagent merges it; you can close this pane.")
+    out(f"Done: {result_path.relative_to(run_dir)}. The superagent merges it; this pane closes now.")
     return result
+
+
+def done_marker(result_path: Path) -> Path:
+    return Path(result_path).with_name(f".{Path(result_path).stem}.done")

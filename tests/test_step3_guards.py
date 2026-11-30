@@ -145,3 +145,19 @@ def test_print_jobs_stop_at_the_subscription_limit():
     def other(argv, **kw):
         return subprocess.CompletedProcess(argv, 1, json.dumps({"is_error": True, "result": "tool failed", "subtype": "error_during_execution"}), "")
     assert claude_print.run("haiku", "x", "y", None, 0.1, runner=other).subtype == "error_during_execution"
+
+
+def test_post_write_validation_covers_batch_results_and_executor_orders(exec_run, deployed):
+    from scripts import validate_written
+    bad = exec_run / "results/exec-android-b2.json"
+    bad.write_text(json.dumps({"schema_version": 1}))
+    assert any("missing required" in e for e in validate_written.validate(bad, deployed))
+    manual = exec_run / "results/exec-manual-android-b3.json"
+    manual.write_text("{}")
+    assert validate_written.validate(manual, deployed)
+    role_order = exec_run / "orders/requirements-1.md"
+    role_order.write_text("# Order requirements-1\n")
+    assert validate_written.validate(role_order, deployed) == []  # hand-written role orders are not executor orders
+    exec_order = exec_run / "orders/exec-android-b1.md"
+    exec_order.write_text("# Order\n")
+    assert validate_written.validate(exec_order, deployed)  # validate_orders.py runs as a file and reports the twin

@@ -107,6 +107,8 @@ def test_manual_run_guides_the_tester_and_writes_the_result(exec_run, deployed, 
     assert case["status"] == "PASS" and case["executed_by"] == "tester" and len(case["evidence"]) == 2
     assert case["observed"] == "TalkBack read all three" and result["executor"] == "exec-manual"
     assert (exec_run / "results/exec-manual-android-b3.json").is_file() and any("Expected:" in line for line in out)
+    assert manual_run.done_marker(exec_run / "results/exec-manual-android-b3.json").is_file()
+    assert any("Evidence first" in line for line in out)
     assert (exec_run / "artifacts/L-aaaa04/collector-summary.json").is_file()
     state.merge_result(exec_run, exec_run / "results/exec-manual-android-b3.json", deployed)
     scenario = state.load(exec_run, "run-results.json", deployed)["scenarios"][0]

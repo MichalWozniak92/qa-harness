@@ -183,3 +183,19 @@ def test_session_cost_reads_the_pane_transcript(deployed, tmp_path, monkeypatch)
         "id": "m1", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 1_000_000, "output_tokens": 0}}}) + "\n")
     assert herdr_ctl._session_cost(deployed, "s-9") == pytest.approx(2.0)
     assert herdr_ctl._session_cost(deployed, None) == 0.0 and herdr_ctl._session_cost(deployed, "nope") == 0.0
+
+
+def test_wait_any_sees_the_manual_script_finish(ordered, deployed):
+    from scripts import manual_run
+    state.update_batch(ordered, "android-b1", {"status": "done"}, deployed)
+    state.update_batch(ordered, "android-b2", {"status": "done"}, deployed)
+    exec_queue.write_order(ordered, "android-b3", deployed)
+    fake = FakeHerdr()
+    h = herdr(fake)
+    h.socket_path = lambda: None
+    herdr_ctl.start_script(ordered, "exec-manual", "python3 qa.py manual x --batch android-b3", deployed, h)
+    assert herdr_ctl.wait_any(ordered, 50, deployed, h, poll=0.01)["event"] == "timeout"
+    result = ordered / "results/exec-manual-android-b3.json"
+    manual_run.done_marker(result).write_text("t")
+    event = herdr_ctl.wait_any(ordered, 50, deployed, h, poll=0.01)
+    assert event["event"] == "done" and event["role"] == "exec-manual" and not event["result_exists"]

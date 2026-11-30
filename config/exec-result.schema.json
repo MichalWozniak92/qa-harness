@@ -3,26 +3,78 @@
   "title": "results/exec-<role>.json: result of one executor batch (brief section 7). Merged into run-results.json by qa.py state.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "run_id", "batch", "executor", "platform", "device", "cases", "returned", "carry_over", "usage"],
+  "required": [
+    "schema_version",
+    "run_id",
+    "batch",
+    "executor",
+    "platform",
+    "device",
+    "cases",
+    "returned",
+    "carry_over",
+    "usage"
+  ],
   "$defs": {
-    "status": {"enum": ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE"]},
-    "timestamp": {"type": "string", "format": "date-time"}
+    "status": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "BLOCKED",
+        "INCONCLUSIVE",
+        "NOT_RUN",
+        "NOT_APPLICABLE"
+      ]
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    }
   },
   "properties": {
-    "schema_version": {"const": 1},
-    "run_id": {"type": "string"},
-    "batch": {"type": "integer", "minimum": 1},
-    "executor": {"type": "string", "pattern": "^exec-(ios|android|web|api|manual|auto)$"},
-    "platform": {"enum": ["ios", "android", "web", "api"]},
+    "schema_version": {
+      "const": 1
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "batch": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "executor": {
+      "type": "string",
+      "pattern": "^exec-(ios|android|web|api|manual|auto)$"
+    },
+    "platform": {
+      "enum": [
+        "ios",
+        "android",
+        "web",
+        "api"
+      ]
+    },
     "device": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "os_version", "build"],
+      "required": [
+        "name",
+        "os_version",
+        "build"
+      ],
       "properties": {
-        "name": {"type": "string"},
-        "os_version": {"type": "string"},
-        "build": {"type": "string"},
-        "browser": {"type": "string"}
+        "name": {
+          "type": "string"
+        },
+        "os_version": {
+          "type": "string"
+        },
+        "build": {
+          "type": "string"
+        },
+        "browser": {
+          "type": "string"
+        }
       }
     },
     "cases": {
@@ -30,41 +82,217 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "status", "executed_by", "attempts", "evidence"],
+        "required": [
+          "id",
+          "status",
+          "executed_by",
+          "attempts",
+          "evidence"
+        ],
         "properties": {
-          "id": {"type": "string", "pattern": "^L-[0-9a-f]{6,12}$"},
-          "status": {"$ref": "#/$defs/status"},
-          "subtype": {"type": "string"},
-          "reason": {"type": "string"},
-          "unblock": {"type": "string"},
-          "executed_by": {"enum": ["agent", "maestro", "playwright", "api-framework", "tester"]},
+          "id": {
+            "type": "string",
+            "pattern": "^L-[0-9a-f]{6,12}$"
+          },
+          "status": {
+            "$ref": "#/$defs/status"
+          },
+          "subtype": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "unblock": {
+            "type": "string"
+          },
+          "executed_by": {
+            "enum": [
+              "agent",
+              "maestro",
+              "playwright",
+              "api-framework",
+              "tester"
+            ]
+          },
           "attempts": {
             "type": "array",
-            "minItems": 1,
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["start", "end", "status"],
+              "required": [
+                "start",
+                "end",
+                "status"
+              ],
               "properties": {
-                "start": {"$ref": "#/$defs/timestamp"},
-                "end": {"$ref": "#/$defs/timestamp"},
-                "status": {"$ref": "#/$defs/status"},
-                "first_failure_step": {"type": "string"},
-                "retry": {"type": "boolean"}
+                "start": {
+                  "$ref": "#/$defs/timestamp"
+                },
+                "end": {
+                  "$ref": "#/$defs/timestamp"
+                },
+                "status": {
+                  "$ref": "#/$defs/status"
+                },
+                "first_failure_step": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ],
+                  "description": "Number or name of the first step that failed"
+                },
+                "retry": {
+                  "type": "boolean"
+                }
               }
             }
           },
-          "evidence": {"type": "array", "items": {"type": "string", "pattern": "^[^/][^\\\\]*$"}},
-          "observed": {"type": "string"},
-          "automation_candidate": {"type": "boolean"},
-          "automation_candidate_reason": {"type": "string"}
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[^/][^\\\\]*$"
+            }
+          },
+          "observed": {
+            "type": "string"
+          },
+          "automation_candidate": {
+            "type": "boolean"
+          },
+          "automation_candidate_reason": {
+            "type": "string"
+          },
+          "data_mode": {
+            "enum": [
+              "Live",
+              "Mocked FE",
+              "Mixed"
+            ],
+            "description": "Mocked FE when a Proxyman rule or mock answered the case's requests (rule 4)"
+          }
         },
         "allOf": [
-          {"if": {"properties": {"status": {"enum": ["PASS", "FAIL"]}}}, "then": {"properties": {"evidence": {"minItems": 1}}}},
-          {"if": {"properties": {"status": {"enum": ["BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE"]}}}, "then": {"required": ["reason"]}},
-          {"if": {"properties": {"status": {"const": "BLOCKED"}}}, "then": {"required": ["unblock"]}},
-          {"if": {"properties": {"status": {"const": "INCONCLUSIVE"}}}, "then": {"required": ["subtype"], "properties": {"subtype": {"enum": ["no_evidence", "clarification_needed"]}}}},
-          {"if": {"properties": {"status": {"const": "NOT_RUN"}}}, "then": {"required": ["subtype"], "properties": {"subtype": {"enum": ["out_of_scope", "over_budget", "over_time", "batch_limit", "skipped_by_tester"]}}}}
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "PASS",
+                    "FAIL"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "evidence": {
+                  "minItems": 1
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "BLOCKED",
+                    "INCONCLUSIVE",
+                    "NOT_RUN",
+                    "NOT_APPLICABLE"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "reason"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "BLOCKED"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "unblock"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "INCONCLUSIVE"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "subtype"
+              ],
+              "properties": {
+                "subtype": {
+                  "enum": [
+                    "no_evidence",
+                    "clarification_needed"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "NOT_RUN"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "subtype"
+              ],
+              "properties": {
+                "subtype": {
+                  "enum": [
+                    "out_of_scope",
+                    "over_budget",
+                    "over_time",
+                    "batch_limit",
+                    "skipped_by_tester"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "PASS",
+                    "FAIL",
+                    "INCONCLUSIVE"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "attempts": {
+                  "minItems": 1
+                }
+              }
+            }
+          }
         ]
       }
     },
@@ -73,19 +301,47 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "reason"],
-        "properties": {"id": {"type": "string"}, "reason": {"type": "string"}}
+        "required": [
+          "id",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
       }
     },
-    "carry_over": {"type": "array", "items": {"type": "string"}},
+    "carry_over": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "usage": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "minutes": {"type": "number", "minimum": 0},
-        "tool_calls": {"type": "integer", "minimum": 0},
-        "cost_usd": {"type": "number", "minimum": 0},
-        "context_pct": {"type": "number", "minimum": 0, "maximum": 100}
+        "minutes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tool_calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "context_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
       }
     }
   }

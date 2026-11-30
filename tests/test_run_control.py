@@ -100,6 +100,17 @@ def test_qa_cli_step3_commands(running, deployed, monkeypatch, capsys):
     assert qa.main(["exec", "finalize", str(run_dir), "android-b1", "--reason", "stopped"]) == 0
     capsys.readouterr()
     assert qa.main(["image", "prep", str(run_dir), "missing.png"]) == 2
+    from scripts import image_prep
+    seen = []
+    monkeypatch.setattr(image_prep, "prep", lambda run, source, *a: seen.append(source) or run / "prepped/x.png")
+    shot = run_dir / "screenshots/L-aaaa01-x-s1.png"
+    shot.write_bytes(b"png")
+    relative_to_root = str(shot.relative_to(deployed))
+    assert qa.main(["image", "prep", str(run_dir), relative_to_root]) == 0 and seen[-1] == deployed / relative_to_root
+    assert qa.main(["image", "prep", str(run_dir), "screenshots/L-aaaa01-x-s1.png"]) == 0 and seen[-1] == shot
+    capsys.readouterr()
+    qa.main(["validate", "testcases", run_dir.name])  # a run ID resolves to the run folder (the validator uses the real root)
+    assert "No such file" not in capsys.readouterr().err
     monkeypatch.setattr(run_control, "resume", lambda run, root: {"run_id": "r", "status": "stopped", "stop": None,
                                                                    "facts": [], "actions": ["cleanup android first"]})
     assert qa.main(["resume", str(run_dir)]) == 0 and "1. cleanup android first" in capsys.readouterr().out

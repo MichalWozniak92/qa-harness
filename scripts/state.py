@@ -419,16 +419,19 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
                 status = "INCONCLUSIVE"
                 item = dict(item, subtype="no_evidence", reason=f"evidence files missing: {', '.join(missing[:3])}")
                 downgraded.append(item["id"])
-            start, end = item["attempts"][0]["start"], item["attempts"][-1]["end"]
+            attempts = item["attempts"]  # empty only for BLOCKED, NOT_RUN or NOT_APPLICABLE before any try
+            start, end = (attempts[0]["start"], attempts[-1]["end"]) if attempts else (None, None)
             scenario.update({
                 "title": case["title"], "classification": case["classification"], "status": status,
-                "status_source": "executor", "final": False, "data_mode": scenario.get("data_mode", "Live"),
+                "status_source": "executor", "final": False,
+                "data_mode": item.get("data_mode") or scenario.get("data_mode", "Live"),
                 "assertion_scope": case["assertion_scope"], "evidence": item["evidence"],
                 "executed_by": item["executed_by"], "automation_status": case["automation"],
                 "build": result["device"]["build"], "batch": result["batch"], "expected": case["expected"],
-                "timing": {"start": start, "end": end, "attempts": len(item["attempts"]),
-                           "minutes": round(max(0.0, (parse_iso(end) - parse_iso(start)).total_seconds() / 60), 1)},
             })
+            if attempts:
+                scenario["timing"] = {"start": start, "end": end, "attempts": len(attempts),
+                                      "minutes": round(max(0.0, (parse_iso(end) - parse_iso(start)).total_seconds() / 60), 1)}
             if case["classification"] == "requirement":
                 scenario["requirement_id"] = case["basis"]
             scenario.pop("preset_source", None)  # an executed result is never a preset again
@@ -439,7 +442,7 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
                     scenario.pop(key)
             if status == "FAIL" and run["first_failure"] is None:
                 attempt = item["attempts"][-1]
-                run["first_failure"] = {"case_id": item["id"], "step": attempt.get("first_failure_step", "unknown"),
+                run["first_failure"] = {"case_id": item["id"], "step": str(attempt.get("first_failure_step", "unknown")),
                                         "at": attempt["end"]}
             if status in EXECUTED:
                 ledger_rows.append({"case_id": item["id"], "executed_at": end, "build": result["device"]["build"],

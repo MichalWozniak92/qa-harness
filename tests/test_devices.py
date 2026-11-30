@@ -98,6 +98,8 @@ def test_settings_evidence_boot_and_release(exec_run, deployed, monkeypatch):
     entry = devices.stay_awake(exec_run, "android", True, deployed, fake)
     assert entry["before"] == "0" and entry["after"] == "7" and fake.settings["stay_on_while_plugged_in"] == "7"
     devices.note(exec_run, "android", "pref:order_updates", "on", "off", root=deployed)
+    again = devices.note(exec_run, "android", "pref:order_updates", "off", "partly", root=deployed)
+    assert again["before"] == "on" and again["after"] == "partly"  # the first "before" stays (demo: re-notes were lost)
     with pytest.raises(HarnessError, match="never recorded"):
         devices.note(exec_run, "android", "other", None, None, restored=True, root=deployed)
     boot = devices.boot_check(exec_run, "android", deployed, fake, wait=0)

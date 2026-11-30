@@ -11,7 +11,11 @@ Checks the Markdown order and its JSON twin:
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
+
+if __package__ in (None, ""):  # the post-write hook runs this file directly
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.common import ROOT, read_json
 from scripts.jsonschema_lite import validate
@@ -64,3 +68,19 @@ def check(run_dir: Path, order_md: Path, root: Path = ROOT) -> list[str]:
         if not order["limits"].get(key):
             problems.append(f"limit {key} is missing (rule 65)")
     return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`validate_orders.py <run>/orders/exec-<...>.md`: the post-write hook's entry (gate 21)."""
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 1:
+        print("usage: validate_orders.py <run>/orders/exec-<name>.md", file=sys.stderr)
+        return 2
+    order = Path(args[0]).resolve()
+    problems = check(order.parent.parent, order, ROOT)
+    print("\n".join(problems) or "order OK (gate 21)")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

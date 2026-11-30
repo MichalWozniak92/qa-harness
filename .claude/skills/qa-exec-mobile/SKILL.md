@@ -65,8 +65,17 @@ expectation (rule 63).
    - **Failure.** Before FAIL repeat the case once from a clean starting state, same device and data. Both attempts go
      into `attempts[]` (`retry: true` on the second). PASS on the retry stays FAIL with "non-reproducible, 1 of 2
      attempts" in `observed` (brief section 8).
+   - **Setup you cannot do.** Before step 1 check that every setup item of the case is done or doable by you: a
+     Proxyman rule, an API call, a network condition or a second device that the order does not say is prepared is
+     not doable. Such a case is BLOCKED with `attempts: []` and what unblocks it; never execute it without its setup,
+     because the result would not test the case (first demo: an HTTP 500 case ran without its rule and reported a
+     false FAIL).
    - **Blocked.** Try alternatives first (other path, existing data, reversible setup); then BLOCKED with the attempts
      and what unblocks it (rule 10). Unclear or contradictory expected result: INCONCLUSIVE `clarification_needed`.
+   - **Mocked responses.** When a Proxyman rule or mock answered the case's requests, set `data_mode: "Mocked FE"` on
+     the case (rule 4); otherwise leave it out (Live).
+   - **Proxy after a launch.** When the order's proxy instructions say the setting resets on an app restart, check it
+     again after every launch (a Maestro run launches the app) before a step that needs the capture.
    - **State you change.** A record the app creates: right away `python3 qa.py state record <run> --key <id>-<n>
      --type <type> --case <id> --state created --id <app id>` with the marker `qa-<run_id>` in a free-text field when
      the app allows it (rule 60). An account preference or debug switch: `python3 qa.py device note <run> --platform
@@ -99,8 +108,10 @@ from the app.
 ## Definitions
 - Result file fields: `run_id`, `batch`, `executor`, `platform`, `device` (`name`, `os_version`, `build` from the
   order), `cases[]` (`id`, `status`, `subtype`, `reason`, `unblock`, `executed_by`, `attempts[]` with `start`, `end`,
-  `status`, `first_failure_step`, `retry`, `evidence[]` paths relative to the run folder, `observed`,
-  `automation_candidate`), `returned[]` (`id`, `reason`), `carry_over[]`, `usage`.
+  `status`, `first_failure_step` (the step number as text, e.g. "2"), `retry`; empty only for BLOCKED, NOT_RUN or
+  NOT_APPLICABLE before any try), `evidence[]` paths relative to the run folder, `observed`, `data_mode`,
+  `automation_candidate`), `returned[]` (`id`, `reason`), `carry_over[]`, `usage`. The post-write hook checks the file
+  against the schema at once: fix what it reports before you go on.
 - Status dictionary: PASS, FAIL, BLOCKED (with `unblock`), INCONCLUSIVE (`no_evidence` | `clarification_needed`),
   NOT_RUN (`out_of_scope` | `over_budget` | `over_time` | `batch_limit` | `skipped_by_tester`), NOT_APPLICABLE.
 

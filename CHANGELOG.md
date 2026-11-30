@@ -4,6 +4,22 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.2.7 (2026-11-30, build step 3: fixes from the first real execution)
+
+- The post-write hook validates batch results (`results/exec-<executor>-b<n>.json`, `exec-manual-<platform>-b<n>.json`) at
+  once in the pane and runs `validate_orders.py` only on executor orders (hand-written role orders are no longer sent
+  to it; the script got its entry point).
+- Executor results: `first_failure_step` may be a number, `attempts` may be empty for BLOCKED, NOT_RUN and
+  NOT_APPLICABLE before any try, an optional `data_mode` (Mocked FE when a Proxyman rule answered) reaches
+  run-results.json.
+- The executor skill: a case whose setup the executor cannot do (a Proxyman rule, an API call, a network condition) is
+  BLOCKED, never executed without it; refs are refreshed after a settle diff or a tree capture; the proxy is checked again
+  after every app launch when it resets on restart.
+- `wait-any` ends when the exec-manual script writes its completion marker (two timeouts in the demo); `qa.py herdr
+  start-manual` prints the keys to tell the tester; the script shows them at the start.
+- `qa.py device note` updates the value after a second change of the same key; `qa.py image prep` accepts paths relative
+  to the harness root; `qa.py validate` accepts a run ID or ticket key.
+
 ## 0.2.6 (2026-11-30, build step 3 in progress)
 
 - An `http_get` check in `env_dependencies` takes static `headers` (e.g. the tenant headers an API gateway requires on
