@@ -4,6 +4,10 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.2.4 (2026-11-30, build step 3 in progress)
+
+- `/qa-ticket` continues an active run of the ticket at its first unfinished step instead of starting a new run.
+
 ## 0.2.3 (2026-11-30, build step 3 in progress)
 
 - `qa.py automation propose <run>`: a plan revision with the automation status of every case from the index, merged

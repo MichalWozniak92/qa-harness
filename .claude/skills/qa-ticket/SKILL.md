@@ -13,7 +13,9 @@ yourself and never read raw API data.
 
 ## Context
 One ticket, one session (rule 34): refuse a second ticket until `/rename` and `/clear`. Everything that must
-survive is in the run folder `<artifact_root>/task-<KEY>/<run_id>/`; resume from `run.json`, not from memory.
+survive is in the run folder `<artifact_root>/task-<KEY>/<run_id>/`; resume from `run.json`, not from memory. When the
+ticket already has an active run, do not start another: `python3 qa.py state show <KEY>` and continue at its first step
+that is not `done` (after an interruption, `python3 qa.py resume <run>` first: cleanup before any repeat).
 Build step 3 delivers steps 1-4 and 7; step 5 (verification and report) and step 6 (maintenance) arrive in build step
 5, so executor results stay unverified (ledger rows `verified: false`). Execution needs herdr: check it with
 `python3 qa.py herdr check` before step 4 and refuse to execute outside herdr.
