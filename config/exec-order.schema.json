@@ -297,6 +297,9 @@
         "string",
         "null"
       ]
+    },
+    "run_path": {
+      "type": "string"
     }
   }
 }

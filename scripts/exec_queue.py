@@ -182,6 +182,7 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
                   "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target")) if proxy["method"] == "app_debug_menu" else None},
         "accounts": [], "notes": list(notes or []),
         "previous_result": previous["result"] if previous else None,
+        "run_path": _run_path(run_dir, root),
     }
     stem = f"orders/{Path(order['result_path']).stem}"
     write_json_atomic(run_dir / f"{stem}.json", order)
@@ -195,10 +196,17 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
     return order
 
 
+def _run_path(run_dir: Path, root: Path) -> str:
+    run_dir, root = Path(run_dir).resolve(), Path(root).resolve()
+    return run_dir.relative_to(root).as_posix() if run_dir.is_relative_to(root) else str(run_dir)
+
+
 def render_order(order: dict) -> str:
+    run = order.get("run_path") or "<run>"
     lines = [f"# Order {order['batch_id']} ({order['executor']})", "",
              "Execute this batch with the qa-exec-mobile skill. The JSON twin of this file has the same facts for scripts.", "",
              "## Device", "",
+             f"- Run folder: `{run}` (write `<run>` in commands as this path; files below are relative to it).",
              f"- Platform: {order['platform']}; device session: `{order['device_session']}` (device, build, proxy, settings).",
              f"- Application: `{order['app_id']}`, build {order['build']}.",
              f"- agent-device session: `{order['agent_device_session']}`" if order["agent_device_session"] else "- Device evidence: python3 qa.py manual (tester).",
@@ -241,7 +249,7 @@ def render_order(order: dict) -> str:
         "(python3 qa.py device note ... --restored, python3 qa.py device proxy-confirm ... --restored).",
         "- `python3 qa.py device stay-awake <run> --platform " + order["platform"] + " --off`; close the agent-device session."]
     lines += ["## Cleanup", ""] + cleanup + [""]
-    return "\n".join(lines)
+    return "\n".join(lines).replace("<run> --platform", f"{run} --platform")
 
 
 # --- interrupted batches ---------------------------------------------------------------------------
