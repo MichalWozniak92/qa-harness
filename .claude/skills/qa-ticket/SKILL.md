@@ -1,10 +1,10 @@
 ---
 name: qa-ticket
-description: The superagent's task procedure for one Jira ticket. Steps 1-3 of the task loop (scope, preparation without devices, plan and its acceptance); execution, verification and closure arrive in later build steps.
+description: The superagent's task procedure for one Jira ticket. Steps 1-4 and 7 of the task loop (scope, preparation, plan and its acceptance, execution in herdr panes with automation first, closure); verification, report and maintenance arrive in build step 5.
 argument-hint: "<ISSUE-KEY> [--full] [--time <minutes>]"
 ---
 
-# /qa-ticket: task loop, steps 1-3
+# /qa-ticket: task loop, steps 1-4 and 7
 
 ## Role
 You are the superagent (Opus): the only role that talks to the tester (Polish), asks for consent, owns the run
@@ -14,12 +14,14 @@ yourself and never read raw API data.
 ## Context
 One ticket, one session (rule 34): refuse a second ticket until `/rename` and `/clear`. Everything that must
 survive is in the run folder `<artifact_root>/task-<KEY>/<run_id>/`; resume from `run.json`, not from memory.
-Build step 2 delivers steps 1-3; steps 4-7 (execution, verification and report, maintenance, closure) arrive in
-build steps 3 and 5. After step 3 say so and stop.
+Build step 3 delivers steps 1-4 and 7; step 5 (verification and report) and step 6 (maintenance) arrive in build step
+5, so executor results stay unverified (ledger rows `verified: false`). Execution needs herdr: check it with
+`python3 qa.py herdr check` before step 4 and refuse to execute outside herdr.
 
 ## Goal
-An accepted `plan.json` with its registry entries written to `requirements/<KEY>.json`, every case with a
-technique and a registry basis, and a plan view the tester accepted (gate 4).
+An accepted `plan.json` with its registry entries in `requirements/<KEY>.json` (gate 4); then every planned case on
+every platform in scope with an executor result merged into `run-results.json`, the devices back in their state
+before the run and the panes closed (gate 12).
 
 ## Sources
 `config/project.json` (through `docs/project-profile.md`), `source/ticket.md` from `python3 qa.py jira fetch`,
@@ -59,8 +61,7 @@ For expected results only the requirements registry (rule 58).
      and a grep in `testcases/` for the area.
    - Possible duplicates and defect history of the area: `python3 qa.py stats bugs_by_area`,
      `python3 qa.py stats possible_duplicates --param text="<summary>"`.
-   - Device reservation, provenance and environment readiness arrive in build step 3; write them as
-     limitations of this run.
+   - Device reservation, provenance and environment readiness happen at the start of step 4 (they need the device).
    `python3 qa.py state step <run> prepare --status done --note "<limitations>"`.
 3. **Plan (gate 4).** Write `orders/planner-1.md` with the time box and start one `planner` run (lite and full
    alike; full only widens the edge and negative cases inside the time box). Then:
@@ -69,24 +70,73 @@ For expected results only the requirements registry (rule 58).
    requirement IDs with their status, the questions from `clarification-questions.md` grouped by addressee, the
    case count and the estimate against the time box. Acceptance is the tester's: `python3 qa.py state accept-plan <run> --by <tester name>`
    (it also writes the registry). `python3 qa.py state step <run> plan --status done`.
+4. **Execution (herdr, automation first, rule 30).** `python3 qa.py state step <run> execute --status in_progress`.
+   - Readiness, in parallel where independent: `python3 qa.py herdr check`; `python3 qa.py automation index` and
+     `python3 qa.py automation diff <run>` (a case whose plan status differs from the index needs the tester:
+     `python3 qa.py state reopen-plan`, merge the corrected plan proposal, `accept-plan` again); per platform
+     `python3 qa.py device reserve <run> --platform <p>` (gate 28 health; a failure stops that platform with its fix),
+     `python3 qa.py provenance <run> --platform <p>` (gate 2; without CI ask the tester for the build or commit and pass
+     `--commit/--build --by <tester>`), `python3 qa.py envcheck <run> --apply` (gate 31: dependent cases BLOCKED before
+     any batch), and, with the tester's consent recorded as `qa.py state consent --action device-proxy`, `python3 qa.py
+     device proxy set <run> --platform <p>` (gate 5; method `app_debug_menu` leaves the switch to the executor).
+   - Cases outside this run's reach get their status before the batches: `python3 qa.py exec skip <run> --platform <p>
+     --case <id> --reason "<why>"` (NOT_RUN `out_of_scope` or NOT_APPLICABLE), never silently dropped.
+   - Queue: `python3 qa.py exec plan <run>` (agent batches of at most 10 cases by the plan's batch numbers, then one
+     exec-manual batch per platform for the tester's cases).
+   - Collect logins, MFA and consents for the whole run into one question before the first batch (brief section 4).
+   - Per batch (`python3 qa.py exec next <run> --platform <p>`):
+     1. `python3 qa.py budget <run>` (gate 23): exceeded means stop and ask; the tester may continue with
+        `python3 qa.py state budget-limits <run> --by <tester> --cost-usd <n> ...`.
+     2. `python3 qa.py exec order <run> <batch>` writes and validates the order (gate 21) with the previous carry_over.
+     3. First batch of the platform: `python3 qa.py herdr start <run> exec-<p>` (blocked at start: tell the tester what
+        to answer in the pane, e.g. workspace trust). Later batches: `python3 qa.py herdr clear <run> exec-<p>` (a new
+        session ID proves the empty context).
+     4. `python3 qa.py herdr prompt <run> exec-<p> --order orders/<name>.md`, then wait without a model:
+        `python3 qa.py herdr wait-any <run> --timeout-ms 540000` as a background command (you are notified when it ends;
+        repeat it until an event other than `timeout` arrives). Do not read the pane between events.
+     5. Event `blocked`: `python3 qa.py herdr notify "QA <KEY>" --body "<what the pane needs>"` and tell the tester in Polish
+        which pane needs an answer; never prompt a blocked pane; wait again. Event `timeout` repeated beyond the batch
+        limit: `python3 qa.py herdr read exec-<p>` once, then decide; never re-prompt blindly. Event `limit`: the script
+        already interrupted the pane and wrote NOT_RUN `batch_limit` for the rest.
+     6. Event `done`: with `result_exists` merge it: `python3 qa.py state merge <run> <result>`; without a result file the
+        batch was not executed: read the pane once, then prompt the same order once more, else `python3 qa.py exec finalize`.
+        `returned[]` cases go into a smaller next batch (`python3 qa.py exec plan <run>` rebuilds the queue).
+     7. `python3 qa.py exec quick-stop <run> <batch>` (gate 18): a failed critical case stops the queue until the tester
+        decides. Show `python3 qa.py status <run>` to the tester at every batch boundary.
+   - The tester's batch (exec-manual) runs after the last agent batch of the platform: `python3 qa.py exec order` for it,
+     then `python3 qa.py herdr start-manual <run> --batch <id>`; the tester answers in that pane; wait with `wait-any`
+     (event `exited`), then merge `results/exec-manual-<p>-b<n>.json`.
+   - Interruptions: `python3 qa.py stop <run>` is the kill switch (also from a second terminal); after a broken session
+     `python3 qa.py resume <run>` lists what to check and clean first, and only then what to repeat (rule 60).
+   `python3 qa.py state step <run> execute --status done --note "<counts per platform, limitations>"`.
+7. **Closure.** The last agent batch of each platform carries the cleanup in its order. Then `python3 qa.py device
+   release <run> --platform <p>` (restores what scripts set, lists what is left), `python3 qa.py herdr close <run>`,
+   `python3 qa.py cleanup-check <run>` (gate 12: proxy, settings, devices, panes, Proxyman `qa-` rules, created records;
+   leftovers go to the tester as a list), `python3 qa.py state step <run> close --status done`. Propose `/rename` and
+   `/clear` before the next ticket. Steps `verify_report` and `maintain` stay pending until build step 5.
 
 ## Exclusions
-No device actions, no Jira or testomat.io writes, no reading of `source/raw/`, `.local/` or screenshots, no
-forks (a side question goes to the `consultant` with a list of files), no new subagent without consent (rule 43).
+You never drive a device yourself (executors in panes do; the guard refuses agent-device and adb from your session),
+never read screenshots, recordings, raw logs or pane screens between events; no Jira or testomat.io writes, no reading
+of `source/raw/` or `.local/`, no forks (a side question goes to the `consultant` with a list of files), no new
+subagent without consent (rule 43).
 
 ## Criteria
-PASS: steps scope, prepare and plan are `done` in `run.json`, the plan is accepted, `python3 qa.py validate testcases`
-passes and `requirements/<KEY>.json` exists. FAIL: a plan accepted without the tester, a case without a registry
-basis, or a number told to the tester that did not come from `qa.py stats`.
+PASS: steps scope, prepare, plan, execute and close are `done` in `run.json`, the plan is accepted, every planned case
+has a merged status per platform, `python3 qa.py cleanup-check` passes or its leftovers were given to the tester.
+FAIL: a plan accepted without the tester, a case without a registry basis, a PASS without evidence, a pane prompted
+while blocked, a number told to the tester that did not come from `qa.py stats` or `qa.py status`.
 
 ## Definitions
 Gate 4: the tester accepts the plan with its requirement list. Pending requirements: merged proposals waiting for
-that acceptance. Order file: the complete brief of a role run; roles never see this conversation (rule 54).
+that acceptance. Order file: the complete brief of a role run; roles never see this conversation (rule 54). Batch: at
+most 10 cases for one executor on one platform; `carry_over`: facts the executor passes to its next batch.
 
 ## Output format
 Polish messages to the tester: one question at a time with 2-4 options and your recommendation first. Files as
-listed. At the end of step 3: a short Polish summary (cases, estimate, open questions, limitations) and the note
-that execution arrives in build step 3.
+listed. At the end of step 3: a short Polish summary (cases, estimate, open questions, limitations). At every batch
+boundary: the `qa.py status` table and one line per FAIL or BLOCKED. At closure: counts per platform, leftovers, and
+the note that verification and the report arrive in build step 5.
 
 ## Behaviour rules
 Collect logins, MFA and consents into one question. Check `python3 qa.py budget <run>` between roles; when it is
@@ -95,7 +145,8 @@ exceeded, stop and ask (rule 44). After two failed fixes call `python3 qa.py sta
 
 ## Example of a good result
 "Plan dla SHOP-12 gotowy: 9 przypadków (3 P0), szacunek 95 min z 120, 1 wycięty z ryzykiem. Pytania: 2 do PO,
-1 do designera. Zaakceptować plan i 4 wymagania (SHOP-12-AC1..AC4)?"
+1 do designera. Zaakceptować plan i 4 wymagania (SHOP-12-AC1..AC4)?" After a batch: "Paczka android-b1: 3 PASS, 1 FAIL
+(2 z 2 prób), 1 BLOCKED (konto bez roli admin). Następna: android-b2 (4 przypadki)."
 
 ## For the tester
 Compare the plan view with the ticket: every AC has a case or a reason, every expected result names a registry

@@ -104,8 +104,13 @@ def test_agent_definitions_match_the_role_table_and_registry():
     for path in sorted((REPO / ".claude/agents").glob("*.md")) if (REPO / ".claude/agents").is_dir() else []:
         name = path.stem
         role = ROLES["roles"].get(name)
-        assert (role and role["kind"] == "subagent") or (name.startswith("project-") and name in registered), name
+        # Pane roles have a definition too: herdr starts them with `claude --agent <role>` (build step 3); the guard
+        # refuses them as background subagents because their kind is not "subagent".
+        assert (role and role["kind"] in {"subagent", "pane"}) or (name.startswith("project-") and name in registered), name
         assert definition_errors(path.read_text(encoding="utf-8"), name) == [], name
+        if role and role["kind"] == "pane":
+            from scripts import guards
+            assert guards.check_agent({"subagent_type": name}, REPO) is not None, name
 
 
 def test_role_table_is_consistent():
@@ -134,12 +139,14 @@ def test_settings_disable_auto_memory_forks_and_keep_roles_away_from_secrets():
     assert project["permissions"]["defaultMode"] == "auto"  # decision 2026-11-26, build step 1
     deny = project["permissions"]["deny"]
     for rule in ("Agent(fork)", "Bash(security find-generic-password:*)", "Read(./.local/**)", "Read(**/source/raw/**)",
-                 "Read(./.env.local)", "Edit(./.claude/hooks/**)", "Write(./scripts/secrets_exec.py)"):
+                 "Read(./.env.local)", "Edit(./.claude/hooks/**)", "Edit(./scripts/secrets_exec.py)"):
         assert rule in deny, rule
     assert "./.local" in project["sandbox"]["filesystem"]["denyRead"]
     # Entries use Bash rule syntax: without a wildcard only the bare command matches (step 2, S4b), so every entry
     # ends with " *" to cover the subcommands and arguments.
-    assert set(project["sandbox"]["excludedCommands"]) == {"python3 qa.py *", "python3 scripts/secrets_exec.py *"}
+    assert set(project["sandbox"]["excludedCommands"]) == {"python3 qa.py *", "python3 scripts/secrets_exec.py *", "agent-device *"}
+    # Claude Code 2.1.332 warns that Write(...) rules never match (Edit rules cover every file-writing tool, step 3).
+    assert not [r for r in project["permissions"]["deny"] + project["permissions"]["allow"] if r.startswith("Write(")]
     for wrapper in ("./scripts/secrets_exec.py", "./scripts/keychain.py", "./.claude/hooks"):
         assert wrapper in project["sandbox"]["filesystem"]["denyWrite"]
     for tool in ROLES["forbidden_for_roles"]["disallowed_tools"]:
@@ -167,7 +174,8 @@ def test_gates_have_scripts_and_tests_when_automatic_and_reached():
         assert set(gate["modules"]) <= set(MODULES), gate["number"]
         if gate["automation"] != "no" and gate["build_step"] <= reached:
             assert (REPO / gate["script"]).is_file() and (REPO / gate["test"]).is_file(), gate["number"]
-    assert {g["number"] for g in gates["gates"] if g["build_step"] <= reached} == {1, 4, 13, 14, 15, 23, 24, 25, 26, 29, 30}
+    assert {g["number"] for g in gates["gates"] if g["build_step"] <= reached} == {1, 2, 3, 4, 5, 12, 13, 14, 15, 18, 21, 23, 24,
+                                                                                   25, 26, 28, 29, 30, 31}
 
 
 def test_every_rule_names_its_enforcement_and_has_an_owner():

@@ -13,7 +13,7 @@ import fcntl
 import json
 from pathlib import Path
 
-from scripts.common import ROOT, HarnessError, dumps, iso, read_json, write_json_atomic, write_text_atomic
+from scripts.common import ROOT, HarnessError, dumps, iso, parse_iso, read_json, write_json_atomic, write_text_atomic
 from scripts.jsonschema_lite import validate
 
 SCHEMAS = {
@@ -351,12 +351,40 @@ def _record_merge(run: dict, source: Path, target: str, run_dir: Path, note: str
     run["merges"].append(entry)
 
 
+EXECUTED = {"PASS", "FAIL", "INCONCLUSIVE"}
+
+
+def _retry_problem(item: dict, retries: int) -> str | None:
+    """Brief section 8: an agent FAIL is retried once from a clean state; a PASS on the retry keeps the FAIL."""
+    if item["executed_by"] != "agent" or retries < 1:
+        return None
+    attempts = item["attempts"]
+    if item["status"] == "FAIL" and len(attempts) < 2:
+        return (f"{item['id']}: an agent FAIL needs one retry from a clean state on the same device with the same data "
+                "before it is reported (brief section 8); return it with both attempts")
+    if item["status"] == "PASS" and any(a["status"] == "FAIL" for a in attempts):
+        return (f"{item['id']}: a PASS on the retry does not erase the failure; report FAIL marked non-reproducible "
+                "(\"X of Y attempts\") for Log triage (brief section 8)")
+    return None
+
+
+def _evidence_missing(run_dir: Path, item: dict) -> list[str]:
+    return [p for p in item["evidence"] if not (Path(run_dir) / p).exists()]
+
+
 def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
-    """Merge results/exec-<role>.json into run-results.json. Executors never edit run-results.json."""
+    """Merge results/exec-<role>.json into run-results.json. Executors never edit run-results.json.
+
+    Build step 3: every executed case also gets a ledger row with verified false (it never counts for the rule of
+    three before the Verifier, build step 5); a PASS whose evidence files are missing becomes INCONCLUSIVE/no_evidence
+    (rule 2); an agent FAIL without its one retry is refused (brief section 8)."""
+    from scripts import execution_ledger, profile as profile_mod
     run_dir = Path(run_dir).resolve()
     source = _inside(run_dir, result_path, "results")
     result = read_json(source)
     check(result, "config/exec-result.schema.json", source.name, root)
+    data = profile_mod.load(root, require_project=False)
+    retries = (data.get("exec") or {}).get("agent_failure_retries", 1)
     with locked(run_dir):
         run = _run(run_dir, root)
         if result["run_id"] != run["run_id"]:
@@ -368,11 +396,16 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
         results = load(run_dir, "run-results.json", root)
         index = {(s["id"], s["platform"]): s for s in results["scenarios"]}
         for item in result["cases"]:
-            case = cases.get(item["id"])
-            if case is None:
+            if item["id"] not in cases:
                 raise HarnessError(f"{item['id']} is not in plan.json")
-            if result["platform"] not in case["platforms"]:
+            if result["platform"] not in cases[item["id"]]["platforms"]:
                 raise HarnessError(f"{item['id']} is not planned for {result['platform']}")
+        problems = [p for p in (_retry_problem(item, retries) for item in result["cases"]) if p]
+        if problems:
+            raise HarnessError("Result refused:\n  " + "\n  ".join(problems))
+        ledger_rows, downgraded = [], []
+        for item in result["cases"]:
+            case = cases[item["id"]]
             scenario = index.get((item["id"], result["platform"]))
             if scenario is None:
                 scenario = {"id": item["id"], "platform": result["platform"]}
@@ -380,26 +413,178 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
                 index[(item["id"], result["platform"])] = scenario
             if scenario.get("final"):
                 raise HarnessError(f"{item['id']} on {result['platform']} already has a final status")
+            status = item["status"]
+            missing = _evidence_missing(run_dir, item) if status in {"PASS", "FAIL"} else []
+            if status == "PASS" and missing:
+                status = "INCONCLUSIVE"
+                item = dict(item, subtype="no_evidence", reason=f"evidence files missing: {', '.join(missing[:3])}")
+                downgraded.append(item["id"])
+            start, end = item["attempts"][0]["start"], item["attempts"][-1]["end"]
             scenario.update({
-                "title": case["title"], "classification": case["classification"], "status": item["status"],
+                "title": case["title"], "classification": case["classification"], "status": status,
                 "status_source": "executor", "final": False, "data_mode": scenario.get("data_mode", "Live"),
                 "assertion_scope": case["assertion_scope"], "evidence": item["evidence"],
                 "executed_by": item["executed_by"], "automation_status": case["automation"],
                 "build": result["device"]["build"], "batch": result["batch"], "expected": case["expected"],
+                "timing": {"start": start, "end": end, "attempts": len(item["attempts"]),
+                           "minutes": round(max(0.0, (parse_iso(end) - parse_iso(start)).total_seconds() / 60), 1)},
             })
             if case["classification"] == "requirement":
                 scenario["requirement_id"] = case["basis"]
             for key in ("subtype", "reason", "observed"):
                 if key in item:
                     scenario[key] = item[key]
-            if item["status"] == "FAIL" and run["first_failure"] is None:
+                elif key in scenario and status in {"PASS", "FAIL"}:
+                    scenario.pop(key)
+            if status == "FAIL" and run["first_failure"] is None:
                 attempt = item["attempts"][-1]
                 run["first_failure"] = {"case_id": item["id"], "step": attempt.get("first_failure_step", "unknown"),
                                         "at": attempt["end"]}
+            if status in EXECUTED:
+                ledger_rows.append({"case_id": item["id"], "executed_at": end, "build": result["device"]["build"],
+                                    "platform": result["platform"], "executed_by": item["executed_by"], "status": status,
+                                    "run_id": run["run_id"], "steps_hash": execution_ledger.steps_hash(case),
+                                    "verified": False, "batch": result["batch"], "retest_of": None})
         save(run_dir, "run-results.json", results, root)
-        _record_merge(run, source, "run-results.json", run_dir, f"{len(result['cases'])} cases, {len(result['returned'])} returned")
+        appended = execution_ledger.append(root, ledger_rows)
+        _record_merge(run, source, "run-results.json", run_dir,
+                      f"{len(result['cases'])} cases, {len(result['returned'])} returned, {appended} ledger rows (unverified)")
+        rel = source.relative_to(run_dir).as_posix()
+        for batch in run.get("batches", []):
+            if batch.get("result") == rel:
+                batch.update(status="done" if not result["returned"] else "interrupted", finished_at=iso())
         save(run_dir, "run.json", run, root)
-        return {"merged": len(result["cases"]), "returned": result["returned"], "carry_over": result["carry_over"]}
+        return {"merged": len(result["cases"]), "returned": result["returned"], "carry_over": result["carry_over"],
+                "ledger_rows": appended, "downgraded_no_evidence": downgraded}
+
+
+# --- execution queue, panes and stop (build step 3) ----------------------------------------------
+
+def set_batches(run_dir: Path, batches: list[dict], root: Path = ROOT) -> None:
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        run["batches"] = batches
+        save(run_dir, "run.json", run, root)
+
+
+def update_batch(run_dir: Path, batch_id: str, fields: dict, root: Path = ROOT) -> dict:
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        batch = next((b for b in run.get("batches", []) if b["id"] == batch_id), None)
+        if batch is None:
+            raise HarnessError(f"Batch {batch_id} is not in the queue")
+        batch.update(fields)
+        save(run_dir, "run.json", run, root)
+        return batch
+
+
+def add_pane(run_dir: Path, entry: dict, root: Path = ROOT) -> None:
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        panes = run.setdefault("panes", [])
+        for pane in panes:
+            if pane["role"] == entry["role"] and pane["status"] == "open":
+                pane.update(status="lost", closed_at=iso())
+        panes.append(entry)
+        save(run_dir, "run.json", run, root)
+
+
+def update_pane(run_dir: Path, role: str, fields: dict, root: Path = ROOT) -> dict | None:
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        pane = next((p for p in reversed(run.get("panes", [])) if p["role"] == role and p["status"] == "open"), None)
+        if pane is None:
+            return None
+        pane.update(fields)
+        save(run_dir, "run.json", run, root)
+        return pane
+
+
+def preset_results(run_dir: Path, platform: str, items: list[dict], root: Path = ROOT) -> int:
+    """Statuses decided before a batch (gate 31 BLOCKED, out-of-scope NOT_RUN, NOT_APPLICABLE), with their reason."""
+    allowed = {"BLOCKED", "NOT_RUN", "NOT_APPLICABLE"}
+    with locked(run_dir):
+        plan = load(run_dir, "plan.json", root)
+        cases = {c["id"]: c for c in plan["cases"]}
+        results = load(run_dir, "run-results.json", root)
+        index = {(s["id"], s["platform"]): s for s in results["scenarios"]}
+        for item in items:
+            case = cases.get(item["id"])
+            if case is None or platform not in case["platforms"]:
+                raise HarnessError(f"{item['id']} is not planned for {platform}")
+            if item["status"] not in allowed:
+                raise HarnessError(f"A preset status is one of {sorted(allowed)}")
+            if item["status"] == "BLOCKED" and not item.get("unblock"):
+                raise HarnessError("BLOCKED needs what unblocks it (rule 10)")
+            scenario = index.get((item["id"], platform))
+            if scenario and scenario.get("status") in EXECUTED:
+                raise HarnessError(f"{item['id']} on {platform} already has an executed result")
+            scenario = scenario or {"id": item["id"], "platform": platform}
+            if scenario not in results["scenarios"]:
+                results["scenarios"].append(scenario)
+            scenario.update({"title": case["title"], "classification": case["classification"], "status": item["status"],
+                             "status_source": "executor", "final": False, "data_mode": "Live",
+                             "assertion_scope": case["assertion_scope"], "evidence": [], "executed_by":
+                             "tester" if case["executor"] == "tester" else "agent", "automation_status": case["automation"],
+                             "expected": case["expected"], "reason": item["reason"] + (f" Unblock: {item['unblock']}" if item.get("unblock") else "")})
+            if item.get("subtype"):
+                scenario["subtype"] = item["subtype"]
+            if case["classification"] == "requirement":
+                scenario["requirement_id"] = case["basis"]
+        save(run_dir, "run-results.json", results, root)
+        run = _run(run_dir, root)
+        for batch in run.get("batches", []):
+            if batch["platform"] == platform and batch["status"] in {"pending", "ordered"}:
+                batch["cases"] = [c for c in batch["cases"] if c not in {i["id"] for i in items}]
+                if not batch["cases"]:
+                    batch["status"] = "cancelled"
+        save(run_dir, "run.json", run, root)
+        return len(items)
+
+
+def reopen_plan(run_dir: Path, by: str, reason: str, root: Path = ROOT) -> dict:
+    """Gate 4 again: the tester reopens an accepted plan (e.g. automation statuses from a new index); results stay."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        plan = load(run_dir, "plan.json", root)
+        if plan["status"] != "accepted":
+            raise HarnessError("Only an accepted plan can be reopened")
+        plan.update(status="proposed", accepted_by=None, accepted_at=None)
+        save(run_dir, "plan.json", plan, root)
+        run["merges"].append({"source": "plan.json", "target": "plan.json", "at": iso(), "note": f"reopened by {by}: {reason}"})
+        save(run_dir, "run.json", run, root)
+        _plan_view(run_dir, plan, run)
+        return plan
+
+
+def set_budget_limits(run_dir: Path, by: str, tokens: int | None = None, cost_usd: float | None = None,
+                      minutes: int | None = None, root: Path = ROOT) -> dict:
+    """Rule 44: after a stop at the budget the tester may continue with new limits; the decision is recorded."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        limits = run["budget"]["limits"]
+        old = dict(limits)
+        for key, value in (("tokens", tokens), ("cost_usd", cost_usd), ("minutes", minutes)):
+            if value is not None:
+                limits[key] = value
+        usage = run["budget"]["usage"]
+        run["budget"]["exceeded"] = [k for k in ("tokens", "cost_usd", "minutes") if limits.get(k) is not None and usage[k] > limits[k]]
+        run["consents"].append({"id": f"C{len(run['consents']) + 1}", "action": "budget-limits", "scope": f"{old} -> {limits}",
+                                "granted_by": by, "granted_at": iso()})
+        save(run_dir, "run.json", run, root)
+        return run["budget"]
+
+
+def record_stop(run_dir: Path, by: str, actions: list[str], leftovers: list[str], root: Path = ROOT) -> dict:
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        run["status"] = "stopped"
+        run["stop"] = {"at": iso(), "by": by, "actions": actions, "leftovers": leftovers}
+        for batch in run.get("batches", []):
+            if batch["status"] == "running":
+                batch["status"] = "interrupted"
+        save(run_dir, "run.json", run, root)
+        return run["stop"]
 
 
 def merge_proposal(run_dir: Path, proposal_path: Path, root: Path = ROOT) -> dict:

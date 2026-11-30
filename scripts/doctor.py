@@ -1,4 +1,4 @@
-"""qa.py doctor: local setup checks for the enabled modules only (gate 25; device health, gate 28, in step 3).
+"""qa.py doctor: local setup checks for the enabled modules only (gate 25) and device health (gate 28).
 
 Each check returns (status, name, detail) with status OK, WARN or FAIL. Doctor never changes the
 system: version commands and DevToolsSecurity -status are read-only (memory: no bare system tool calls).
@@ -248,7 +248,28 @@ def check_mobile(modules: list[str], runner=subprocess.run) -> list:
         ok = "enabled" in (proc.stdout + proc.stderr).lower() and "disabled" not in (proc.stdout + proc.stderr).lower()
         results.append(("OK" if ok else "FAIL", "Developer Tools security", "enabled" if ok else
                         "disabled: run /usr/sbin/DevToolsSecurity -enable as an admin user without sudo (step 0, C2)"))
-    results.append(("WARN", "device health", "checked from build step 3 (gate 28)"))
+    return results
+
+
+def check_devices(data: dict | None, modules: list[str], runner=subprocess.run) -> list:
+    """Gate 28 without repairs: doctor never changes a device (waking a locked phone happens at reservation)."""
+    from scripts import android, devices
+    results = []
+    if "mobile-android" in modules:
+        try:
+            connected = android.list_devices(runner)
+        except HarnessError as exc:
+            return [("FAIL", "Android devices", str(exc))]
+        if not connected:
+            results.append(("WARN", "Android devices", "none connected; connect the test phone before a run (gate 28)"))
+        for device in connected:
+            health = devices.health("android", device["serial"], data or {}, runner, repair=False)
+            failed = [c for c in health["checks"] if c["status"] == "failed"]
+            detail = "; ".join(f"{c['name']}: {c['detail']} -> {c.get('fix', '')}" for c in failed) or \
+                ", ".join(f"{c['name']} {c['detail']}" for c in health["checks"])
+            results.append(("FAIL" if failed else "OK", f"device {device['ref']} ({device['model'] or device['kind']})", detail))
+    if "mobile-ios" in modules:
+        results.append(("WARN", "iOS device health", "checked when the iOS executor arrives (build step 4)"))
     return results
 
 
@@ -287,6 +308,8 @@ def run(root: Path = ROOT, versions_only: bool = False) -> list:
     results += check_dev_venv(root) + check_herdr()
     if {"mobile-ios", "mobile-android"} & set(modules):
         results += check_mobile(modules)
+        if data:
+            results += check_devices(data, modules)
     if "proxy" in modules:
         results += check_proxy()
     if data:

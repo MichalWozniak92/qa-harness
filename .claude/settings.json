@@ -46,11 +46,34 @@
       "Bash(python3 qa.py eval compare:*)",
       "Bash(python3 qa.py postman build:*)",
       "Bash(python3 qa.py update --check)",
+      "Bash(python3 qa.py status:*)",
+      "Bash(python3 qa.py resume:*)",
+      "Bash(python3 qa.py cleanup-check:*)",
+      "Bash(python3 qa.py device list:*)",
+      "Bash(python3 qa.py device health:*)",
+      "Bash(python3 qa.py device reserve:*)",
+      "Bash(python3 qa.py device release:*)",
+      "Bash(python3 qa.py device stay-awake:*)",
+      "Bash(python3 qa.py device boot-check:*)",
+      "Bash(python3 qa.py device shot:*)",
+      "Bash(python3 qa.py device tree:*)",
+      "Bash(python3 qa.py device record:*)",
+      "Bash(python3 qa.py device note:*)",
+      "Bash(python3 qa.py device proxy-confirm:*)",
+      "Bash(python3 qa.py device network:*)",
+      "Bash(python3 qa.py exec:*)",
+      "Bash(python3 qa.py herdr:*)",
+      "Bash(python3 qa.py collect:*)",
+      "Bash(python3 qa.py image:*)",
+      "Bash(python3 qa.py envcheck:*)",
+      "Bash(python3 qa.py provenance:*)",
+      "Bash(python3 qa.py automation:*)",
+      "Bash(python3 qa.py ledger:*)",
+      "Bash(python3 qa.py manual:*)",
       "Bash(git -C .. log:*)",
       "Bash(git -C .. rev-parse:*)",
       "Bash(git -C .. show:*)",
       "Bash(git -C .. ls-files:*)",
-      "Write(./runs/**)",
       "Edit(./runs/**)"
     ],
     "ask": [
@@ -67,6 +90,11 @@
       "Bash(python3 qa.py postman sync:*)",
       "Bash(python3 qa.py init:*)",
       "Bash(python3 qa.py upgrade:*)",
+      "Bash(python3 qa.py stop:*)",
+      "Bash(python3 qa.py state reopen-plan:*)",
+      "Bash(python3 qa.py state budget-limits:*)",
+      "Bash(python3 qa.py device proxy set:*)",
+      "Bash(python3 qa.py device proxy restore:*)",
       "Bash(git push:*)"
     ],
     "deny": [
@@ -78,27 +106,17 @@
       "Bash(security export:*)",
       "Read(./.local/**)",
       "Edit(./.local/**)",
-      "Write(./.local/**)",
       "Read(./.env.local)",
       "Edit(./.env.local)",
-      "Write(./.env.local)",
       "Read(**/source/raw/**)",
       "Edit(**/source/raw/**)",
-      "Write(**/source/raw/**)",
       "Edit(./.claude/settings.json)",
-      "Write(./.claude/settings.json)",
       "Edit(./.claude/settings.local.json)",
-      "Write(./.claude/settings.local.json)",
       "Edit(./.claude/hooks/**)",
-      "Write(./.claude/hooks/**)",
       "Edit(./scripts/guards.py)",
-      "Write(./scripts/guards.py)",
       "Edit(./scripts/keychain.py)",
-      "Write(./scripts/keychain.py)",
       "Edit(./scripts/secrets_exec.py)",
-      "Write(./scripts/secrets_exec.py)",
-      "Edit(./config/roles.json)",
-      "Write(./config/roles.json)"
+      "Edit(./config/roles.json)"
     ],
     "additionalDirectories": [
       ".."
@@ -110,7 +128,8 @@
     "allowUnsandboxedCommands": false,
     "excludedCommands": [
       "python3 qa.py *",
-      "python3 scripts/secrets_exec.py *"
+      "python3 scripts/secrets_exec.py *",
+      "agent-device *"
     ],
     "filesystem": {
       "denyRead": [
@@ -170,6 +189,15 @@
           {
             "type": "command",
             "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_start.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f \"$HOME/.claude/hooks/herdr-agent-state.sh\" && sh \"$HOME/.claude/hooks/herdr-agent-state.sh\" session || true",
             "timeout": 10
           }
         ]

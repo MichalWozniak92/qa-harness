@@ -1,0 +1,398 @@
+"""herdr_ctl: every herdr call of the harness (brief section 8, "Orchestration through herdr"; step 0 B1-B7).
+
+Entry points: `python3 qa.py herdr <op>` (runs outside the sandbox, which blocks the herdr socket) and
+`scripts/herdr_ctl.sh <op>` for a terminal. Operations:
+- check: inside herdr (HERDR_ENV=1), server protocol 22.
+- start: split a pane without taking focus (env QA_ROLE, QA_RUN_DIR), start Claude with the role's agent definition,
+  the role model, permission mode auto, project settings only, no MCP servers and no Agent tool; record the pane.
+- clear: `/clear` sent as a prompt; success is a new session ID (step 0 A15; `--wait` reports a stall on /clear).
+- prompt: the prompt only names the order file (long command lines are refused on macOS); the batch limits go to
+  .cache/panes/<role>.json for the guard hooks.
+- wait-any: waits without a model for the first event of the run's panes (done, blocked, exited, timeout) and
+  enforces the batch time and cost limits from outside the pane (rule 65); prints one JSON line.
+- interrupt, close, notify (herdr toast, osascript when no client is attached, step 0 B4), read, start-script.
+Never `herdr server stop` and never plain `herdr` in a pane (brief section 8, resilience rules).
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import time
+from pathlib import Path
+
+from scripts import profile as profile_mod
+from scripts.common import ROOT, HarnessError, iso, parse_iso, read_json, write_json_atomic
+
+PROTOCOL = 22
+PANE_ROLES = {"exec-ios", "exec-android", "exec-web", "exec-auto"}
+DISALLOWED = "Agent,WebFetch,WebSearch"
+MAX_START_ARGS = 900  # macOS canonical line limit is 1024 bytes (herdr skill)
+SETTLED = {"idle", "done"}
+
+
+class Herdr:
+    def __init__(self, runner=subprocess.run, session: str | None = None, env: dict | None = None):
+        self.runner = runner
+        self.env = dict(os.environ if env is None else env)
+        self.session = session or self.env.get("QA_HERDR_SESSION")
+
+    def argv(self, *args) -> list[str]:
+        return ["herdr"] + (["--session", self.session] if self.session else []) + [str(a) for a in args]
+
+    def call(self, *args, timeout: float = 60, ok_errors: tuple = ()) -> dict:
+        try:
+            proc = self.runner(self.argv(*args), capture_output=True, text=True, timeout=timeout)
+        except FileNotFoundError:
+            raise HarnessError("herdr is not installed (brew install herdr)") from None
+        except subprocess.TimeoutExpired:
+            raise HarnessError(f"herdr {' '.join(map(str, args[:2]))} timed out") from None
+        text = (proc.stdout or "").strip() or (proc.stderr or "").strip()
+        try:
+            data = json.loads(text.splitlines()[-1]) if text else {}
+        except json.JSONDecodeError:
+            data = {"text": text}
+        if proc.returncode != 0 or "error" in data:
+            error = data.get("error") or {"code": "exit", "message": text[:300]}
+            if error.get("code") in ok_errors:
+                return {"error": error}
+            raise HarnessError(f"herdr {' '.join(map(str, args[:2]))}: {error.get('code')}: {error.get('message')}")
+        return data.get("result", data)
+
+    def text(self, *args, timeout: float = 60) -> str:
+        proc = self.runner(self.argv(*args), capture_output=True, text=True, timeout=timeout)
+        return proc.stdout or proc.stderr or ""
+
+    def socket_path(self) -> str | None:
+        if self.env.get("HERDR_SOCKET_PATH"):
+            return self.env["HERDR_SOCKET_PATH"]
+        base = Path.home() / ".config/herdr"
+        path = base / "sessions" / self.session / "herdr.sock" if self.session else base / "herdr.sock"
+        return str(path) if path.exists() else None
+
+
+# --- helpers -------------------------------------------------------------------------------------
+
+def _state():
+    from scripts import state
+    return state
+
+
+def _open_panes(run: dict, roles: list[str] | None = None) -> list[dict]:
+    return [p for p in run.get("panes", []) if p["status"] == "open" and (not roles or p["role"] in roles)]
+
+
+def pane_cache(root: Path, role: str) -> Path:
+    return Path(root) / ".cache/panes" / f"{role}.json"
+
+
+def agent_info(herdr: Herdr, name: str) -> dict:
+    result = herdr.call("agent", "get", name, ok_errors=("agent_not_found", "not_found"))
+    if "error" in result:
+        return {"agent_status": "missing"}
+    agent = result.get("agent", result)
+    session = agent.get("agent_session") or {}
+    return {"agent_status": agent.get("agent_status", "unknown"), "session_id": session.get("value"), "pane_id": agent.get("pane_id")}
+
+
+def check(herdr: Herdr | None = None) -> dict:
+    herdr = herdr or Herdr()
+    if herdr.env.get("HERDR_ENV") != "1" and not herdr.session:
+        raise HarnessError("Not inside herdr: start herdr, then Claude Code in the harness folder (brief section 8)")
+    status = herdr.call("status", "--json")
+    server = status.get("server", status)
+    if not server.get("running"):
+        raise HarnessError("The herdr server is not running")
+    if server.get("protocol") != PROTOCOL:
+        raise HarnessError(f"herdr protocol {server.get('protocol')} differs from the pinned {PROTOCOL}; re-run the step 0 herdr checks")
+    return {"protocol": server.get("protocol"), "version": server.get("version"), "pane": herdr.env.get("HERDR_PANE_ID")}
+
+
+def claude_args(role: str, model: str) -> list[str]:
+    args = ["--agent", role, "--model", model, "--permission-mode", "auto", "--setting-sources", "project,local",
+            "--settings", "config/claude/pane-settings.json", "--strict-mcp-config", "--disallowedTools", DISALLOWED, "-n", role]
+    if len(" ".join(args)) > MAX_START_ARGS:
+        raise HarnessError("pane start command is too long for the macOS terminal line limit")
+    return args
+
+
+def _role_model(root: Path, role: str, retest: bool) -> str:
+    roles = read_json(Path(root) / "config/roles.json")["roles"]
+    entry = roles.get(role)
+    if not entry or entry["kind"] != "pane" or role not in PANE_ROLES:
+        raise HarnessError(f"{role} is not a pane role in config/roles.json")
+    return entry.get("retest_model") if retest and entry.get("retest_model") else entry["model"]
+
+
+# --- operations ----------------------------------------------------------------------------------
+
+def start(run_dir: Path, role: str, root: Path = ROOT, herdr: Herdr | None = None, retest: bool = False,
+          from_pane: str | None = None) -> dict:
+    herdr = herdr or Herdr()
+    run_dir = Path(run_dir).resolve()
+    data = profile_mod.load(root)
+    model = _role_model(root, role, retest)
+    run = _state().load(run_dir, "run.json", root)
+    existing = _open_panes(run, [role])
+    if existing and agent_info(herdr, role)["agent_status"] not in {"missing"}:
+        return {"pane_id": existing[0]["pane_id"], "status": "already running"}
+    split = ["pane", "split"] + (["--pane", from_pane] if from_pane else ["--current"]) + [
+        "--direction", "right", "--cwd", str(Path(root).resolve()), "--no-focus",
+        "--env", f"QA_ROLE={role}", "--env", f"QA_RUN_DIR={run_dir}"]
+    pane = herdr.call(*split)["pane"]["pane_id"]
+    timeout = (data.get("exec") or {}).get("pane_start_timeout_ms", 60000)
+    started = herdr.call("agent", "start", role, "--kind", "claude", "--pane", pane, "--timeout", timeout, "--",
+                         *claude_args(role, model), ok_errors=("agent_not_ready",))
+    entry = {"role": role, "pane_id": pane, "agent_name": role, "kind": "agent", "created_at": iso(), "closed_at": None,
+             "status": "open", "session_id": None}
+    if "error" in started:
+        screen = herdr.text("agent", "read", role, "--source", "visible", "--lines", "40")
+        _state().add_pane(run_dir, entry, root)
+        if "trust this folder" in screen.lower():
+            return {"pane_id": pane, "status": "blocked", "reason": "workspace trust dialog: the tester accepts it once in the pane"}
+        return {"pane_id": pane, "status": "blocked", "reason": "startup prompt in the pane; the tester answers it there"}
+    entry["session_id"] = agent_info(herdr, role).get("session_id")
+    _state().add_pane(run_dir, entry, root)
+    return {"pane_id": pane, "status": "started", "model": model, "session_id": entry["session_id"]}
+
+
+def start_script(run_dir: Path, role: str, command: str, root: Path = ROOT, herdr: Herdr | None = None,
+                 from_pane: str | None = None) -> dict:
+    """A pane that runs a script without a model (exec-manual, brief section 8); the pane exits with the script."""
+    herdr = herdr or Herdr()
+    run_dir = Path(run_dir).resolve()
+    if role != "exec-manual":
+        raise HarnessError("Only exec-manual runs as a script pane")
+    split = ["pane", "split"] + (["--pane", from_pane] if from_pane else ["--current"]) + [
+        "--direction", "down", "--cwd", str(Path(root).resolve()), "--no-focus", "--env", f"QA_ROLE={role}", "--env", f"QA_RUN_DIR={run_dir}"]
+    pane = herdr.call(*split)["pane"]["pane_id"]
+    herdr.call("pane", "run", pane, f"{command}; exit")
+    _state().add_pane(run_dir, {"role": role, "pane_id": pane, "agent_name": None, "kind": "script", "created_at": iso(),
+                                "closed_at": None, "status": "open", "session_id": None}, root)
+    return {"pane_id": pane, "status": "started"}
+
+
+def clear(run_dir: Path, role: str, root: Path = ROOT, herdr: Herdr | None = None, poll: float = 1.0) -> dict:
+    """Empty conversation before every batch (rule 54): /clear, verified by a new session ID."""
+    herdr = herdr or Herdr()
+    data = profile_mod.load(root)
+    before = agent_info(herdr, role)
+    if before["agent_status"] not in SETTLED:
+        raise HarnessError(f"{role} is {before['agent_status']}; clear only an idle pane")
+    herdr.call("agent", "prompt", role, "/clear")
+    deadline = time.monotonic() + (data.get("exec") or {}).get("clear_timeout_ms", 30000) / 1000
+    while time.monotonic() < deadline:
+        now = agent_info(herdr, role)
+        if now["session_id"] and now["session_id"] != before["session_id"] and now["agent_status"] in SETTLED:
+            _state().update_pane(run_dir, role, {"session_id": now["session_id"]}, root)
+            return {"role": role, "cleared": True, "session_id": now["session_id"]}
+        time.sleep(poll)
+    raise HarnessError(f"{role}: no new session after /clear; plan B is a new agent start in the same pane (step 0 A15)")
+
+
+def prompt(run_dir: Path, role: str, order_md: str, root: Path = ROOT, herdr: Herdr | None = None, poll: float = 1.0) -> dict:
+    herdr = herdr or Herdr()
+    run_dir = Path(run_dir).resolve()
+    run = _state().load(run_dir, "run.json", root)
+    batch = next((b for b in run.get("batches", []) if b.get("order") == order_md), None)
+    if batch is None:
+        raise HarnessError(f"{order_md} is not the order of a queued batch")
+    info = agent_info(herdr, role)
+    if info["agent_status"] not in SETTLED:
+        raise HarnessError(f"{role} is {info['agent_status']}; prompt only an idle pane (a blocked pane waits for the tester)")
+    order_path = (run_dir / order_md).relative_to(Path(root).resolve()) if (run_dir / order_md).is_relative_to(Path(root).resolve()) \
+        else run_dir / order_md
+    cache = {"role": role, "run_dir": str(run_dir), "batch_id": batch["id"], "order": order_md, "result": batch["result"],
+             "limits": batch.get("limits") or {}, "prompted_at": iso(), "session_id": info["session_id"]}
+    pane_cache(root, role).parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(pane_cache(root, role), cache)
+    herdr.call("agent", "prompt", role, f"Execute {order_path}")
+    deadline = time.monotonic() + 15
+    status = "idle"
+    while time.monotonic() < deadline:
+        status = agent_info(herdr, role)["agent_status"]
+        if status in {"working", "blocked"}:
+            break
+        time.sleep(poll)
+    if status not in {"working", "blocked"}:
+        raise HarnessError(f"{role} did not start working within 15 s (prompt stalled); read the screen with "
+                           "python3 qa.py herdr read before prompting again, never re-prompt blindly")
+    _state().update_batch(run_dir, batch["id"], {"status": "running", "started_at": iso(),
+                                                 "attempts": int(batch.get("attempts") or 0) + 1}, root)
+    return {"role": role, "batch": batch["id"], "status": status}
+
+
+def notify(title: str, body: str, herdr: Herdr | None = None, runner=subprocess.run) -> dict:
+    herdr = herdr or Herdr()
+    try:
+        result = herdr.call("notification", "show", title, "--body", body)
+    except HarnessError as exc:
+        result = {"shown": False, "reason": str(exc)}
+    if result.get("shown"):
+        return {"shown": True, "via": "herdr"}
+    script = f"display notification {json.dumps(body)} with title {json.dumps(title)}"
+    proc = runner(["osascript", "-e", script], capture_output=True, text=True, timeout=10)
+    return {"shown": proc.returncode == 0, "via": "osascript", "herdr_reason": result.get("reason")}
+
+
+def interrupt(run_dir: Path, role: str, root: Path = ROOT, herdr: Herdr | None = None, hard: bool = False) -> dict:
+    herdr = herdr or Herdr()
+    herdr.call("agent", "send-keys", role, "esc", ok_errors=("agent_not_found",))
+    if hard:
+        time.sleep(1)
+        herdr.call("agent", "send-keys", role, "ctrl+c", ok_errors=("agent_not_found",))
+    return {"role": role, "interrupted": True, "hard": hard}
+
+
+def close(run_dir: Path, roles: list[str] | None = None, root: Path = ROOT, herdr: Herdr | None = None) -> list[str]:
+    """Close only the panes this run created (brief section 8)."""
+    herdr = herdr or Herdr()
+    run = _state().load(Path(run_dir), "run.json", root)
+    closed = []
+    for pane in _open_panes(run, roles):
+        herdr.call("pane", "close", pane["pane_id"], ok_errors=("pane_not_found", "not_found"))
+        _state().update_pane(Path(run_dir), pane["role"], {"status": "closed", "closed_at": iso()}, root)
+        closed.append(pane["role"])
+    return closed
+
+
+def read_screen(role: str, lines: int = 120, herdr: Herdr | None = None) -> str:
+    """Only after a timeout (brief section 8): never re-prompt blindly."""
+    return (herdr or Herdr()).text("agent", "read", role, "--source", "recent-unwrapped", "--lines", lines)
+
+
+# --- waiting without a model -----------------------------------------------------------------------
+
+def _session_cost(root: Path, session_id: str | None) -> float:
+    from scripts import usage_report
+    if not session_id:
+        return 0.0
+    folder = usage_report.project_slug_dir(str(Path(root).resolve()))
+    path = folder / f"{session_id}.jsonl"
+    if not path.is_file():
+        return 0.0
+    return usage_report.transcript_usage(path, usage_report.prices(root))["cost_usd"]
+
+
+def limit_exceeded(root: Path, role: str, herdr: Herdr) -> str | None:
+    path = pane_cache(root, role)
+    if not path.is_file():
+        return None
+    cache = read_json(path)
+    limits = cache.get("limits") or {}
+    elapsed = (time.time() - parse_iso(cache["prompted_at"]).timestamp()) / 60
+    if limits.get("minutes") and elapsed > float(limits["minutes"]):
+        return f"time limit {limits['minutes']} min"
+    session = agent_info(herdr, role).get("session_id") or cache.get("session_id")
+    if limits.get("cost_usd") and _session_cost(root, session) > float(limits["cost_usd"]):
+        return f"cost limit USD {limits['cost_usd']}"
+    return None
+
+
+def _subscribe(path: str, panes: list[str]) -> socket.socket | None:
+    try:
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.connect(path)
+        subs = [{"type": "pane.agent_status_changed", "pane_id": p} for p in panes] + [{"type": "pane.exited"}, {"type": "pane.closed"}]
+        client.sendall((json.dumps({"id": "qa-wait", "method": "events.subscribe", "params": {"subscriptions": subs}}) + "\n").encode())
+        return client
+    except OSError:
+        return None
+
+
+def _events(client: socket.socket, buffer: bytearray, seconds: float) -> list[dict]:
+    client.settimeout(max(0.1, seconds))
+    try:
+        chunk = client.recv(65536)
+    except socket.timeout:
+        return []
+    if not chunk:
+        raise ConnectionError("herdr socket closed")
+    buffer.extend(chunk)
+    events = []
+    while b"\n" in buffer:
+        line, _, rest = bytes(buffer).partition(b"\n")
+        buffer[:] = rest
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return events
+
+
+def _handle_limit(run_dir: Path, root: Path, role: str, reason: str, herdr: Herdr) -> dict:
+    from scripts import exec_queue
+    interrupt(run_dir, role, root, herdr, hard=True)
+    cache = read_json(pane_cache(root, role))
+    exec_queue.finalize(run_dir, cache["batch_id"], "batch_limit", f"stopped by herdr_ctl: {reason} (rule 65)", root)
+    _state().update_batch(run_dir, cache["batch_id"], {"status": "interrupted", "note": reason}, root)
+    return {"event": "limit", "role": role, "reason": reason, "batch": cache["batch_id"], "result": cache["result"]}
+
+
+def _settled_event(run_dir: Path, root: Path, role: str, status: str) -> dict:
+    cache_path = pane_cache(root, role)
+    result = read_json(cache_path)["result"] if cache_path.is_file() else None
+    exists = bool(result and (Path(run_dir) / result).is_file())
+    return {"event": "blocked" if status == "blocked" else "done", "role": role, "status": status, "result": result,
+            "result_exists": exists}
+
+
+def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | None = None, roles: list[str] | None = None,
+             poll: float | None = None) -> dict:
+    herdr = herdr or Herdr()
+    run_dir = Path(run_dir).resolve()
+    data = profile_mod.load(root)
+    poll = poll or float((data.get("exec") or {}).get("wait_poll_seconds", 15))
+    run = _state().load(run_dir, "run.json", root)
+    panes = _open_panes(run, roles)
+    if not panes:
+        return {"event": "none", "detail": "no open panes in this run"}
+    by_pane = {p["pane_id"]: p for p in panes}
+    agents = [p for p in panes if p["kind"] == "agent"]
+    started = time.monotonic()
+    for pane in agents:  # an event before the subscription would be lost: read the current state first
+        status = agent_info(herdr, pane["role"])["agent_status"]
+        if status == "blocked" or (status in SETTLED and pane_cache(root, pane["role"]).is_file()
+                                   and _batch_running(run, read_json(pane_cache(root, pane["role"]))["batch_id"])):
+            return _settled_event(run_dir, root, pane["role"], status)
+        if status == "missing":
+            return {"event": "exited", "role": pane["role"], "pane_id": pane["pane_id"]}
+    path = herdr.socket_path()
+    client = _subscribe(path, list(by_pane)) if path else None
+    buffer = bytearray()
+    try:
+        while (time.monotonic() - started) * 1000 < timeout_ms:
+            if client is not None:
+                try:
+                    events = _events(client, buffer, poll)
+                except (ConnectionError, OSError):
+                    client, events = None, []
+            else:
+                time.sleep(poll)
+                events = [{"event": "poll"}]
+            for event in events:
+                name, body = event.get("event"), event.get("data") or {}
+                pane = by_pane.get(body.get("pane_id"))
+                if name in {"pane.exited", "pane.closed"} and pane:
+                    _state().update_pane(run_dir, pane["role"], {"status": "closed", "closed_at": iso()}, root)
+                    return {"event": "exited", "role": pane["role"], "pane_id": pane["pane_id"]}
+                if name == "pane.agent_status_changed" and pane and body.get("agent_status") in SETTLED | {"blocked"}:
+                    return _settled_event(run_dir, root, pane["role"], body["agent_status"])
+                if name == "poll":
+                    for agent in agents:
+                        status = agent_info(herdr, agent["role"])["agent_status"]
+                        if status in SETTLED | {"blocked"}:
+                            return _settled_event(run_dir, root, agent["role"], status)
+            for agent in agents:
+                reason = limit_exceeded(root, agent["role"], herdr)
+                if reason:
+                    return _handle_limit(run_dir, root, agent["role"], reason, herdr)
+    finally:
+        if client is not None:
+            client.close()
+    return {"event": "timeout", "waited_ms": timeout_ms}
+
+
+def _batch_running(run: dict, batch_id: str) -> bool:
+    return any(b["id"] == batch_id and b["status"] == "running" for b in run.get("batches", []))

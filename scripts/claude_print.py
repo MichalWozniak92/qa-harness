@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
@@ -18,6 +19,13 @@ from pathlib import Path
 from scripts.common import HarnessError
 
 META_KEYWORDS = {"$schema", "$id", "$comment"}
+# Open item after step 2: subscription usage limits paused a role run and broke half of an eval run. A limit answer
+# stops the job (UsageLimitError) instead of being recorded as one failed attempt after another.
+USAGE_LIMIT = re.compile(r"(usage limit|limit reached|rate[ _-]?limit|out of extra usage|weekly limit|5-hour limit)", re.I)
+
+
+class UsageLimitError(HarnessError):
+    """The subscription limit is reached: stop the job, keep finished work and retry after the reset."""
 
 
 @dataclass
@@ -55,9 +63,13 @@ def run(model: str, system_prompt: str, user_input: str, schema: dict | None, ma
     try:
         data = json.loads(proc.stdout or "{}")
     except json.JSONDecodeError:
+        _raise_limit(proc.stdout or "", proc.stderr or "")
         raise HarnessError(f"claude -p returned no JSON (exit {proc.returncode}): {(proc.stderr or '')[-300:]}") from None
     if not data:
+        _raise_limit("", proc.stderr or "")
         raise HarnessError(f"claude -p failed (exit {proc.returncode}): {(proc.stderr or '')[-300:]}")
+    if data.get("is_error"):
+        _raise_limit(str(data.get("result") or ""), proc.stderr or "")
     models = list((data.get("modelUsage") or {}).keys())
     usage = data.get("usage") or {}
     return PrintResult(output=data.get("structured_output"), text=data.get("result") or "",
@@ -66,6 +78,14 @@ def run(model: str, system_prompt: str, user_input: str, schema: dict | None, ma
                                                            "cache_creation_input_tokens")},
                        is_error=bool(data.get("is_error")), subtype=data.get("subtype") or "",
                        duration_ms=int(data.get("duration_ms") or 0))
+
+
+def _raise_limit(text: str, stderr: str) -> None:
+    combined = f"{text} {stderr}"
+    if USAGE_LIMIT.search(combined):
+        reset = re.search(r"(resets? [^.\n|]{0,40}|\|\d{10})", combined)
+        raise UsageLimitError("subscription usage limit reached" + (f" ({reset.group(1).strip('|')})" if reset else "")
+                              + "; finished work is kept, run the job again after the reset")
 
 
 def append_token_log(root: Path, job: str, result_rows: list[PrintResult], note: str = "") -> None:

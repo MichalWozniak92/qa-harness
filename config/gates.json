@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "description": "Quality gates from brief section 13. Architecture tests require a script and a test for every automatic (yes or partial) gate whose build_step is reached, and skip gates of disabled modules at run time.",
-  "implemented_through_step": 2,
+  "implemented_through_step": 3,
   "gates": [
     {
       "number": 1,
@@ -31,7 +31,7 @@
       ],
       "build_step": 3,
       "script": "scripts/provenance.py",
-      "test": "tests/test_provenance.py"
+      "test": "tests/test_env_check.py"
     },
     {
       "number": 3,
@@ -44,7 +44,9 @@
         "mobile-ios",
         "mobile-android"
       ],
-      "build_step": 3
+      "build_step": 3,
+      "script": "scripts/devices.py",
+      "test": "tests/test_devices.py"
     },
     {
       "number": 4,
@@ -69,7 +71,9 @@
         "mobile-ios",
         "mobile-android"
       ],
-      "build_step": 3
+      "build_step": 3,
+      "script": "scripts/proxy_ctl.py",
+      "test": "tests/test_proxy_ctl.py"
     },
     {
       "number": 6,
@@ -157,7 +161,9 @@
       "modules": [
         "core"
       ],
-      "build_step": 3
+      "build_step": 3,
+      "script": "scripts/run_control.py",
+      "test": "tests/test_run_control.py"
     },
     {
       "number": 13,
@@ -235,7 +241,9 @@
       "modules": [
         "core"
       ],
-      "build_step": 3
+      "build_step": 3,
+      "script": "scripts/exec_queue.py",
+      "test": "tests/test_exec_queue.py"
     },
     {
       "number": 19,
@@ -277,7 +285,7 @@
       ],
       "build_step": 3,
       "script": "scripts/validate_orders.py",
-      "test": "tests/test_validate_orders.py"
+      "test": "tests/test_exec_queue.py"
     },
     {
       "number": 22,
@@ -373,8 +381,8 @@
         "mobile-android"
       ],
       "build_step": 3,
-      "script": "scripts/doctor.py",
-      "test": "tests/test_doctor_devices.py"
+      "script": "scripts/devices.py",
+      "test": "tests/test_devices.py"
     },
     {
       "number": 29,

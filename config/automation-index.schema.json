@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "automation/index.json: automation status per local case ID, built by automation_index.py from the Maestro suite (brief section 7). Never edited by hand.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "suite_root",
+    "entries"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "suite_root": {
+      "type": "string"
+    },
+    "entries": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^L-[0-9a-f]{6,12}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "platforms",
+          "runner",
+          "path"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "full",
+              "partial"
+            ]
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "ios",
+                "android",
+                "web",
+                "api"
+              ]
+            }
+          },
+          "runner": {
+            "enum": [
+              "maestro",
+              "playwright",
+              "api-framework"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "continuation_step": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "continuation_state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_green_build": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "flaky": {
+            "type": "boolean"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

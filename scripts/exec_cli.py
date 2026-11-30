@@ -1,0 +1,355 @@
+"""qa.py commands of task step 4 and 7 (build step 3): devices, execution queue, herdr panes, run control, artifacts.
+
+Registered into qa.py's parser by `register`. Every command runs without a model and prints a short, fixed-format
+answer; the superagent and the executors read these answers instead of raw device or API output (rule 51).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts import profile as profile_mod
+from scripts.common import ROOT
+
+
+def _run(ref: str) -> Path:
+    from scripts import run_folder
+    return run_folder.resolve_run(ROOT, ref)
+
+
+def _print(data) -> None:
+    print(json.dumps(data, ensure_ascii=False) if not isinstance(data, str) else data)
+
+
+# --- device --------------------------------------------------------------------------------------
+
+def cmd_device(args) -> int:
+    from scripts import devices, proxy_ctl
+    op = args.op
+    if op == "list":
+        data = profile_mod.load(ROOT)
+        found = devices.inventory(profile_mod.platforms(data))
+        _print("\n".join(f"{d['platform']} {d['ref']} {d['state']} {d['kind']} {d.get('model', '')} "
+                         f"{('Android ' + d['os_version']) if d.get('os_version') else ''}".rstrip() for d in found)
+               or "No device connected.")
+        return 0
+    if op == "health":
+        from scripts import android
+        data = profile_mod.load(ROOT)
+        code = 0
+        for device in [d for d in android.list_devices() if not args.device or args.device in (d["ref"], d["serial"])]:
+            result = devices.health("android", device["serial"], data, repair=not args.no_repair)
+            _print(devices.render_health("android", device["ref"], result))
+            code = max(code, 3 if result["status"] == "failed" else 0)
+        return code
+    run_dir = _run(args.run)
+    platform = args.platform
+    if op == "reserve":
+        session = devices.reserve(run_dir, platform, args.device, ROOT)
+        _print({"device": session["device"]["ref"], "model": session["device"]["model"], "os": session["device"]["os_version"],
+                "build": session["build"], "health": session["health"]["status"], "proxy": session["proxy"]["method"]})
+    elif op == "release":
+        session = devices.release(run_dir, platform, ROOT, force=args.force)
+        _print({"released": bool(session["released_at"]), "cleanup": session["cleanup"]})
+        return 0 if session["released_at"] else 3
+    elif op == "stay-awake":
+        _print(devices.stay_awake(run_dir, platform, args.on, ROOT))
+    elif op == "boot-check":
+        result = devices.boot_check(run_dir, platform, ROOT)
+        _print(result)
+        return 0 if result["status"] == "ok" else 3
+    elif op == "shot":
+        _print(str(devices.shot(run_dir, platform, args.case, args.label, ROOT).relative_to(run_dir)))
+    elif op == "tree":
+        _print(str(devices.tree(run_dir, platform, args.case, args.label, ROOT).relative_to(run_dir)))
+    elif op == "record":
+        path = devices.record(run_dir, platform, args.case, args.action, ROOT)
+        _print(str(path.relative_to(run_dir)) if path else "no recording file")
+    elif op == "note":
+        _print(devices.note(run_dir, platform, args.key, args.before, args.after, args.by, args.restored, args.text or "", ROOT))
+    elif op == "proxy":
+        if args.action == "set":
+            _print(proxy_ctl.set_proxy(run_dir, platform, ROOT, force=args.force))
+        elif args.action == "restore":
+            left = proxy_ctl.restore(run_dir, platform, ROOT)
+            _print({"restored": left is None, "left": left})
+        else:
+            _print(devices.load_session(run_dir, platform, ROOT)["proxy"])
+    elif op == "proxy-confirm":
+        _print(proxy_ctl.confirm(run_dir, platform, args.before, args.after, args.restored, ROOT))
+    elif op == "network":
+        _print(proxy_ctl.network_check(run_dir, platform, ROOT))
+    return 0
+
+
+# --- exec ----------------------------------------------------------------------------------------
+
+def cmd_exec(args) -> int:
+    from scripts import exec_queue, maestro_run, state, validate_orders
+    run_dir = _run(args.run)
+    op = args.op
+    if op == "plan":
+        queue = exec_queue.build_queue(run_dir, ROOT, args.platform)
+        _print("\n".join(f"{b['id']} {b['executor']} {b['status']}: {', '.join(b['cases'])}" for b in queue) or "Nothing to run.")
+    elif op == "next":
+        batch = exec_queue.next_batch(state.load(run_dir, "run.json", ROOT), args.platform)
+        _print(batch or {"next": None})
+    elif op == "order":
+        order = exec_queue.write_order(run_dir, args.batch, ROOT, args.carry, args.note)
+        stem = Path(order["result_path"]).stem
+        _print({"order": f"orders/{stem}.md", "cases": [c["id"] for c in order["cases"]],
+                "run_as": {c["id"]: c["run_as"] for c in order["cases"]}, "limits": order["limits"],
+                "session_setup": order["session_setup"], "cleanup": order["cleanup"]})
+    elif op == "validate":
+        problems = validate_orders.check(run_dir, run_dir / args.order, ROOT)
+        _print("\n".join(problems) or "order OK (gate 21)")
+        return 3 if problems else 0
+    elif op == "maestro":
+        result = maestro_run.run(run_dir, args.case, args.platform, args.prefix, ROOT)
+        _print({k: result[k] for k in ("case_id", "mode", "status", "junit", "debug_output", "report", "continuation_step",
+                                       "continuation_state")})
+        return 0 if result["status"] == "PASS" else 3
+    elif op == "skip":
+        plan = state.load(run_dir, "plan.json", ROOT)
+        ids = [c["id"] for c in plan["cases"] if args.platform in c["platforms"]] if args.all else args.case
+        items = [{"id": i, "status": args.status, "reason": args.reason, **({"subtype": args.subtype} if args.subtype else {})}
+                 for i in ids or []]
+        _print({"preset": state.preset_results(run_dir, args.platform, items, ROOT)})
+    elif op == "finalize":
+        result = exec_queue.finalize(run_dir, args.batch, args.subtype, args.reason, ROOT)
+        _print({"result": f"{len(result['cases'])} cases"})
+    elif op == "quick-stop":
+        found = exec_queue.quick_stop(run_dir, args.batch, ROOT)
+        _print("\n".join(["GATE 18: a critical case failed; stop further batches and ask the tester:"] + found) if found
+               else "gate 18: no critical failure")
+        return 3 if found else 0
+    return 0
+
+
+# --- herdr ---------------------------------------------------------------------------------------
+
+def cmd_herdr(args) -> int:
+    from scripts import herdr_ctl
+    op = args.op
+    if op == "check":
+        _print(herdr_ctl.check())
+        return 0
+    if op == "notify":
+        _print(herdr_ctl.notify(args.title, args.body))
+        return 0
+    if op == "read":
+        print(herdr_ctl.read_screen(args.role, args.lines))
+        return 0
+    run_dir = _run(args.run)
+    if op == "start":
+        _print(herdr_ctl.start(run_dir, args.role, ROOT, retest=args.retest, from_pane=args.pane))
+    elif op == "start-manual":
+        command = f"python3 qa.py manual {run_dir} --batch {args.batch}"
+        _print(herdr_ctl.start_script(run_dir, "exec-manual", command, ROOT, from_pane=args.pane))
+    elif op == "clear":
+        _print(herdr_ctl.clear(run_dir, args.role, ROOT))
+    elif op == "prompt":
+        _print(herdr_ctl.prompt(run_dir, args.role, args.order, ROOT))
+    elif op == "wait-any":
+        _print(herdr_ctl.wait_any(run_dir, args.timeout_ms, ROOT, roles=args.role))
+    elif op == "interrupt":
+        _print(herdr_ctl.interrupt(run_dir, args.role, ROOT, hard=args.hard))
+    elif op == "close":
+        _print({"closed": herdr_ctl.close(run_dir, args.role, ROOT)})
+    return 0
+
+
+# --- run control, artifacts, environment, provenance, automation, ledger, manual, image -------------
+
+def cmd_status(args) -> int:
+    from scripts import run_control
+    print(run_control.status_text(_run(args.run), ROOT))
+    return 0
+
+
+def cmd_stop(args) -> int:
+    from scripts import run_control
+    entry = run_control.stop(_run(args.run), args.by, ROOT, hard=args.hard)
+    print(run_control.leftovers_text(entry))
+    return 3 if entry["leftovers"] else 0
+
+
+def cmd_resume(args) -> int:
+    from scripts import run_control
+    print(run_control.render_resume(run_control.resume(_run(args.run), ROOT)))
+    return 0
+
+
+def cmd_cleanup_check(args) -> int:
+    from scripts import run_control
+    problems = run_control.cleanup_check(_run(args.run), ROOT)
+    print("\n".join(["Gate 12 open items:"] + problems) if problems else "Gate 12: cleanup complete")
+    return 3 if problems else 0
+
+
+def cmd_collect(args) -> int:
+    from scripts import collect_artifacts
+    run_dir = _run(args.run)
+    if args.prune:
+        data = profile_mod.load(ROOT)
+        _print(collect_artifacts.prune(run_dir, args.case, args.platform, args.status or "", args.evidence or [],
+                                       args.keep_all, data.get("artifact_keep_on_pass", "critical")))
+        return 0
+    summary = collect_artifacts.collect(run_dir, args.case, args.platform, args.start, args.end, args.status, ROOT)
+    _print({"summary": f"artifacts/{args.case}/collector-summary.json", "crash": summary["crash"],
+            "error_lines": len(summary["error_lines"]), "files": len(summary["files"]), "flows": summary["flows"].get("count", 0)})
+    return 0
+
+
+def cmd_envcheck(args) -> int:
+    from scripts import env_check
+    run_dir = _run(args.run)
+    report = env_check.check(run_dir, ROOT)
+    print(env_check.render(report))
+    if args.apply:
+        print(f"Preset BLOCKED before the batch: {env_check.apply(run_dir, report, ROOT)} (gate 31)")
+    return 0
+
+
+def cmd_provenance(args) -> int:
+    from scripts import provenance
+    entry = provenance.resolve(_run(args.run), args.platform, ROOT, args.commit, args.build, args.by)
+    _print({k: entry.get(k) for k in ("label", "commit", "commit_source", "status", "note")})
+    return 0
+
+
+def cmd_automation(args) -> int:
+    from scripts import automation_index, qa_db, state
+    if args.op == "index":
+        index = automation_index.build(ROOT)
+        cases = automation_index.sync_db(ROOT, qa_db.db_path(ROOT))
+        _print({"entries": {k: v["status"] for k, v in index["entries"].items()}, "testcases_indexed": cases})
+    else:
+        plan = state.load(_run(args.run), "plan.json", ROOT)
+        _print(automation_index.plan_differences(ROOT, plan))
+    return 0
+
+
+def cmd_ledger(args) -> int:
+    from scripts import execution_ledger, qa_db
+    if args.op == "sync":
+        _print({"indexed": execution_ledger.sync_db(ROOT, qa_db.db_path(ROOT))})
+    else:
+        _print(execution_ledger.summary(ROOT))
+    return 0
+
+
+def cmd_manual(args) -> int:
+    from scripts import manual_run
+    manual_run.run(_run(args.run), args.batch, ROOT)
+    return 0
+
+
+def cmd_image(args) -> int:
+    from scripts import image_prep
+    run_dir = _run(args.run)
+    print(image_prep.prep(run_dir, Path(args.file) if Path(args.file).is_absolute() else run_dir / args.file,
+                          args.max, args.crop).relative_to(run_dir))
+    return 0
+
+
+def register(sub) -> None:
+    s = sub.add_parser("device", help="Devices: list, health (gate 28), reserve, release, evidence, proxy (build step 3)")
+    ops = s.add_subparsers(dest="op", required=True)
+    ops.add_parser("list")
+    o = ops.add_parser("health"); o.add_argument("--device"); o.add_argument("--no-repair", action="store_true")
+    o = ops.add_parser("proxy"); o.add_argument("action", choices=["set", "restore", "status"]); o.add_argument("run")
+    o.add_argument("--platform", required=True); o.add_argument("--force", action="store_true")
+    for name in ("reserve", "release", "stay-awake", "boot-check", "shot", "tree", "record", "note", "proxy-confirm", "network"):
+        o = ops.add_parser(name); o.add_argument("run"); o.add_argument("--platform", required=True)
+        if name == "reserve":
+            o.add_argument("--device")
+        elif name == "release":
+            o.add_argument("--force", action="store_true")
+        elif name == "stay-awake":
+            g = o.add_mutually_exclusive_group(required=True)
+            g.add_argument("--on", dest="on", action="store_true"); g.add_argument("--off", dest="on", action="store_false")
+        elif name in {"shot", "tree"}:
+            o.add_argument("--case", required=True); o.add_argument("--label", required=True)
+        elif name == "record":
+            o.add_argument("--case", required=True); o.add_argument("action", choices=["start", "stop"])
+        elif name == "note":
+            o.add_argument("--key", required=True); o.add_argument("--before"); o.add_argument("--after")
+            o.add_argument("--by", default="executor", choices=["script", "executor", "tester"])
+            o.add_argument("--restored", action="store_true"); o.add_argument("--text")
+        elif name == "proxy-confirm":
+            o.add_argument("--before"); o.add_argument("--after"); o.add_argument("--restored", action="store_true")
+    s.set_defaults(handler=cmd_device)
+
+    s = sub.add_parser("exec", help="Execution queue: plan, next, order (gate 21), maestro, skip, finalize, quick-stop")
+    ops = s.add_subparsers(dest="op", required=True)
+    o = ops.add_parser("plan"); o.add_argument("run"); o.add_argument("--platform", action="append")
+    o = ops.add_parser("next"); o.add_argument("run"); o.add_argument("--platform")
+    o = ops.add_parser("order"); o.add_argument("run"); o.add_argument("batch"); o.add_argument("--carry", action="append")
+    o.add_argument("--note", action="append")
+    o = ops.add_parser("validate"); o.add_argument("run"); o.add_argument("order")
+    o = ops.add_parser("maestro"); o.add_argument("run"); o.add_argument("--case", required=True)
+    o.add_argument("--platform", required=True); o.add_argument("--prefix", action="store_true")
+    o = ops.add_parser("skip"); o.add_argument("run"); o.add_argument("--platform", required=True)
+    o.add_argument("--case", action="append"); o.add_argument("--all", action="store_true")
+    o.add_argument("--status", default="NOT_RUN", choices=["NOT_RUN", "NOT_APPLICABLE"])
+    o.add_argument("--subtype", default="out_of_scope"); o.add_argument("--reason", required=True)
+    o = ops.add_parser("finalize"); o.add_argument("run"); o.add_argument("batch"); o.add_argument("--reason", required=True)
+    o.add_argument("--subtype", default="batch_limit")
+    o = ops.add_parser("quick-stop"); o.add_argument("run"); o.add_argument("batch")
+    s.set_defaults(handler=cmd_exec)
+
+    s = sub.add_parser("herdr", help="herdr panes: check, start, clear, prompt, wait-any, interrupt, close, notify, read")
+    ops = s.add_subparsers(dest="op", required=True)
+    ops.add_parser("check")
+    o = ops.add_parser("notify"); o.add_argument("title"); o.add_argument("--body", default="")
+    o = ops.add_parser("read"); o.add_argument("role"); o.add_argument("--lines", type=int, default=120)
+    o = ops.add_parser("start"); o.add_argument("run"); o.add_argument("role"); o.add_argument("--retest", action="store_true")
+    o.add_argument("--pane", help="Split this pane instead of the current one")
+    o = ops.add_parser("start-manual"); o.add_argument("run"); o.add_argument("--batch", required=True); o.add_argument("--pane")
+    o = ops.add_parser("clear"); o.add_argument("run"); o.add_argument("role")
+    o = ops.add_parser("prompt"); o.add_argument("run"); o.add_argument("role"); o.add_argument("--order", required=True)
+    o = ops.add_parser("wait-any"); o.add_argument("run"); o.add_argument("--timeout-ms", type=int, default=540000)
+    o.add_argument("--role", action="append")
+    o = ops.add_parser("interrupt"); o.add_argument("run"); o.add_argument("role"); o.add_argument("--hard", action="store_true")
+    o = ops.add_parser("close"); o.add_argument("run"); o.add_argument("--role", action="append")
+    s.set_defaults(handler=cmd_herdr)
+
+    s = sub.add_parser("status", help="Run status per platform from run.json and results, no model (brief section 8)")
+    s.add_argument("run"); s.set_defaults(handler=cmd_status)
+    s = sub.add_parser("stop", help="Kill switch: stop panes, restore devices, delete qa- rules, list leftovers")
+    s.add_argument("run"); s.add_argument("--by", default="tester"); s.add_argument("--hard", action="store_true")
+    s.set_defaults(handler=cmd_stop)
+    s = sub.add_parser("resume", help="Check the real state of an interrupted run before anything is repeated (rule 60)")
+    s.add_argument("run"); s.set_defaults(handler=cmd_resume)
+    s = sub.add_parser("cleanup-check", help="Gate 12: devices, proxy, panes, Proxyman rules and created records")
+    s.add_argument("run"); s.set_defaults(handler=cmd_cleanup_check)
+
+    s = sub.add_parser("collect", help="Artifact collector for one case window; --prune applies artifact_keep_on_pass")
+    s.add_argument("run"); s.add_argument("--case", required=True); s.add_argument("--platform", required=True)
+    s.add_argument("--start"); s.add_argument("--end"); s.add_argument("--status")
+    s.add_argument("--prune", action="store_true"); s.add_argument("--evidence", action="append"); s.add_argument("--keep-all", action="store_true")
+    s.set_defaults(handler=cmd_collect)
+
+    s = sub.add_parser("envcheck", help="Gate 31: environment services and test accounts before the first batch")
+    s.add_argument("run"); s.add_argument("--apply", action="store_true", help="Write BLOCKED for dependent cases")
+    s.set_defaults(handler=cmd_envcheck)
+
+    s = sub.add_parser("provenance", help="Gate 2: installed build and its commit (CI, distribution, or stated by the tester)")
+    s.add_argument("run"); s.add_argument("--platform", required=True); s.add_argument("--commit"); s.add_argument("--build")
+    s.add_argument("--by"); s.set_defaults(handler=cmd_provenance)
+
+    s = sub.add_parser("automation", help="Automation index from the Maestro suite: index | diff <run>")
+    s.add_argument("op", choices=["index", "diff"]); s.add_argument("run", nargs="?")
+    s.set_defaults(handler=cmd_automation)
+
+    s = sub.add_parser("ledger", help="Execution ledger: summary | sync (rows stay unverified until build step 5)")
+    s.add_argument("op", choices=["summary", "sync"]); s.set_defaults(handler=cmd_ledger)
+
+    s = sub.add_parser("manual", help="exec-manual pane script: guides the tester through their cases (no model)")
+    s.add_argument("run"); s.add_argument("--batch", required=True); s.set_defaults(handler=cmd_manual)
+
+    s = sub.add_parser("image", help="image prep <run> <file> [--crop x,y,w,h]: shrink and crop before a model views it")
+    s.add_argument("op", choices=["prep"]); s.add_argument("run"); s.add_argument("file")
+    s.add_argument("--crop"); s.add_argument("--max", type=int, default=1280)
+    s.set_defaults(handler=cmd_image)

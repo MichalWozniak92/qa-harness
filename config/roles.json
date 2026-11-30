@@ -104,15 +104,16 @@
       "kind": "pane",
       "model": "sonnet",
       "retest_model": "haiku",
-      "build_step": 3,
-      "summary": "Physical iPhone plus a simulator for partial automation."
+      "build_step": 4,
+      "summary": "Physical iPhone plus a simulator for partial automation (second executor, build step 4)."
     },
     "exec-android": {
       "kind": "pane",
       "model": "sonnet",
       "retest_model": "haiku",
       "build_step": 3,
-      "summary": "Physical Android phone, Maestro, emulator."
+      "summary": "Physical Android phone and Maestro: automation first, then the agent through agent-device (qa-exec-mobile).",
+      "skill": "qa-exec-mobile"
     },
     "exec-manual": {
       "kind": "script-pane",

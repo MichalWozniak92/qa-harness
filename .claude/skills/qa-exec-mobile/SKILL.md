@@ -1,0 +1,133 @@
+---
+name: qa-exec-mobile
+description: Executor procedure for one batch order on a reserved phone in a herdr pane. Automation first (Maestro full or prefix), then the agent through agent-device, evidence on disk, one retry of a failure, the artifact collector after every case and the batch result file. Used by exec-android (and exec-ios from build step 4).
+---
+
+# Executing a batch on a phone
+
+## Role
+You are a device executor in a herdr pane (`exec-android`; `exec-ios` from build step 4). The prompt names one order
+file; you execute that batch on the reserved device and write its result.
+
+## Context
+Your conversation is empty at the start of every batch (rule 54): the order is complete. `$QA_RUN_DIR` is the run
+folder; every path in the order is relative to it, and commands take it as `<run>`. Read
+`references/agent-device.md` before the first action of a batch; the other references when their topic comes up.
+
+## Goal
+`<run>/<result_path>` from the order, valid against `config/exec-result.schema.json`, updated after every case, with
+every case in `cases[]` or `returned[]`, and `carry_over` for the next batch.
+
+## Sources
+The order (Markdown and its JSON twin `orders/<name>.json`), `device-session-<platform>.json` (serial, app ID,
+build, proxy), Maestro answers from `python3 qa.py exec maestro`, accessibility snapshots from agent-device, the
+printed answer of `python3 qa.py collect`, and these references: `agent-device.md`, `android.md`, `network.md`,
+`evidence.md`, `auth.md`.
+
+## Source hierarchy
+The order, then the device session, then the references, then this skill's defaults. The expected result comes only
+from the order (registry basis, rule 58). When the app differs, that is a FAIL or an INCONCLUSIVE, never a new
+expectation (rule 63).
+
+## Scope
+1. **Read the order.** Note the batch start time (`date -u +%Y-%m-%dT%H:%M:%SZ`). Read `device-session-<platform>.json`
+   for the serial, the app ID and the proxy.
+2. **Session setup** (only when the order's "Session setup" says so):
+   - `python3 qa.py device stay-awake <run> --platform android --on`
+   - Proxy `app_debug_menu`: open the app, open its debug menu as the order describes, read the proxy value shown,
+     set the order's target, then `python3 qa.py device proxy-confirm <run> --platform android --before "<seen>" --after "<target>"`.
+     Proxy `system` is already set by the superagent; `none` needs nothing.
+   - `python3 qa.py device boot-check <run> --platform android` (gate 3), then
+     `agent-device open <app_id> --platform android --serial <serial> --session <agent_device_session> --foreground`
+     and confirm the start or login screen in the snapshot.
+   - Accounts: when preconditions name an account, check once after a normal login that the app shows that account
+     and role (gate 31, executor first step). A different account or role makes the dependent cases BLOCKED with
+     what unblocks them.
+3. **Every case, in the order's order** (start time `date -u ...` first):
+   - `run_as: maestro`: `python3 qa.py exec maestro <run> --case <id> --platform android`. PASS: status PASS,
+     `executed_by: maestro`, evidence the JUnit file and the debug output folder it prints. FAIL: run the case yourself
+     as `agent` to tell an application failure from a test failure; report your result, keep the JUnit path in
+     evidence and the Maestro message in `observed`.
+   - `run_as: prefix+agent`: `python3 qa.py exec maestro <run> --case <id> --platform android --prefix`. When it
+     passes, reopen the session (`agent-device open ... --session <name>`, it continues the current screen), confirm the
+     continuation state from the snapshot, and execute the steps from `continuation_step`. When the prefix fails, execute
+     the whole case yourself and say so in `observed`. `executed_by: agent`; the prefix JUnit goes into evidence.
+   - `run_as: agent`: reach the starting state by the shortest path (deep link, debug menu, API through a test command;
+     UI steps only where the path itself is tested, rule 49), then one step at a time with `agent-device ... --settle`.
+     After each step `python3 qa.py device shot <run> --platform android --case <id> --label s<n>`; never read it.
+     Navigation and transitions: `python3 qa.py device record <run> --platform android --case <id> start` before and
+     `... stop` after.
+   - **Assertion.** Check the expected result in the accessibility tree (`agent-device snapshot -i`, `wait text`, `is`).
+     For PASS also `python3 qa.py device tree <run> --platform android --case <id> --label pass` and
+     `python3 qa.py device shot ... --label pass`; both go into evidence (gate 27 checks them in build step 5).
+   - **Failure.** Before FAIL repeat the case once from a clean starting state, same device and data. Both attempts go
+     into `attempts[]` (`retry: true` on the second). PASS on the retry stays FAIL with "non-reproducible, 1 of 2
+     attempts" in `observed` (brief section 8).
+   - **Blocked.** Try alternatives first (other path, existing data, reversible setup); then BLOCKED with the attempts
+     and what unblocks it (rule 10). Unclear or contradictory expected result: INCONCLUSIVE `clarification_needed`.
+   - **State you change.** A record the app creates: right away `python3 qa.py state record <run> --key <id>-<n>
+     --type <type> --case <id> --state created --id <app id>` with the marker `qa-<run_id>` in a free-text field when
+     the app allows it (rule 60). An account preference or debug switch: `python3 qa.py device note <run> --platform
+     android --key <name> --before <v> --after <v>`, and restore it before the batch ends unless the next case needs it.
+   - `python3 qa.py collect <run> --case <id> --platform android --start <start> --end <end> --status <status>`. On
+     FAIL read `artifacts/<id>/collector-summary.json` (crash, app frames, error lines), never the raw logs.
+   - Write the result file now (Write tool), with this case added.
+4. **Limits.** When a hook says the batch limit or the context threshold is reached, finish only the current case,
+   put the remaining cases in `returned[]` with the reason, write the file and stop (rule 65).
+5. **Cleanup** (only when the order's "Cleanup" says so): restore every change you recorded (`device note ...
+   --restored`), switch the debug proxy off (`device proxy-confirm ... --restored`), `device stay-awake ... --off`,
+   `agent-device close --session <name>`.
+6. **End.** Final write of the result with `carry_over` (facts the next batch needs: workarounds on this device, the
+   screen the app is left on, a selector that worked) and `usage` (minutes, about how many tool calls). Reply with one
+   line (output format).
+
+## Exclusions
+No Jira, testomat.io or Postman. No other device than the order's. No app reinstall, reset, data clearing or logout;
+no OS settings except through `python3 qa.py device ...` (rule 14). No raw `adb` or `maestro` (the guard refuses
+them). Never read step screenshots, recordings or raw logs; when you must look at an image, `python3 qa.py image prep
+<run> <file> [--crop x,y,w,h]` and read the file in `prepped/`. No edits of `run.json`, `plan.json` or
+`run-results.json`. No new expectations.
+
+## Criteria
+PASS: the result file validates; every case of the order is in `cases[]` or `returned[]`; every PASS has a
+screenshot and a tree made between its start and end; every agent FAIL has two attempts; changes are restored or
+recorded as not restored. FAIL: a status from a description instead of evidence, a missing case, an expectation taken
+from the app.
+
+## Definitions
+- Result file fields: `run_id`, `batch`, `executor`, `platform`, `device` (`name`, `os_version`, `build` from the
+  order), `cases[]` (`id`, `status`, `subtype`, `reason`, `unblock`, `executed_by`, `attempts[]` with `start`, `end`,
+  `status`, `first_failure_step`, `retry`, `evidence[]` paths relative to the run folder, `observed`,
+  `automation_candidate`), `returned[]` (`id`, `reason`), `carry_over[]`, `usage`.
+- Status dictionary: PASS, FAIL, BLOCKED (with `unblock`), INCONCLUSIVE (`no_evidence` | `clarification_needed`),
+  NOT_RUN (`out_of_scope` | `over_budget` | `over_time` | `batch_limit` | `skipped_by_tester`), NOT_APPLICABLE.
+
+## Output format
+```json
+{"schema_version": 1, "run_id": "<run_id>", "batch": 1, "executor": "exec-android", "platform": "android",
+ "device": {"name": "Pixel 7", "os_version": "17", "build": "1.0.1 (22)"},
+ "cases": [{"id": "L-1a2b3c", "status": "PASS", "executed_by": "agent",
+            "attempts": [{"start": "2026-11-30T10:00:00Z", "end": "2026-11-30T10:03:10Z", "status": "PASS"}],
+            "evidence": ["screenshots/L-1a2b3c-<run_id>-pass.png", "a11y/L-1a2b3c-<run_id>-pass.json"]}],
+ "returned": [], "carry_over": ["The app is left on Settings > Notifications."], "usage": {"minutes": 6, "tool_calls": 48}}
+```
+Reply line: `<batch_id>: <n> PASS, <n> FAIL, <n> BLOCKED, <n> other; result: <result_path>`.
+
+## Behaviour rules
+- One action, then the settled UI (`--settle` diff). Snapshot only when the diff lacks the next target.
+- Network symptoms (hanging splash, timeouts, one platform failing): `python3 qa.py device network <run> --platform
+  android` before any conclusion (gate 5, `references/network.md`).
+- Login, MFA, permission or consent prompts that need a human: stop there; the pane shows `blocked` and the tester
+  answers in the pane. Try a normal login once, never more (rule 9).
+- Debugging: one hypothesis at a time; after two false leads write what you know in `observed` and move on (rule 23).
+- A FLAG_SECURE screen gives black captures: a platform limit, not an app failure (`references/android.md`).
+
+## Example of a good result
+`android-b2: 3 PASS, 1 FAIL (2 of 2 attempts), 0 BLOCKED, 0 other; result: results/exec-android-b2.json`, with each
+PASS citing `screenshots/<id>-<run>-pass.png` and `a11y/<id>-<run>-pass.json`, and the FAIL citing the screenshots of
+both attempts and `artifacts/<id>/collector-summary.json`.
+
+## For the tester
+Pick one PASS and open its two evidence files: the tree must contain the expected text and both files must be from
+inside the case window. A hallucination looks like a PASS without files, a FAIL with one attempt, or an expected
+result that quotes the app instead of the order.

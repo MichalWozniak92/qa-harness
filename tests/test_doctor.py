@@ -123,7 +123,6 @@ def test_mobile_proxy_and_credentials(deployed, tmp_path):
     disabled = SimpleNamespace(returncode=0, stdout="Developer mode is currently disabled.", stderr="")
     assert statuses(doctor.check_mobile(["mobile-ios"], lambda *a, **k: enabled))["Developer Tools security"] == "OK"
     assert statuses(doctor.check_mobile(["mobile-ios"], lambda *a, **k: disabled))["Developer Tools security"] == "FAIL"
-    assert statuses(doctor.check_mobile(["mobile-android"]))["device health"] == "WARN"
     home = tmp_path / "home"
     assert doctor.check_proxy(home)[0][0] == "WARN"
     handshake = home / "Library/Application Support/com.proxyman.NSProxy/mcp-handshake.json"

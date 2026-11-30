@@ -1,0 +1,236 @@
+"""Build step 3: automation index, Maestro runner, execution queue, orders (gate 21), merge with the ledger, status,
+quick stop (gate 18) and interrupted batches."""
+import json
+
+import pytest
+
+from conftest import write_json
+from exec_fakes import FakeDevice
+from scripts import automation_index, devices, exec_queue, execution_ledger, maestro_run, state, validate_orders
+from scripts.common import HarnessError, iso
+
+
+@pytest.fixture
+def reserved(exec_run, deployed):
+    fake = FakeDevice()
+    devices.reserve(exec_run, "android", None, deployed, fake)
+    return fake
+
+
+def test_automation_index_from_flow_headers(exec_run, deployed):
+    index = automation_index.load(deployed)
+    full, partial = index["entries"]["L-aaaa01"], index["entries"]["L-aaaa02"]
+    assert full["status"] == "full" and full["path"] == "automation/maestro/flows/settings/toggles.yaml"
+    assert full["prefix"] == ["automation/maestro/subflows/open_settings.yaml"]
+    assert partial["continuation_step"] == 3 and partial["continuation_state"].startswith("Settings shows")
+    assert automation_index.plan_differences(deployed, state.load(exec_run, "plan.json", deployed)) == []
+    automation_index.mark_green(deployed, "L-aaaa01", "1.0.1 (22)")
+    assert automation_index.build(deployed)["entries"]["L-aaaa01"]["last_green_build"] == "1.0.1 (22)"
+
+
+def test_automation_index_rejects_bad_headers(deployed):
+    bad = deployed / "automation/maestro/flows/x.yaml"
+    bad.parent.mkdir(parents=True)
+    bad.write_text("# qa-case: L-aaaa09\n# qa-automation: partial\nappId: x\n")
+    with pytest.raises(HarnessError, match="continuation"):
+        automation_index.build(deployed)
+    bad.write_text("# qa-case: CASE-1\nappId: x\n")
+    with pytest.raises(HarnessError, match="local case ID"):
+        automation_index.build(deployed)
+    bad.write_text("# qa-case: L-aaaa09\n# qa-automation: sometimes\n")
+    with pytest.raises(HarnessError, match="full or partial"):
+        automation_index.build(deployed)
+    bad.write_text("# qa-case: L-aaaa09\n")
+    (deployed / "automation/maestro/flows/y.yaml").write_text("# qa-case: L-aaaa09\n")
+    with pytest.raises(HarnessError, match="two flows"):
+        automation_index.build(deployed)
+    with pytest.raises(HarnessError, match="missing"):
+        automation_index.load(deployed / "nowhere")
+
+
+def test_maestro_full_prefix_and_failure(exec_run, deployed, reserved):
+    result = maestro_run.run(exec_run, "L-aaaa01", "android", False, deployed, reserved)
+    assert result["status"] == "PASS" and (exec_run / result["junit"]).is_file() and result["report"]["tests"] == 1
+    argv = next(c for c in reserved.calls if c[0] == "maestro")
+    assert argv[argv.index("--udid") + 1] == "SERIAL123" and "APP_ID=com.fixture.shop.staging" in argv
+    assert ["agent-device", "close", "--session", devices.agent_device_session(exec_run.name, "android")] in reserved.calls
+    assert automation_index.lookup(deployed, "L-aaaa01")["last_green_build"] == "1.0.1 (22)"
+    prefix = maestro_run.run(exec_run, "L-aaaa02", "android", True, deployed, reserved)
+    assert prefix["mode"] == "prefix" and prefix["continuation_step"] == 3
+    reserved.maestro_pass = False
+    failed = maestro_run.run(exec_run, "L-aaaa01", "android", False, deployed, reserved)
+    assert failed["status"] == "FAIL" and "Element not found" in failed["report"]["message"]
+    with pytest.raises(HarnessError, match="only partial flows"):
+        maestro_run.run(exec_run, "L-aaaa01", "android", True, deployed, reserved)
+    with pytest.raises(HarnessError, match="partial: run it with --prefix"):
+        maestro_run.run(exec_run, "L-aaaa02", "android", False, deployed, reserved)
+    with pytest.raises(HarnessError, match="status none"):
+        maestro_run.run(exec_run, "L-aaaa03", "android", False, deployed, reserved)
+    assert maestro_run.parse_junit(exec_run / "missing.xml")["message"] == "no JUnit report"
+
+
+def test_queue_orders_and_validation(exec_run, deployed, reserved):
+    queue = exec_queue.build_queue(exec_run, deployed)
+    assert [(b["id"], b["executor"], b["cases"]) for b in queue] == [
+        ("android-b1", "exec-android", ["L-aaaa01", "L-aaaa02"]), ("android-b2", "exec-android", ["L-aaaa03"]),
+        ("android-b3", "exec-manual", ["L-aaaa04"])]
+    run = state.load(exec_run, "run.json", deployed)
+    assert exec_queue.next_batch(run)["id"] == "android-b1"
+    order = exec_queue.write_order(exec_run, "android-b1", deployed, carry=["Use the left tab"])
+    assert {c["id"]: c["run_as"] for c in order["cases"]} == {"L-aaaa01": "maestro", "L-aaaa02": "prefix+agent"}
+    assert order["session_setup"] and not order["cleanup"] and order["carry_over"] == ["Use the left tab"]
+    assert order["limits"]["context_threshold_tokens"] == 150000 and order["limits"]["minutes"] >= 10
+    md = (exec_run / "orders/exec-android-b1.md").read_text()
+    assert "## Carry over" in md and "Use the left tab" in md and "continue from step 3" in md
+    assert validate_orders.check(exec_run, exec_run / "orders/exec-android-b1.md", deployed) == []
+    run = state.load(exec_run, "run.json", deployed)
+    assert run["batches"][0]["status"] == "ordered" and run["batches"][0]["result"] == "results/exec-android-b1.json"
+    last = exec_queue.write_order(exec_run, "android-b2", deployed)
+    assert last["cleanup"] and not last["session_setup"]
+    with pytest.raises(HarnessError, match="not in the queue"):
+        exec_queue.write_order(exec_run, "android-b9", deployed)
+
+
+def test_order_validator_catches_violations(exec_run, deployed, reserved):
+    exec_queue.build_queue(exec_run, deployed)
+    exec_queue.write_order(exec_run, "android-b1", deployed)
+    md, twin = exec_run / "orders/exec-android-b1.md", exec_run / "orders/exec-android-b1.json"
+    order = json.loads(twin.read_text())
+    order["cases"][0]["run_as"] = "agent"
+    order["cases"][1].update(continuation_state=None)
+    order["cases"][1]["executor"] = "tester"
+    twin.write_text(json.dumps(order))
+    md.write_text(md.read_text() + "\n## Conversation\n\nThe tester said yesterday...\n")
+    problems = validate_orders.check(exec_run, md, deployed)
+    assert any("full automation but runs as agent" in p for p in problems)
+    assert any("sections must be exactly" in p for p in problems)
+    assert any("tester's case in an agent order" in p for p in problems)
+    order["cases"][0].update(run_as="agent", agent_reason="Maestro cannot reach the native dialog")
+    order["cases"][1].update(executor="agent", continuation_state=None, run_as="prefix+agent")
+    twin.write_text(json.dumps(order))
+    problems = validate_orders.check(exec_run, md, deployed)
+    assert not any("full automation" in p for p in problems) and any("partial without prefix" in p for p in problems)
+    order["result_path"] = "elsewhere/x.json"
+    twin.write_text(json.dumps(order))
+    assert any("results/" in p for p in validate_orders.check(exec_run, md, deployed))
+    twin.write_text("{}")
+    assert validate_orders.check(exec_run, md, deployed)[0].startswith("json:")
+    assert "JSON twin" in validate_orders.check(exec_run, exec_run / "orders/none.md", deployed)[0]
+
+
+def test_plan_index_difference_needs_the_tester(exec_run, deployed, reserved):
+    (deployed / "automation/maestro/flows/settings/toggles.yaml").unlink()
+    automation_index.build(deployed)
+    exec_queue.build_queue(exec_run, deployed)
+    with pytest.raises(HarnessError, match="re-accepts the plan"):
+        exec_queue.write_order(exec_run, "android-b1", deployed)
+    plan = state.reopen_plan(exec_run, "Tester", "automation index changed", deployed)
+    assert plan["status"] == "proposed"
+    with pytest.raises(HarnessError, match="Only an accepted"):
+        state.reopen_plan(exec_run, "Tester", "again", deployed)
+
+
+def _result(run_dir, batch=1, cases=None, executor="exec-android", returned=()):
+    return {"schema_version": 1, "run_id": run_dir.name, "batch": batch, "executor": executor, "platform": "android",
+            "device": {"name": "Pixel 7", "os_version": "17", "build": "1.0.1 (22)"}, "cases": cases or [],
+            "returned": list(returned), "carry_over": ["App left on Settings"], "usage": {"minutes": 3}}
+
+
+def _case(case_id, status="PASS", by="agent", evidence=None, attempts=None):
+    now = iso()
+    return {"id": case_id, "status": status, "executed_by": by, "evidence": evidence if evidence is not None else [],
+            "attempts": attempts or [{"start": now, "end": now, "status": status}]}
+
+
+def test_merge_writes_unverified_ledger_rows_and_enforces_the_retry(exec_run, deployed, reserved):
+    exec_queue.build_queue(exec_run, deployed)
+    exec_queue.write_order(exec_run, "android-b1", deployed)
+    shot = exec_run / "screenshots/L-aaaa01-x-pass.png"
+    shot.write_bytes(b"png")
+    single_fail = _case("L-aaaa02", "FAIL", evidence=["screenshots/L-aaaa01-x-pass.png"])
+    write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[_case("L-aaaa01", by="maestro",
+                                                                  evidence=["screenshots/L-aaaa01-x-pass.png"]), single_fail]))
+    with pytest.raises(HarnessError, match="needs one retry"):
+        state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
+    now = iso()
+    retried_pass = dict(single_fail, status="PASS", attempts=[{"start": now, "end": now, "status": "FAIL"},
+                                                             {"start": now, "end": now, "status": "PASS", "retry": True}])
+    write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[retried_pass]))
+    with pytest.raises(HarnessError, match="does not erase the failure"):
+        state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
+    missing = _case("L-aaaa02", "PASS", evidence=["screenshots/none.png"])
+    write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[
+        _case("L-aaaa01", by="maestro", evidence=["screenshots/L-aaaa01-x-pass.png"]), missing]))
+    outcome = state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
+    assert outcome["ledger_rows"] == 2 and outcome["downgraded_no_evidence"] == ["L-aaaa02"]
+    results = {s["id"]: s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]}
+    assert results["L-aaaa02"]["status"] == "INCONCLUSIVE" and results["L-aaaa02"]["subtype"] == "no_evidence"
+    assert results["L-aaaa01"]["timing"]["attempts"] == 1
+    rows = execution_ledger.read(deployed)
+    assert {r["verified"] for r in rows} == {False} and rows[0]["steps_hash"] == execution_ledger.steps_hash(
+        next(c for c in state.load(exec_run, "plan.json", deployed)["cases"] if c["id"] == "L-aaaa01"))
+    assert state.load(exec_run, "run.json", deployed)["batches"][0]["status"] == "done"
+    assert execution_ledger.candidates(deployed) == []
+    assert state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)["ledger_rows"] == 0
+
+
+def test_rule_of_three_counts_only_verified_rows_on_distinct_builds(deployed):
+    builds = [("1", "ios", True), ("1", "android", True), ("2", "ios", True), ("4", "ios", False)]
+    rows = [{"case_id": "L-bbbb01", "executed_at": iso(), "build": b, "platform": p, "executed_by": "agent", "status": "PASS",
+             "run_id": f"r{n}", "steps_hash": "abcdef123456", "verified": v, "batch": 1} for n, (b, p, v) in enumerate(builds)]
+    execution_ledger.append(deployed, rows)
+    assert execution_ledger.candidates(deployed) == []
+    execution_ledger.append(deployed, [dict(rows[0], build="3", run_id="r9")])
+    assert execution_ledger.candidates(deployed)[0]["builds"] == ["1", "2", "3"]
+    assert execution_ledger.summary(deployed)["unverified"] == 1
+    with pytest.raises(HarnessError, match="ledger row"):
+        execution_ledger.append(deployed, [{"case_id": "x"}])
+
+
+def test_finalize_preset_status_and_quick_stop(exec_run, deployed, reserved):
+    exec_queue.build_queue(exec_run, deployed)
+    exec_queue.write_order(exec_run, "android-b1", deployed)
+    shot = exec_run / "screenshots/L-aaaa02-x-s1.png"
+    shot.write_bytes(b"png")
+    now = iso()
+    write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[
+        _case("L-aaaa02", "FAIL", evidence=["screenshots/L-aaaa02-x-s1.png"],
+              attempts=[{"start": now, "end": now, "status": "FAIL"}, {"start": now, "end": now, "status": "FAIL", "retry": True}])]))
+    result = exec_queue.finalize(exec_run, "android-b1", "batch_limit", "time limit", deployed)
+    assert [c["status"] for c in result["cases"]] == ["FAIL", "NOT_RUN"]
+    state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
+    assert exec_queue.quick_stop(exec_run, "android-b1", deployed)[0].startswith("L-aaaa02 (P0)")
+    assert exec_queue.quick_stop(exec_run, "android-b9", deployed) == []
+    assert state.preset_results(exec_run, "android", [{"id": "L-aaaa03", "status": "NOT_RUN", "subtype": "out_of_scope",
+                                                       "reason": "needs build step 8 mocks"}], deployed) == 1
+    run = state.load(exec_run, "run.json", deployed)
+    assert next(b for b in run["batches"] if b["id"] == "android-b2")["status"] == "cancelled"
+    with pytest.raises(HarnessError, match="unblock"):
+        state.preset_results(exec_run, "android", [{"id": "L-aaaa04", "status": "BLOCKED", "reason": "x"}], deployed)
+    with pytest.raises(HarnessError, match="executed result"):
+        state.preset_results(exec_run, "android", [{"id": "L-aaaa02", "status": "NOT_RUN", "reason": "x"}], deployed)
+    report = exec_queue.status(exec_run, deployed)
+    android = report["platforms"]["android"]
+    assert android["counts"]["FAIL"] == 1 and android["counts"]["NOT_RUN"] == 2 and android["remaining"] == 1
+    text = exec_queue.render_status(report)
+    assert "| android | 4 | 0 | 1 |" in text and "android-b3 exec-manual pending" in text
+    with pytest.raises(HarnessError, match="has no order"):
+        exec_queue.finalize(exec_run, "android-b3", "batch_limit", "x", deployed)
+
+
+def test_manual_batch_waits_for_agent_batches_and_budget_limits(exec_run, deployed, reserved):
+    exec_queue.build_queue(exec_run, deployed)
+    for batch in ("android-b1", "android-b2"):
+        state.update_batch(exec_run, batch, {"status": "done"}, deployed)
+    assert exec_queue.next_batch(state.load(exec_run, "run.json", deployed))["id"] == "android-b3"
+    budget = state.set_budget_limits(exec_run, "Tester", cost_usd=40.0, minutes=300, root=deployed)
+    assert budget["limits"]["cost_usd"] == 40.0
+    assert state.load(exec_run, "run.json", deployed)["consents"][-1]["action"] == "budget-limits"
+    assert exec_queue.minutes_between("2026-11-30T10:00:00Z", "2026-11-30T10:30:00Z") == 30
+    with pytest.raises(HarnessError, match="not in the queue"):
+        state.update_batch(exec_run, "android-b9", {}, deployed)
+
+
+def test_execution_needs_an_accepted_plan(run_dir, deployed):
+    with pytest.raises(HarnessError, match="accepted plan"):
+        exec_queue.build_queue(run_dir, deployed)

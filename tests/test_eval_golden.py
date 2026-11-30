@@ -472,9 +472,11 @@ def test_model_errors_infrastructure_failures_and_per_call_caps(golden):
     empty = ev.run_task(golden, data, data["tasks"][3], 1, "haiku", Fake(lambda name, n: payload("  ")), ev.Budget(1.0), {})
     assert empty["attempts"][0]["error"] == "success"
     # Step 2: half the full-mode attempts failed with no trace of why; the model's message is kept now.
+    # Build step 3: a subscription limit stops the job instead of failing attempt after attempt.
     limited = Fake(lambda name, n: payload("Claude usage limit reached; resets 5pm", error=True, subtype="success"))
-    result = ev.run_task(golden, data, data["tasks"][0], 1, "opus", limited, ev.Budget(1.0), {})
-    assert result["attempts"][0]["error"] == "success" and "usage limit reached" in result["attempts"][0]["error_text"]
+    halted = ev.Budget(1.0)
+    result = ev.run_task(golden, data, data["tasks"][0], 1, "opus", limited, halted, {})
+    assert result["attempts"] == [] and "subscription usage limit reached" in halted.stopped and "resets 5pm" in halted.stopped
     capped = ev.Budget(1.0)
     result = ev.run_task(golden, data, data["tasks"][2], 3, "haiku", Fake(lambda name, n: payload(None, error=True, subtype="error_max_budget_usd")), capped, {})
     assert result["attempts"] == [] and capped.stopped.startswith("per-call budget cap reached (USD 1.00) in SHOP-12/triage-application")

@@ -81,6 +81,6 @@ def test_doctor_update_upgrade_version_and_later_commands(cli, monkeypatch, caps
     monkeypatch.setattr(upgrade, "upgrade", lambda root, allow_major=False, remote=None, branch=None: {"status": "current", "changed": []})
     assert '"current"' in run(capsys, "upgrade")[1]
     assert run(capsys, "version")[1].strip() == (cli / "VERSION").read_text().strip()
-    code, out = run(capsys, "status", "QAT-1")
-    assert code == 2 and "build step 3" in out
+    code, out = run(capsys, "suite", "pr")
+    assert code == 2 and "build step 6" in out
     assert qa_db.DB_PATH == ".local/db/qa.sqlite"

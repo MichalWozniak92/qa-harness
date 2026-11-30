@@ -134,8 +134,10 @@ def _accepted_plan(run_dir, deployed):
 
 
 def _result(run_dir, status="FAIL", **case):
-    item = {"id": "L-1a2b3c", "status": status, "executed_by": "agent", "evidence": ["L-1a2b3c-x.png"],
-            "attempts": [{"start": iso(), "end": iso(), "status": status, "first_failure_step": "2"}]}
+    attempts = [{"start": iso(), "end": iso(), "status": status, "first_failure_step": "2"}]
+    if status == "FAIL":  # an agent FAIL carries its one retry (brief section 8, build step 3)
+        attempts.append({"start": iso(), "end": iso(), "status": "FAIL", "retry": True})
+    item = {"id": "L-1a2b3c", "status": status, "executed_by": "agent", "evidence": ["L-1a2b3c-x.png"], "attempts": attempts}
     item.update(case)
     return {"schema_version": 1, "run_id": run_dir.name, "batch": 1, "executor": "exec-ios", "platform": "ios",
             "device": {"name": "iPhone", "os_version": "27.0", "build": "1.2 (45)"}, "cases": [item],

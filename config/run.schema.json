@@ -3,42 +3,172 @@
   "title": "run.json: run state. Changed only by qa.py state (rule 61).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "revision", "run_id", "kind", "mode", "issue", "created_at", "updated_at", "status", "steps", "consents", "budget", "external_writes", "locks", "first_failure", "failed_fixes", "sessions", "merges"],
+  "required": [
+    "schema_version",
+    "revision",
+    "run_id",
+    "kind",
+    "mode",
+    "issue",
+    "created_at",
+    "updated_at",
+    "status",
+    "steps",
+    "consents",
+    "budget",
+    "external_writes",
+    "locks",
+    "first_failure",
+    "failed_fixes",
+    "sessions",
+    "merges"
+  ],
   "$defs": {
-    "timestamp": {"type": "string", "format": "date-time"},
-    "nullableTimestamp": {"type": ["string", "null"], "format": "date-time"}
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "nullableTimestamp": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
   },
   "properties": {
-    "schema_version": {"const": 1},
-    "revision": {"type": "integer", "minimum": 1},
-    "run_id": {"type": "string", "pattern": "^[0-9]{8}T[0-9]{6}Z(-[a-z0-9]{4})?$"},
-    "kind": {"enum": ["task", "discovery", "review", "static"]},
-    "mode": {"enum": ["lite", "full", "retest", "regression", "automation", "review", "static", "discovery"]},
-    "issue": {"type": ["string", "null"]},
-    "parent_run_id": {"type": ["string", "null"]},
-    "harness_version": {"type": "string"},
-    "created_at": {"$ref": "#/$defs/timestamp"},
-    "updated_at": {"$ref": "#/$defs/timestamp"},
-    "status": {"enum": ["active", "paused", "stopped", "closed"]},
-    "environment": {"type": ["string", "null"]},
-    "platforms": {"type": "array", "items": {"enum": ["ios", "android", "web", "api"]}, "uniqueItems": true},
-    "modules": {"type": "array", "items": {"type": "string"}},
+    "schema_version": {
+      "const": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z(-[a-z0-9]{4})?$"
+    },
+    "kind": {
+      "enum": [
+        "task",
+        "discovery",
+        "review",
+        "static"
+      ]
+    },
+    "mode": {
+      "enum": [
+        "lite",
+        "full",
+        "retest",
+        "regression",
+        "automation",
+        "review",
+        "static",
+        "discovery"
+      ]
+    },
+    "issue": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parent_run_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "harness_version": {
+      "type": "string"
+    },
+    "created_at": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "updated_at": {
+      "$ref": "#/$defs/timestamp"
+    },
+    "status": {
+      "enum": [
+        "active",
+        "paused",
+        "stopped",
+        "closed"
+      ]
+    },
+    "environment": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "platforms": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "ios",
+          "android",
+          "web",
+          "api"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "modules": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "steps": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "name", "status", "owner"],
+        "required": [
+          "id",
+          "name",
+          "status",
+          "owner"
+        ],
         "properties": {
-          "id": {"type": "string", "pattern": "^[a-z_]+$"},
-          "name": {"type": "string"},
-          "status": {"enum": ["pending", "in_progress", "done", "skipped", "failed", "blocked"]},
-          "owner": {"type": "string"},
-          "started_at": {"$ref": "#/$defs/nullableTimestamp"},
-          "finished_at": {"$ref": "#/$defs/nullableTimestamp"},
-          "outputs": {"type": "array", "items": {"type": "string"}},
-          "note": {"type": "string"}
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z_]+$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "in_progress",
+              "done",
+              "skipped",
+              "failed",
+              "blocked"
+            ]
+          },
+          "owner": {
+            "type": "string"
+          },
+          "started_at": {
+            "$ref": "#/$defs/nullableTimestamp"
+          },
+          "finished_at": {
+            "$ref": "#/$defs/nullableTimestamp"
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "string"
+          }
         }
       }
     },
@@ -47,55 +177,140 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "action", "scope", "granted_by", "granted_at"],
+        "required": [
+          "id",
+          "action",
+          "scope",
+          "granted_by",
+          "granted_at"
+        ],
         "properties": {
-          "id": {"type": "string"},
-          "action": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(:[A-Za-z0-9._/@-]+)?$"},
-          "scope": {"type": "string"},
-          "granted_by": {"type": "string"},
-          "granted_at": {"$ref": "#/$defs/timestamp"},
-          "note": {"type": "string"}
+          "id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(:[A-Za-z0-9._/@-]+)?$"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "granted_by": {
+            "type": "string"
+          },
+          "granted_at": {
+            "$ref": "#/$defs/timestamp"
+          },
+          "note": {
+            "type": "string"
+          }
         }
       }
     },
     "budget": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["limits", "usage", "exceeded"],
+      "required": [
+        "limits",
+        "usage",
+        "exceeded"
+      ],
       "properties": {
         "limits": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["tokens", "cost_usd", "minutes"],
+          "required": [
+            "tokens",
+            "cost_usd",
+            "minutes"
+          ],
           "properties": {
-            "tokens": {"type": ["integer", "null"]},
-            "cost_usd": {"type": ["number", "null"]},
-            "minutes": {"type": ["integer", "null"]}
+            "tokens": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "cost_usd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "minutes": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
           }
         },
         "usage": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["tokens", "cost_usd", "minutes", "measured_at"],
+          "required": [
+            "tokens",
+            "cost_usd",
+            "minutes",
+            "measured_at"
+          ],
           "properties": {
-            "tokens": {"type": "integer", "minimum": 0},
-            "cost_usd": {"type": "number", "minimum": 0},
-            "minutes": {"type": "number", "minimum": 0},
-            "measured_at": {"$ref": "#/$defs/nullableTimestamp"},
-            "source": {"type": "string"}
+            "tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cost_usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minutes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "measured_at": {
+              "$ref": "#/$defs/nullableTimestamp"
+            },
+            "source": {
+              "type": "string"
+            }
           }
         },
-        "exceeded": {"type": "array", "items": {"enum": ["tokens", "cost_usd", "minutes"]}}
+        "exceeded": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "tokens",
+              "cost_usd",
+              "minutes"
+            ]
+          }
+        }
       }
     },
     "first_failure": {
       "oneOf": [
-        {"type": "null"},
+        {
+          "type": "null"
+        },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["case_id", "step", "at"],
-          "properties": {"case_id": {"type": "string"}, "step": {"type": "string"}, "at": {"$ref": "#/$defs/timestamp"}}
+          "required": [
+            "case_id",
+            "step",
+            "at"
+          ],
+          "properties": {
+            "case_id": {
+              "type": "string"
+            },
+            "step": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/$defs/timestamp"
+            }
+          }
         }
       ]
     },
@@ -104,16 +319,53 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["key", "system", "action", "target", "status", "planned_at"],
+        "required": [
+          "key",
+          "system",
+          "action",
+          "target",
+          "status",
+          "planned_at"
+        ],
         "properties": {
-          "key": {"type": "string", "minLength": 1},
-          "system": {"enum": ["app", "jira", "testomatio", "proxyman", "postman", "other"]},
-          "action": {"type": "string"},
-          "target": {"type": "string"},
-          "status": {"enum": ["planned", "done", "verified", "failed", "cancelled"]},
-          "planned_at": {"$ref": "#/$defs/timestamp"},
-          "done_at": {"$ref": "#/$defs/nullableTimestamp"},
-          "result": {"type": "string"}
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "system": {
+            "enum": [
+              "app",
+              "jira",
+              "testomatio",
+              "proxyman",
+              "postman",
+              "other"
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "planned",
+              "done",
+              "verified",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "planned_at": {
+            "$ref": "#/$defs/timestamp"
+          },
+          "done_at": {
+            "$ref": "#/$defs/nullableTimestamp"
+          },
+          "result": {
+            "type": "string"
+          }
         }
       }
     },
@@ -122,28 +374,69 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["resource", "kind", "holder", "since"],
+        "required": [
+          "resource",
+          "kind",
+          "holder",
+          "since"
+        ],
         "properties": {
-          "resource": {"type": "string"},
-          "kind": {"enum": ["device", "account", "simulator", "emulator", "browser-profile"]},
-          "holder": {"type": "string"},
-          "since": {"$ref": "#/$defs/timestamp"}
+          "resource": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "device",
+              "account",
+              "simulator",
+              "emulator",
+              "browser-profile"
+            ]
+          },
+          "holder": {
+            "type": "string"
+          },
+          "since": {
+            "$ref": "#/$defs/timestamp"
+          }
         }
       }
     },
-    "failed_fixes": {"type": "integer", "minimum": 0},
+    "failed_fixes": {
+      "type": "integer",
+      "minimum": 0
+    },
     "sessions": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["role", "session_id", "kind"],
+        "required": [
+          "role",
+          "session_id",
+          "kind"
+        ],
         "properties": {
-          "role": {"type": "string"},
-          "session_id": {"type": "string"},
-          "kind": {"enum": ["main", "subagent", "pane", "print"]},
-          "transcript": {"type": "string"},
-          "started_at": {"$ref": "#/$defs/nullableTimestamp"}
+          "role": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "main",
+              "subagent",
+              "pane",
+              "print"
+            ]
+          },
+          "transcript": {
+            "type": "string"
+          },
+          "started_at": {
+            "$ref": "#/$defs/nullableTimestamp"
+          }
         }
       }
     },
@@ -152,10 +445,238 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["source", "target", "at"],
-        "properties": {"source": {"type": "string"}, "target": {"type": "string"}, "at": {"$ref": "#/$defs/timestamp"}, "note": {"type": "string"}}
+        "required": [
+          "source",
+          "target",
+          "at"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "at": {
+            "$ref": "#/$defs/timestamp"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
       }
     },
-    "sizes": {"type": "object", "additionalProperties": {"type": "integer"}}
+    "sizes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      }
+    },
+    "panes": {
+      "type": "array",
+      "description": "herdr panes this run created (build step 3); the superagent closes only these.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "pane_id",
+          "kind",
+          "created_at",
+          "status"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "pattern": "^exec-(ios|android|web|manual|auto)$"
+          },
+          "pane_id": {
+            "type": "string"
+          },
+          "agent_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "agent",
+              "script"
+            ]
+          },
+          "created_at": {
+            "$ref": "#/$defs/timestamp"
+          },
+          "closed_at": {
+            "$ref": "#/$defs/nullableTimestamp"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "closed",
+              "lost"
+            ]
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "batches": {
+      "type": "array",
+      "description": "Execution queue per platform (build step 3): orders, results and their state.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "platform",
+          "number",
+          "executor",
+          "cases",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(ios|android|web|api)-b[0-9]+$"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android",
+              "web",
+              "api"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "executor": {
+            "type": "string",
+            "pattern": "^exec-(ios|android|web|api|manual|auto)$"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^L-[0-9a-f]{6,12}$"
+            }
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "ordered",
+              "running",
+              "done",
+              "interrupted",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "order": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "$ref": "#/$defs/nullableTimestamp"
+          },
+          "finished_at": {
+            "$ref": "#/$defs/nullableTimestamp"
+          },
+          "limits": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "minutes": {
+                "type": "number",
+                "minimum": 0
+              },
+              "tool_calls": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cost_usd": {
+                "type": "number",
+                "minimum": 0
+              },
+              "context_threshold_pct": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "context_threshold_tokens": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "note": {
+            "type": "string"
+          },
+          "last_case": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "stop": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "at",
+            "by",
+            "actions",
+            "leftovers"
+          ],
+          "properties": {
+            "at": {
+              "$ref": "#/$defs/timestamp"
+            },
+            "by": {
+              "type": "string"
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "leftovers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    }
   }
 }

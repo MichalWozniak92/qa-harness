@@ -92,3 +92,74 @@ def sample_plan_payload(case_id: str = "L-1a2b3c", platforms=("ios", "android"))
 def write_json(path: Path, data) -> Path:
     path.write_text(json.dumps(data), encoding="utf-8")
     return path
+
+
+# --- build step 3: execution fixtures --------------------------------------------------------------
+
+EXEC_CASES = [
+    ("L-aaaa01", "Settings shows the three toggles", "agent", "full", 1, "P1"),
+    ("L-aaaa02", "Turning Order updates off saves it", "agent", "partial", 1, "P0"),
+    ("L-aaaa03", "Turning Promotions off saves it", "agent", "none", 2, "P1"),
+    ("L-aaaa04", "Screen reader reads each toggle", "tester", "none", 3, "P1"),
+]
+
+
+def set_profile(root: Path, **changes) -> dict:
+    path = Path(root) / "config/project.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for key, value in changes.items():
+        if isinstance(value, dict) and isinstance(data.get(key), dict):
+            data[key].update(value)
+        else:
+            data[key] = value
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def exec_plan_payload() -> dict:
+    cases = []
+    for case_id, title, executor, automation, batch, priority in EXEC_CASES:
+        case = {"id": case_id, "title": title, "suite": "settings", "priority": priority, "technique": "state transition",
+                "basis": "QAT-123-AC1", "classification": "requirement", "platforms": ["ios", "android"], "executor": executor,
+                "assertion_scope": "ui", "automation": automation, "origin": "new", "batch": batch, "estimate_minutes": 4,
+                "preconditions": "Signed in as qa.member@example.com", "steps": ["Open Account", "Open Settings", "Check the toggles"],
+                "expected": "Order updates, Promotions and Reminders are shown"}
+        if automation == "partial":
+            case.update(automation_ref="automation/maestro/flows/settings/open_settings.yaml", continuation_step=3)
+        if automation == "full":
+            case["automation_ref"] = "automation/maestro/flows/settings/toggles.yaml"
+        cases.append(case)
+    return {"level": "lite", "time_box_minutes": 60, "estimate_minutes": 16, "estimate_basis": "4 x 4 min", "risks": [],
+            "cases": cases, "cut_cases": []}
+
+
+FLOWS = {
+    "flows/settings/toggles.yaml": "# qa-case: L-aaaa01\n# qa-automation: full\nappId: ${APP_ID}\n---\n- runFlow: ../../subflows/open_settings.yaml\n- assertVisible: Order updates\n",
+    "flows/settings/open_settings.yaml": "# qa-case: L-aaaa02\n# qa-automation: partial\n# qa-continuation-step: 3\n"
+                                         "# qa-continuation: Settings shows the Notifications section\nappId: ${APP_ID}\n---\n"
+                                         "- runFlow: ../../subflows/open_settings.yaml\n",
+    "subflows/open_settings.yaml": "appId: ${APP_ID}\n---\n- tapOn: Account\n- tapOn: Settings\n- assertVisible: Notifications\n",
+}
+
+
+def write_flows(root: Path) -> None:
+    for rel, text in FLOWS.items():
+        path = Path(root) / "automation/maestro" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def exec_run(deployed):
+    """A run with an accepted four-case plan, a Maestro suite and its index (no device reserved yet)."""
+    from scripts import automation_index, run_folder, state
+    from scripts.common import iso
+
+    write_flows(deployed)
+    automation_index.build(deployed)
+    run = run_folder.create_run(deployed, "QAT-123", platforms=["android"])
+    write_json(run / "proposals/plan-1.json", {"schema_version": 1, "kind": "plan", "role": "planner", "created_at": iso(),
+                                               "payload": exec_plan_payload(), "summary": "plan"})
+    state.merge_proposal(run, run / "proposals/plan-1.json", deployed)
+    state.accept_plan(run, "Tester", deployed)
+    return run

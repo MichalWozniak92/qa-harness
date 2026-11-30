@@ -137,6 +137,22 @@ def discover_sessions(run: dict, root: Path = ROOT, projects: Path = PROJECTS) -
     return found
 
 
+def pane_sessions(run_dir: Path) -> list[dict]:
+    """Sessions registered by the SessionStart hook of herdr panes (one per batch after /clear, build step 3)."""
+    path = Path(run_dir) / "pane-sessions.jsonl"
+    found = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if entry.get("session_id"):
+                found[entry["session_id"]] = {"role": entry.get("role", "pane"), "session_id": entry["session_id"],
+                                              "kind": "pane", "transcript": entry.get("transcript")}
+    return list(found.values())
+
+
 def collect(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> dict:
     run_dir = Path(run_dir)
     run = read_json(run_dir / "run.json")
@@ -146,6 +162,7 @@ def collect(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> dict
     sessions = list(run.get("sessions", []))
     known = {s["session_id"] for s in sessions}
     sessions += [s for s in discover_sessions(run, root, projects) if s["session_id"] not in known]
+    sessions += [s for s in pane_sessions(run_dir) if s["session_id"] not in {x["session_id"] for x in sessions}]
     spans = []
     for session in sessions:
         path = Path(session["transcript"]) if session.get("transcript") else None
@@ -212,3 +229,30 @@ def render(report: dict, exceeded: list[str]) -> str:
     if exceeded:
         lines.append(f"BUDGET EXCEEDED: {', '.join(exceeded)}. Stop and ask the tester whether to continue (rule 44).")
     return "\n".join(lines)
+
+
+def subscription_limits(root: Path = ROOT) -> dict | None:
+    """Latest subscription rate limits seen by a status line in this harness (open item after step 2: long jobs
+    check the remaining limit). None when no session reported them."""
+    folder = Path(root) / ".cache/context"
+    newest, found = 0.0, None
+    for path in folder.glob("*.json") if folder.is_dir() else []:
+        try:
+            data = read_json(path)
+        except Exception:  # noqa: BLE001
+            continue
+        if data.get("rate_limits") and path.stat().st_mtime > newest:
+            newest, found = path.stat().st_mtime, data["rate_limits"]
+    return found
+
+
+def limit_warning(root: Path = ROOT, threshold: float = 80.0) -> str | None:
+    limits = subscription_limits(root)
+    if not isinstance(limits, dict):
+        return None
+    high = []
+    for name, entry in limits.items():
+        pct = (entry or {}).get("used_percentage") if isinstance(entry, dict) else None
+        if isinstance(pct, (int, float)) and pct >= threshold:
+            high.append(f"{name} {pct:.0f}% used" + (f", resets {entry.get('resets_at')}" if entry.get("resets_at") else ""))
+    return ("Subscription limit is high (" + "; ".join(high) + "): a long job may stop half way") if high else None

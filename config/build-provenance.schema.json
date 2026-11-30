@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "build-provenance.json: installed build and its commit per platform (gate 2, rule 5). Written by provenance.py; ambiguous matches go to the Provenance role through a request.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "platforms"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "platforms": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app_id",
+          "version",
+          "build_number",
+          "commit",
+          "commit_source",
+          "status",
+          "checked_at"
+        ],
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "build_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "installed_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit_source": {
+            "enum": [
+              "github_actions",
+              "bitrise",
+              "codemagic",
+              "gitlab",
+              "xcode_cloud",
+              "app_store_connect",
+              "firebase_app_distribution",
+              "local_build",
+              "stated_by_tester",
+              "none"
+            ]
+          },
+          "status": {
+            "enum": [
+              "verified",
+              "stated",
+              "unverified",
+              "ambiguous"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stated_by": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "note": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

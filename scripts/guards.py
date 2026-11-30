@@ -14,7 +14,7 @@ import os
 import re
 from pathlib import Path
 
-from scripts.common import ROOT, read_json, write_json_atomic
+from scripts.common import ROOT, iso, read_json, write_json_atomic
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
@@ -43,7 +43,16 @@ ATLASSIAN_WRITE = re.compile(rf"^mcp__.*atlassian.*__{WRITE_VERB}", re.I)
 TESTOMAT_WRITE = re.compile(rf"^mcp__.*testomat.*__{WRITE_VERB}", re.I)
 ATLASSIAN_SEARCH = re.compile(r"^mcp__.*atlassian.*__.*search", re.I)
 DEFAULT_GRACE_CALLS = 15
-TESTER_CONFIRMS = re.compile(r"^python3 qa\.py (state (consent|accept-plan|accept-risk|accept-requirements|promote|status|resolve-request)|init|upgrade|postman sync)\b")
+RESULT_FILE = re.compile(r"/results/exec-[a-z]+(-[a-z]+)?(-b\d+)?\.json$")
+IMAGE = re.compile(r"\.(png|jpe?g|gif|webp|heic)$", re.I)
+DEVICE_CLI = re.compile(r"(^|[\s;&|(`])(adb|maestro|xcrun\s+(simctl|devicectl)|idevice[a-z]*)(\s|$)")
+AGENT_DEVICE = re.compile(r"(^|[\s;&|(`])agent-device(\s|$)")
+# agent-device commands that install, reset, reconfigure or expose a device: never from an executor (rule 14);
+# OS settings change only through harness scripts that record before and after (device_conditions.py, step 4).
+AGENT_DEVICE_DENY = re.compile(r"\bagent-device\s+(install|install-from-source|reinstall|uninstall|settings|proxy|mcp|connect|"
+                               r"disconnect|auth|plugins|push|shutdown|boot|metro|telephony|daemon\s+stop|trigger-app-event)\b")
+TESTER_CONFIRMS = re.compile(r"^python3 qa\.py (state (consent|accept-plan|accept-risk|accept-requirements|promote|status|"
+                             r"resolve-request|reopen-plan|budget-limits)|init|upgrade|postman sync|stop|device proxy (set|restore))\b")
 
 
 class Decision:
@@ -162,12 +171,24 @@ def check_agent(tool_input: dict, root: Path) -> Decision | None:
                 f"after consent record it with qa.py state consent --action subagent:{kind} (rule 43, gate 24).")
 
 
-def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None) -> Decision | None:
+def _in_run_folder(relpath: str) -> bool:
+    parts = relpath.split("/")
+    return any(p.startswith("task-") or p == "discovery" for p in parts[:-1])
+
+
+def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None, role: str = "superagent") -> Decision | None:
     for raw in _paths(tool, tool_input):
         relpath = rel(root, raw, cwd)
         reason = is_sensitive(relpath, raw)
         if reason:
             return deny(reason)
+        if tool == "Read" and relpath and IMAGE.search(relpath) and _in_run_folder(relpath):
+            if role == "superagent":
+                return deny("The superagent never views screenshots or recordings; it reads result files and summaries "
+                            "(brief section 4). Ask the tester or the Verifier.")
+            if "/prepped/" not in relpath:
+                return deny("Images reach a model only shrunk and cropped: python3 qa.py image prep <run> <file> "
+                            "[--crop x,y,w,h], then read the file in prepped/ (brief section 8).")
         if tool not in WRITE_TOOLS or relpath is None:
             continue
         if is_state_file(relpath):
@@ -217,6 +238,9 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
         if role != "superagent":
             return deny("Consents, acceptances, run status, init, upgrade and external syncs belong to the superagent and the tester.")
         return Decision("ask", "The tester confirms this decision themselves (consent, acceptance or run status).")
+    decision = check_device_command(command, role)
+    if decision:
+        return decision
     if re.search(r"\bcheck-tests\b.*\bpush\b", command):
         if role != "superagent" or not consented(root, "testomatio-publish"):
             return deny("testomat.io writes need the tester's acceptance of the change list and run only from the "
@@ -225,6 +249,22 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
         from scripts.profile import is_production
         if is_production(match.group(1).strip("'\""), _profile(root)):
             return deny("Production is never a QA target (rule 8).")
+    return None
+
+
+def check_device_command(command: str, role: str) -> Decision | None:
+    """Device control belongs to executor panes and harness scripts (brief section 4, rule 14)."""
+    if is_harness_invocation(command):
+        return None
+    if role == "superagent" and (AGENT_DEVICE.search(command) or DEVICE_CLI.search(command)):
+        return deny("The superagent never steers devices: executors do it in their panes, scripts through python3 qa.py.")
+    if role.startswith("pane:") or role.startswith("subagent:"):
+        if AGENT_DEVICE_DENY.search(command):
+            return deny("This agent-device command installs, resets, reconfigures or exposes the device; executors never do "
+                        "that (rule 14). OS settings change only through harness scripts that record them.")
+        if DEVICE_CLI.search(command):
+            return deny("Use agent-device for the UI and python3 qa.py device|exec ... for screenshots, trees, recordings, "
+                        "Maestro and logs: raw adb, maestro and xcrun calls bypass the device session record (rule 14).")
     return None
 
 
@@ -249,19 +289,24 @@ def check_mcp(tool: str, tool_input: dict, root: Path, role: str) -> Decision | 
 
 # --- pane limits (rule 65) -----------------------------------------------------------------------
 
-def _context_pct(payload: dict, root: Path, env: dict) -> float | None:
+def _context_usage(payload: dict, root: Path, env: dict) -> tuple[float | None, int | None]:
+    """Context of the pane session as (percent, tokens): status line metrics first, else the transcript tail."""
     session = payload.get("session_id", "")
-    metrics = Path(root) / ".cache/context" / f"{session}.json"
+    metrics = Path(root) / ".cache/context" / f"{re.sub(r'[^A-Za-z0-9_-]', '_', session)}.json"
+    window = float(env.get("QA_CONTEXT_WINDOW", 1_000_000))
     if session and metrics.is_file():
         try:
-            value = read_json(metrics).get("used_percentage")
-            if value is not None:
-                return float(value)
+            data = read_json(metrics)
+            pct = data.get("used_percentage")
+            if pct is not None:
+                size = data.get("context_window_size") or window
+                tokens = data.get("context_tokens")
+                return float(pct), int(tokens if tokens is not None else float(pct) * float(size) / 100)
         except Exception:
             pass
     transcript = payload.get("transcript_path")
     if not transcript or not Path(transcript).is_file():
-        return None
+        return None, None
     with open(transcript, "rb") as handle:
         handle.seek(0, os.SEEK_END)
         handle.seek(max(0, handle.tell() - 400_000))
@@ -274,8 +319,30 @@ def _context_pct(payload: dict, root: Path, env: dict) -> float | None:
         usage = (entry.get("message") or {}).get("usage")
         if entry.get("type") == "assistant" and usage:
             used = sum(usage.get(k, 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
-            return 100.0 * used / float(env.get("QA_CONTEXT_WINDOW", 1_000_000))
-    return None
+            return 100.0 * used / window, int(used)
+    return None, None
+
+
+def pane_limits(root: Path, env: dict) -> dict:
+    """Batch limits of the pane: .cache/panes/<role>.json written by qa.py herdr prompt, then env, then the profile."""
+    limits = {}
+    role = env.get("QA_ROLE", "")
+    cache = Path(root) / ".cache/panes" / f"{role}.json"
+    if role and cache.is_file():
+        try:
+            limits = dict(read_json(cache).get("limits") or {})
+        except Exception:
+            limits = {}
+    profile = _profile(root)
+    if env.get("QA_MAX_TOOL_CALLS"):
+        limits["tool_calls"] = int(env["QA_MAX_TOOL_CALLS"])
+    if env.get("QA_CONTEXT_THRESHOLD_PCT"):
+        limits["context_threshold_pct"] = float(env["QA_CONTEXT_THRESHOLD_PCT"])
+    if env.get("QA_CONTEXT_THRESHOLD_TOKENS"):
+        limits["context_threshold_tokens"] = int(env["QA_CONTEXT_THRESHOLD_TOKENS"])
+    limits.setdefault("context_threshold_pct", float(profile.get("context_threshold_pct", 60)))
+    limits.setdefault("context_threshold_tokens", int(profile.get("context_threshold_tokens", 150_000)))
+    return limits
 
 
 def _signature(tool: str, tool_input: dict) -> str:
@@ -284,7 +351,7 @@ def _signature(tool: str, tool_input: dict) -> str:
 
 def _writes_result(tool: str, tool_input: dict) -> bool:
     path = tool_input.get("file_path", "")
-    return tool in WRITE_TOOLS and bool(re.search(r"/results/exec-[a-z]+\.json$", path))
+    return tool in WRITE_TOOLS and bool(RESULT_FILE.search(path))
 
 
 def check_pane_limits(payload: dict, root: Path, env: dict) -> Decision | None:
@@ -304,13 +371,17 @@ def check_pane_limits(payload: dict, root: Path, env: dict) -> Decision | None:
                         "carry_over and the remaining cases in returned[], and end the batch (rule 65).")
     else:
         reasons = []
-        max_calls = int(env.get("QA_MAX_TOOL_CALLS", "0") or 0)
+        limits = pane_limits(root, env)
+        max_calls = int(limits.get("tool_calls") or 0)
         if max_calls and data["calls"] > max_calls:
             reasons.append(f"tool-call limit {max_calls}")
-        threshold = float(env.get("QA_CONTEXT_THRESHOLD_PCT", "0") or 0) or float(_profile(root).get("context_threshold_pct", 60))
-        pct = _context_pct(payload, root, env)
+        pct, tokens = _context_usage(payload, root, env)
+        threshold = float(limits["context_threshold_pct"])
+        cap = int(limits["context_threshold_tokens"])
         if pct is not None and pct >= threshold:
             reasons.append(f"context {pct:.0f}% >= {threshold:.0f}%")
+        elif tokens is not None and tokens >= cap:
+            reasons.append(f"context {tokens} tokens >= {cap} (decision 2026-11-30)")
         if reasons:
             grace = int(env.get("QA_GRACE_CALLS", DEFAULT_GRACE_CALLS))
             if data["limit_hit_at"] is None:
@@ -335,7 +406,7 @@ def pre_tool_use(payload: dict, root: Path = ROOT, env: dict | None = None) -> D
         decision = check_agent(tool_input, root)
         if decision:
             return decision
-    decision = check_paths(tool, tool_input, root, payload.get("cwd"))
+    decision = check_paths(tool, tool_input, root, payload.get("cwd"), role)
     if decision:
         return decision
     if tool == "Bash":
@@ -351,18 +422,43 @@ def pre_tool_use(payload: dict, root: Path = ROOT, env: dict | None = None) -> D
     return None
 
 
-def session_start(payload: dict) -> dict | None:
+def session_start(payload: dict, root: Path = ROOT, env: dict | None = None) -> dict | None:
     if payload.get("source") == "fork":
         return {"continue": False, "stopReason": "Forked sessions are disabled in the QA harness (rule 54)."}
+    register_pane_session(payload, root, dict(os.environ if env is None else env))
     return None
+
+
+def register_pane_session(payload: dict, root: Path, env: dict) -> Path | None:
+    """A pane session (QA_ROLE, QA_RUN_DIR) appends its ID and transcript to <run>/pane-sessions.jsonl, so the run
+    budget counts it, also after /clear started a new session (step 0 A15, rule 44)."""
+    role, run_dir = env.get("QA_ROLE"), env.get("QA_RUN_DIR")
+    if not role or not run_dir or not payload.get("session_id"):
+        return None
+    run_path = Path(run_dir).resolve()
+    if not run_path.is_relative_to(Path(root).resolve()) or not (run_path / "run.json").is_file():
+        return None
+    line = json.dumps({"role": role, "session_id": payload["session_id"], "transcript": payload.get("transcript_path"),
+                       "source": payload.get("source"), "kind": "pane"})
+    target = run_path / "pane-sessions.jsonl"
+    try:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+    except OSError:
+        return None
+    return target
 
 
 def statusline(payload: dict, root: Path = ROOT) -> str:
     """Write context metrics for the guards and return a one-line status (step 0, A18)."""
     session = payload.get("session_id") or "unknown"
     window = payload.get("context_window") or {}
+    usage = window.get("current_usage") or {}
+    tokens = sum(usage.get(k, 0) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens",
+                                                "output_tokens")) if isinstance(usage, dict) and usage else None
     metrics = {"used_percentage": window.get("used_percentage"), "context_window_size": window.get("context_window_size"),
-               "cost_usd": (payload.get("cost") or {}).get("total_cost_usd")}
+               "context_tokens": tokens, "cost_usd": (payload.get("cost") or {}).get("total_cost_usd"),
+               "rate_limits": payload.get("rate_limits"), "updated_at": iso()}
     target = Path(root) / ".cache/context"
     target.mkdir(parents=True, exist_ok=True)
     write_json_atomic(target / f"{re.sub(r'[^A-Za-z0-9_-]', '_', session)}.json", metrics)

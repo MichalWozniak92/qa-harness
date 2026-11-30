@@ -91,10 +91,14 @@
         "configuration": "",
         "destination": "generic/platform=iOS Simulator"
       },
-      "settings_language": "en"
+      "settings_language": "en",
+      "proxy_method": "system",
+      "debug": {}
     },
     "android": {
-      "app_ids": {}
+      "app_ids": {},
+      "proxy_method": "system",
+      "debug": {}
     }
   },
   "web": {
@@ -176,6 +180,7 @@
   },
   "batch_limits": {},
   "context_threshold_pct": 60,
+  "context_threshold_tokens": 150000,
   "suite_pr_max_minutes": null,
   "artifact_keep_on_pass": "critical",
   "retention_days": 30,
@@ -202,5 +207,13 @@
     "type": "unknown",
     "repository": "",
     "gh_account": ""
+  },
+  "exec": {
+    "max_cases_per_batch": 10,
+    "agent_failure_retries": 1,
+    "wait_poll_seconds": 15,
+    "pane_start_timeout_ms": 60000,
+    "clear_timeout_ms": 30000,
+    "cleanup_timeout_ms": 300000
   }
 }

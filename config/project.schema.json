@@ -340,7 +340,28 @@
               "type": "string"
             },
             "debug": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "open": {
+                  "type": "string",
+                  "description": "How the executor opens the debug menu (plain-language steps or a selector)."
+                },
+                "proxy_setting": {
+                  "type": "string",
+                  "description": "Where the proxy host:port is set in the debug menu and how it is switched off."
+                },
+                "notes": {
+                  "type": "string"
+                }
+              }
+            },
+            "proxy_method": {
+              "enum": [
+                "system",
+                "app_debug_menu"
+              ],
+              "description": "How the device reaches Proxyman: the system or Wi-Fi proxy (brief section 10) or the application's own debug menu proxy setting, for frameworks that ignore the system proxy (decision 2026-11-30)."
             }
           }
         },
@@ -352,7 +373,28 @@
               "$ref": "#/$defs/urlMap"
             },
             "debug": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "open": {
+                  "type": "string",
+                  "description": "How the executor opens the debug menu (plain-language steps or a selector)."
+                },
+                "proxy_setting": {
+                  "type": "string",
+                  "description": "Where the proxy host:port is set in the debug menu and how it is switched off."
+                },
+                "notes": {
+                  "type": "string"
+                }
+              }
+            },
+            "proxy_method": {
+              "enum": [
+                "system",
+                "app_debug_menu"
+              ],
+              "description": "How the device reaches Proxyman: the system or Wi-Fi proxy (brief section 10) or the application's own debug menu proxy setting, for frameworks that ignore the system proxy (decision 2026-11-30)."
             }
           }
         }
@@ -512,6 +554,13 @@
                 "type": "integer"
               }
             }
+          },
+          "areas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Areas (config/areas.json, case suites or labels) whose cases depend on this service; empty means every case (gate 31)."
           }
         }
       }
@@ -716,6 +765,11 @@
       "type": "integer",
       "minimum": 10,
       "maximum": 95
+    },
+    "context_threshold_tokens": {
+      "type": "integer",
+      "minimum": 10000,
+      "description": "Absolute context cap of a pane in tokens; the batch ends at context_threshold_pct or this value, whichever comes first (decision 2026-11-30)."
     },
     "suite_pr_max_minutes": {
       "type": [
@@ -935,6 +989,42 @@
         },
         "gh_account": {
           "type": "string"
+        }
+      }
+    },
+    "exec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_cases_per_batch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "agent_failure_retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "wait_poll_seconds": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 120
+        },
+        "pane_start_timeout_ms": {
+          "type": "integer",
+          "minimum": 5000,
+          "maximum": 300000
+        },
+        "clear_timeout_ms": {
+          "type": "integer",
+          "minimum": 5000,
+          "maximum": 120000
+        },
+        "cleanup_timeout_ms": {
+          "type": "integer",
+          "minimum": 10000,
+          "maximum": 1800000
         }
       }
     }

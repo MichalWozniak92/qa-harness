@@ -14,7 +14,7 @@ from scripts import usage_report
 from scripts.common import ROOT, HarnessError, iso
 
 LATER = {
-    "status": 3, "stop": 3, "resume": 3, "suite": 6, "traces": 9, "retention": 9, "daily": 5, "handoff-check": 5,
+    "suite": 6, "traces": 9, "retention": 9, "daily": 5, "handoff-check": 5,
 }
 
 
@@ -115,6 +115,12 @@ def cmd_state(args) -> int:
     elif op == "resolve-request":
         state.resolve_request(run_dir, args.name, args.status, args.resolution, ROOT)
         print(f"{args.name}: {args.status}")
+    elif op == "reopen-plan":
+        plan = state.reopen_plan(run_dir, args.by, args.reason, ROOT)
+        print(f"plan reopened ({len(plan['cases'])} cases); merge the revised proposal, then accept-plan (gate 4)")
+    elif op == "budget-limits":
+        budget = state.set_budget_limits(run_dir, args.by, args.tokens, args.cost_usd, args.minutes, ROOT)
+        print(json.dumps(budget))
     return 0
 
 
@@ -353,6 +359,9 @@ def parser() -> argparse.ArgumentParser:
     o = ops.add_parser("requests"); o.add_argument("run")
     o = ops.add_parser("resolve-request"); o.add_argument("run"); o.add_argument("name")
     o.add_argument("--status", required=True); o.add_argument("--resolution", required=True)
+    o = ops.add_parser("reopen-plan"); o.add_argument("run"); o.add_argument("--by", required=True); o.add_argument("--reason", required=True)
+    o = ops.add_parser("budget-limits"); o.add_argument("run"); o.add_argument("--by", required=True)
+    o.add_argument("--tokens", type=int); o.add_argument("--cost-usd", type=float); o.add_argument("--minutes", type=int)
     s.set_defaults(handler=cmd_state)
 
     s = sub.add_parser("budget", help="Usage per role and the run budget check (gate 23); exit 3 when exceeded")
@@ -421,6 +430,9 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--suite", required=True)
     s.add_argument("--title", required=True)
     s.set_defaults(handler=cmd_new_id)
+
+    from scripts import exec_cli
+    exec_cli.register(sub)
 
     for name, step in LATER.items():
         s = sub.add_parser(name, help=f"Arrives in build step {step}", add_help=False)

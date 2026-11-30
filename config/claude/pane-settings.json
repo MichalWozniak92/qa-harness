@@ -1,5 +1,5 @@
 {
-  "$comment": "Extra settings for herdr pane sessions, passed with --settings on top of .claude/settings.json (build step 3 wires it into herdr_ctl.sh, which also sets QA_ROLE, QA_MAX_TOOL_CALLS and QA_CONTEXT_THRESHOLD_PCT and passes --permission-mode, --model and --disallowedTools). With QA_ROLE set, the PreToolUse guard applies the loop guard and the context and tool-call limits (rule 65).",
+  "$comment": "Extra settings for herdr executor panes, passed with --settings on top of .claude/settings.json by python3 qa.py herdr start (scripts/herdr_ctl.py), which also sets QA_ROLE and QA_RUN_DIR and passes --agent <role>, --model, --permission-mode auto, --setting-sources project,local, --strict-mcp-config and --disallowedTools. With QA_ROLE set, the PreToolUse guard applies the loop guard, the context and tool-call limits of the batch from .cache/panes/<role>.json (rule 65) and the device command policy.",
   "autoMemoryEnabled": false,
   "permissions": {
     "deny": [
@@ -8,7 +8,23 @@
       "Bash(npx check-tests:*)",
       "Bash(security:*)",
       "Read(./.local/**)",
-      "Read(**/source/raw/**)"
+      "Read(**/source/raw/**)",
+      "Bash(python3 qa.py herdr:*)",
+      "Bash(python3 qa.py stop:*)",
+      "Bash(python3 qa.py device proxy set:*)",
+      "Bash(python3 qa.py device reserve:*)",
+      "Bash(python3 qa.py device release:*)",
+      "Bash(adb:*)",
+      "Bash(maestro:*)"
+    ],
+    "allow": [
+      "Bash(agent-device:*)",
+      "Bash(python3 qa.py device:*)",
+      "Bash(python3 qa.py exec maestro:*)",
+      "Bash(python3 qa.py collect:*)",
+      "Bash(python3 qa.py image:*)",
+      "Bash(python3 qa.py state record:*)",
+      "Edit(./runs/**)"
     ]
   },
   "sandbox": {

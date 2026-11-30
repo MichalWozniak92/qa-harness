@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One row of ledger/executions.jsonl: one execution of a case (brief section 7). Appended by qa.py state only; rows with verified false (before the Verifier, build step 5) never count for the rule of three.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_id",
+    "executed_at",
+    "build",
+    "platform",
+    "executed_by",
+    "status",
+    "run_id",
+    "steps_hash",
+    "verified"
+  ],
+  "properties": {
+    "case_id": {
+      "type": "string",
+      "pattern": "^L-[0-9a-f]{6,12}$"
+    },
+    "executed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "build": {
+      "type": "string"
+    },
+    "platform": {
+      "enum": [
+        "ios",
+        "android",
+        "web",
+        "api"
+      ]
+    },
+    "executed_by": {
+      "enum": [
+        "agent",
+        "maestro",
+        "playwright",
+        "api-framework",
+        "tester"
+      ]
+    },
+    "status": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "BLOCKED",
+        "INCONCLUSIVE",
+        "NOT_RUN",
+        "NOT_APPLICABLE"
+      ]
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "steps_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{12,64}$"
+    },
+    "verified": {
+      "type": "boolean"
+    },
+    "batch": {
+      "type": "integer"
+    },
+    "retest_of": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

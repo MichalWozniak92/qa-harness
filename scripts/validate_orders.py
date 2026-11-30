@@ -1,0 +1,66 @@
+"""validate_orders.py: executor orders hold only the template sections and follow "automation first" (gate 21).
+
+Checks the Markdown order and its JSON twin:
+- the JSON matches config/exec-order.schema.json; the Markdown has exactly the template sections (rule 54: facts of
+  the batch only, no conversation and no summary of it);
+- every case is in the accepted plan for the order's platform;
+- a `full` case runs as `maestro` unless the order names a reason for the agent; a `partial` case has its prefix
+  path, the continuation step and the continuation state (gate 21);
+- limits are present (rule 65) and the result path is inside results/.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from scripts.common import ROOT, read_json
+from scripts.jsonschema_lite import validate
+
+MAX_ORDER_CHARS = 40_000
+
+
+def check(run_dir: Path, order_md: Path, root: Path = ROOT) -> list[str]:
+    from scripts import exec_queue, state
+    run_dir, order_md = Path(run_dir), Path(order_md)
+    problems = []
+    twin = order_md.with_suffix(".json")
+    if not order_md.is_file() or not twin.is_file():
+        return [f"order {order_md.name} needs both the Markdown file and its JSON twin"]
+    order = read_json(twin)
+    problems += [f"json: {e}" for e in validate(order, read_json(Path(root) / "config/exec-order.schema.json"))[:10]]
+    if problems:
+        return problems
+    text = order_md.read_text(encoding="utf-8")
+    if len(text) > MAX_ORDER_CHARS:
+        problems.append(f"order is {len(text)} characters; split the batch (limit {MAX_ORDER_CHARS})")
+    sections = re.findall(r"^## (.+)$", text, re.M)
+    if sections != exec_queue.ORDER_SECTIONS:
+        problems.append(f"sections must be exactly {exec_queue.ORDER_SECTIONS}, found {sections} (rule 54)")
+    if not order["result_path"].startswith("results/") or "/" in order["result_path"][len("results/"):]:
+        problems.append("result_path must be a file directly in results/")
+    plan = state.load(run_dir, "plan.json", root)
+    if plan["status"] != "accepted":
+        problems.append("the plan is not accepted (gate 4)")
+    planned = {c["id"]: c for c in plan["cases"]}
+    for case in order["cases"]:
+        source = planned.get(case["id"])
+        if source is None:
+            problems.append(f"{case['id']} is not in plan.json")
+            continue
+        if order["platform"] not in source["platforms"]:
+            problems.append(f"{case['id']} is not planned for {order['platform']}")
+        if case["automation"] == "full" and case["run_as"] != "maestro" and not case.get("agent_reason") and case["run_as"] != "tester":
+            problems.append(f"{case['id']} has full automation but runs as {case['run_as']} without a reason (gate 21)")
+        if case["automation"] == "partial" and case["run_as"] != "tester":
+            if not case.get("automation_ref") or not case.get("continuation_step") or not case.get("continuation_state"):
+                problems.append(f"{case['id']} is partial without prefix path, continuation step and state (gate 21)")
+            elif case["run_as"] not in {"prefix+agent"} and not case.get("agent_reason"):
+                problems.append(f"{case['id']} is partial but runs as {case['run_as']} without a reason (gate 21)")
+        if case["executor"] == "tester" and order["executor"] != "exec-manual":
+            problems.append(f"{case['id']} is the tester's case in an agent order (brief section 8)")
+        if case["executor"] == "agent" and order["executor"] == "exec-manual":
+            problems.append(f"{case['id']} is an agent case in the tester's batch")
+    for key in ("minutes", "tool_calls", "context_threshold_pct", "context_threshold_tokens"):
+        if not order["limits"].get(key):
+            problems.append(f"limit {key} is missing (rule 65)")
+    return problems

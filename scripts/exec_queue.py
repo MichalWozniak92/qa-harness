@@ -1,0 +1,344 @@
+"""Execution queue (build step 3): batches per platform, executor orders, finalising interrupted batches, run status.
+
+- `plan` builds the queue in run.json from the accepted plan: agent batches by the plan's batch numbers (at most
+  `exec.max_cases_per_batch`, brief section 7), then one exec-manual batch per platform for the tester's cases, which
+  starts after the last agent batch on that platform (brief section 8).
+- `write_order` writes orders/exec-<platform>-b<n>.md and .json: only the facts of the batch, its limits and the
+  carry_over of the previous result; never the conversation (rule 54). validate_orders.py checks both (gate 21).
+- `finalize` completes a result after an interrupted batch: cases without a result become NOT_RUN with a reason.
+- `status` is `qa.py status`: a table per platform from run.json and the result files, no model (brief section 8).
+Only qa.py state functions write run.json (rule 61).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts import automation_index, devices, execution_ledger, profile as profile_mod
+from scripts.common import ROOT, HarnessError, iso, parse_iso, read_json, write_json_atomic, write_text_atomic
+from scripts.jsonschema_lite import validate
+
+ORDER_SECTIONS = ["Device", "Batch", "Carry over", "Outputs", "Permissions", "Limits", "Session setup", "Cleanup"]
+FINISHED = {"done", "cancelled"}
+
+
+def _state():
+    from scripts import state
+    return state
+
+
+def _plan_and_run(run_dir: Path, root: Path) -> tuple[dict, dict]:
+    st = _state()
+    run = st.load(run_dir, "run.json", root)
+    plan = st.load(run_dir, "plan.json", root)
+    if plan["status"] != "accepted":
+        raise HarnessError("Execution needs an accepted plan (gate 4)")
+    return run, plan
+
+
+def results_index(run_dir: Path, root: Path = ROOT) -> dict:
+    results = _state().load(run_dir, "run-results.json", root)
+    return {(s["id"], s["platform"]): s for s in results["scenarios"]}
+
+
+# --- queue ---------------------------------------------------------------------------------------
+
+def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = None) -> list[dict]:
+    run, plan = _plan_and_run(run_dir, root)
+    data = profile_mod.load(root)
+    size = (data.get("exec") or {}).get("max_cases_per_batch", 10)
+    done = results_index(run_dir, root)
+    queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"}]
+    taken = {(c, b["platform"]) for b in queue for c in b["cases"]}
+    for platform in platforms or run["platforms"]:
+        cases = [c for c in plan["cases"] if platform in c["platforms"] and (c["id"], platform) not in done
+                 and (c["id"], platform) not in taken]
+        number = max([b["number"] for b in queue if b["platform"] == platform] or [0])
+        agent = sorted((c for c in cases if c["executor"] == "agent"), key=lambda c: (c.get("batch") or 99, c["id"]))
+        groups: list[list[dict]] = []
+        for case in agent:
+            if groups and len(groups[-1]) < size and (groups[-1][-1].get("batch") or 99) == (case.get("batch") or 99):
+                groups[-1].append(case)
+            else:
+                groups.append([case])
+        tester = [c for c in cases if c["executor"] == "tester"]
+        for group in groups:
+            number += 1
+            queue.append({"id": f"{platform}-b{number}", "platform": platform, "number": number, "executor": f"exec-{platform}",
+                          "cases": [c["id"] for c in group], "status": "pending", "order": None, "result": None,
+                          "started_at": None, "finished_at": None, "attempts": 0})
+        if tester:
+            number += 1
+            queue.append({"id": f"{platform}-b{number}", "platform": platform, "number": number, "executor": "exec-manual",
+                          "cases": [c["id"] for c in tester][:size], "status": "pending", "order": None, "result": None,
+                          "started_at": None, "finished_at": None, "attempts": 0})
+    _state().set_batches(run_dir, queue, root)
+    return queue
+
+
+def next_batch(run: dict, platform: str | None = None) -> dict | None:
+    for batch in run.get("batches", []):
+        if batch["status"] in {"pending", "ordered"} and (platform is None or batch["platform"] == platform):
+            if batch["executor"] == "exec-manual" and any(
+                    b["platform"] == batch["platform"] and b["executor"] != "exec-manual" and b["status"] not in FINISHED | {"interrupted", "failed"}
+                    for b in run["batches"]):
+                continue  # the tester's batch starts after the last agent batch on the platform (brief section 8)
+            return batch
+    return None
+
+
+# --- orders --------------------------------------------------------------------------------------
+
+def _limits(run: dict, data: dict, batch: dict, cases: list[dict]) -> dict:
+    agent_batches = max(1, sum(1 for b in run.get("batches", []) if b["executor"] != "exec-manual"))
+    budget = run["budget"]["limits"]
+    estimate = sum(c.get("estimate_minutes") or 0 for c in cases)
+    limits = {
+        "minutes": max(10.0, round((budget.get("minutes") or 60) / agent_batches, 1), round(estimate * 1.5, 1)),
+        "tool_calls": 30 + 40 * len(cases),
+        "cost_usd": round(max(0.5, (budget.get("cost_usd") or 0) / agent_batches), 2),
+        "context_threshold_pct": float(data.get("context_threshold_pct", 60)),
+        "context_threshold_tokens": int(data.get("context_threshold_tokens", 150000)),
+    }
+    for key, value in (data.get("batch_limits") or {}).items():
+        limits[key] = value
+    return limits
+
+
+def _critical(case: dict, data: dict) -> bool:
+    areas = {a.lower() for p in data.get("critical_paths", []) for a in p.get("areas", [])}
+    return case["priority"] == "P0" or (case.get("suite") or "").lower() in areas
+
+
+def _run_as(case: dict, entry: dict | None) -> str:
+    if case["executor"] == "tester":
+        return "tester"
+    if entry and entry["status"] == "full":
+        return "maestro"
+    if entry and entry["status"] == "partial":
+        return "prefix+agent"
+    return "agent"
+
+
+def result_name(batch: dict) -> str:
+    return f"results/{'exec-manual-' + batch['platform'] if batch['executor'] == 'exec-manual' else batch['executor']}-b{batch['number']}.json"
+
+
+def previous_result(run: dict, batch: dict) -> dict | None:
+    earlier = [b for b in run.get("batches", []) if b["platform"] == batch["platform"] and b["executor"] == batch["executor"]
+               and b["number"] < batch["number"] and b.get("result")]
+    return earlier[-1] if earlier else None
+
+
+def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str] | None = None, notes: list[str] | None = None) -> dict:
+    from scripts import proxy_ctl
+    run_dir = Path(run_dir)
+    run, plan = _plan_and_run(run_dir, root)
+    data = profile_mod.load(root)
+    batch = next((b for b in run.get("batches", []) if b["id"] == batch_id), None)
+    if batch is None:
+        raise HarnessError(f"Batch {batch_id} is not in the queue: python3 qa.py exec plan <run>")
+    if batch["status"] in FINISHED | {"running"}:
+        raise HarnessError(f"Batch {batch_id} is {batch['status']}")
+    cases_by_id = {c["id"]: c for c in plan["cases"]}
+    session = devices.load_session(run_dir, batch["platform"], root)
+    differences = {d["id"]: d for d in automation_index.plan_differences(root, plan)}
+    cases = []
+    for case_id in batch["cases"]:
+        case = cases_by_id[case_id]
+        if case_id in differences and batch["executor"] != "exec-manual":
+            diff = differences[case_id]
+            raise HarnessError(f"{case_id}: plan says automation {diff['plan']}, the index says {diff['index']}; the tester "
+                               "re-accepts the plan first (python3 qa.py state reopen-plan, gate 4)")
+        entry = automation_index.lookup(root, case_id)
+        cases.append({
+            "id": case_id, "title": case["title"], "priority": case["priority"], "automation": case["automation"],
+            "automation_ref": entry["path"] if entry else case.get("automation_ref"), "prefix": entry["prefix"] if entry else [],
+            "continuation_step": (entry or {}).get("continuation_step") or case.get("continuation_step"),
+            "continuation_state": (entry or {}).get("continuation_state"), "agent_reason": None,
+            "run_as": _run_as(case, entry), "executor": case["executor"], "setup": case.get("setup"),
+            "preconditions": case.get("preconditions"), "data": case.get("data"), "steps": case["steps"],
+            "expected": case["expected"], "assertion_scope": case["assertion_scope"], "state_check": case.get("state_check"),
+            "basis": case["basis"], "critical": _critical(case, data), "steps_hash": execution_ledger.steps_hash(case),
+            "estimate_minutes": case.get("estimate_minutes")})
+    previous = previous_result(run, batch)
+    carry_over = list(carry or [])
+    if previous and (run_dir / previous["result"]).is_file():
+        carry_over = list(read_json(run_dir / previous["result"]).get("carry_over", [])) + carry_over
+    same = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] == batch["executor"]]
+    agent_batches = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] != "exec-manual"]
+    proxy = session["proxy"]
+    order = {
+        "schema_version": 1, "run_id": run["run_id"], "batch_id": batch_id, "batch": batch["number"],
+        "executor": batch["executor"], "platform": batch["platform"],
+        "device_session": f"device-session-{batch['platform']}.json", "result_path": result_name(batch),
+        "agent_device_session": devices.agent_device_session(run["run_id"], batch["platform"]) if batch["executor"] != "exec-manual" else None,
+        "app_id": session["build"]["app_id"],
+        "build": f"{session['build'].get('version_name')} ({session['build'].get('version_code')})",
+        "cases": cases, "limits": _limits(run, data, batch, cases), "carry_over": carry_over,
+        "session_setup": batch["executor"] != "exec-manual" and same[0]["id"] == batch_id,
+        "cleanup": batch["executor"] != "exec-manual" and bool(agent_batches) and agent_batches[-1]["id"] == batch_id,
+        "proxy": {"method": proxy["method"], "target": proxy.get("target"),
+                  "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target")) if proxy["method"] == "app_debug_menu" else None},
+        "accounts": [], "notes": list(notes or []),
+        "previous_result": previous["result"] if previous else None,
+    }
+    stem = f"orders/{Path(order['result_path']).stem}"
+    write_json_atomic(run_dir / f"{stem}.json", order)
+    write_text_atomic(run_dir / f"{stem}.md", render_order(order))
+    from scripts import validate_orders
+    problems = validate_orders.check(run_dir, run_dir / f"{stem}.md", root)
+    if problems:
+        raise HarnessError("Order failed validation (gate 21):\n  " + "\n  ".join(problems))
+    _state().update_batch(run_dir, batch_id, {"status": "ordered", "order": f"{stem}.md", "result": order["result_path"],
+                                              "limits": order["limits"]}, root)
+    return order
+
+
+def render_order(order: dict) -> str:
+    lines = [f"# Order {order['batch_id']} ({order['executor']})", "",
+             "Execute this batch with the qa-exec-mobile skill. The JSON twin of this file has the same facts for scripts.", "",
+             "## Device", "",
+             f"- Platform: {order['platform']}; device session: `{order['device_session']}` (device, build, proxy, settings).",
+             f"- Application: `{order['app_id']}`, build {order['build']}.",
+             f"- agent-device session: `{order['agent_device_session']}`" if order["agent_device_session"] else "- Device evidence: python3 qa.py manual (tester).",
+             "", "## Batch", ""]
+    for case in order["cases"]:
+        lines += [f"### {case['id']}: {case['title']}", "",
+                  f"- Priority {case['priority']}{' (critical path)' if case['critical'] else ''}; run as **{case['run_as']}**"
+                  + (f"; flow `{case['automation_ref']}`" if case["automation_ref"] else "")
+                  + (f"; continue from step {case['continuation_step']} when the screen shows: {case['continuation_state']}"
+                     if case["run_as"] == "prefix+agent" else ""),
+                  f"- Basis: {case['basis']}; assertion scope: {case['assertion_scope']}"
+                  + (f"; state check: {case['state_check']}" if case.get("state_check") else "")]
+        for label, key in (("Setup", "setup"), ("Preconditions", "preconditions"), ("Data", "data")):
+            if case.get(key):
+                lines.append(f"- {label}: {case[key]}")
+        lines += ["- Steps:"] + [f"  {n}. {step}" for n, step in enumerate(case["steps"], 1)]
+        lines += [f"- Expected: {case['expected']}", ""]
+    lines += ["## Carry over", ""] + ([f"- {item}" for item in order["carry_over"]] or ["- None."]) + [""]
+    lines += ["## Outputs", "",
+              f"- Result: `{order['result_path']}` (config/exec-result.schema.json), written after every case and at the end.",
+              "- Evidence: `screenshots/`, `a11y/`, `recordings/` named `<case>-<run_id>-<label>`; artifacts through "
+              "`python3 qa.py collect`.", ""]
+    lines += ["## Permissions", "",
+              "- Only the reserved device of this order; agent-device and `python3 qa.py` commands; no other device, no Jira, "
+              "testomat.io or Postman, no app reset, logout or reinstall (rule 14).", ""]
+    limits = order["limits"]
+    lines += ["## Limits", "",
+              f"- {limits['minutes']} minutes, {limits['tool_calls']} tool calls, USD {limits['cost_usd']}, context "
+              f"{limits['context_threshold_pct']:.0f}% or {limits['context_threshold_tokens']} tokens (rule 65).", ""]
+    proxy = order.get("proxy") or {}
+    setup = ["- Not this batch."] if not order["session_setup"] else [
+        "- Keep the screen awake: `python3 qa.py device stay-awake <run> --platform " + order["platform"] + " --on`.",
+        f"- Proxy ({proxy.get('method')}): " + (proxy.get("instructions") or "set by the superagent before the batch; check it with "
+                                                 "python3 qa.py device network <run>."),
+        "- Baseline boot (gate 3): `python3 qa.py device boot-check <run> --platform " + order["platform"] + "`, then confirm "
+        "the start or login screen in the accessibility tree."]
+    lines += ["## Session setup", ""] + setup + [""]
+    cleanup = ["- Not this batch: leave the app open on a neutral screen."] if not order["cleanup"] else [
+        "- Restore every setting you changed (account preferences, debug menu, proxy) and confirm it "
+        "(python3 qa.py device note ... --restored, python3 qa.py device proxy-confirm ... --restored).",
+        "- `python3 qa.py device stay-awake <run> --platform " + order["platform"] + " --off`; close the agent-device session."]
+    lines += ["## Cleanup", ""] + cleanup + [""]
+    return "\n".join(lines)
+
+
+# --- interrupted batches ---------------------------------------------------------------------------
+
+def finalize(run_dir: Path, batch_id: str, subtype: str, reason: str, root: Path = ROOT) -> dict:
+    """Complete the result of an interrupted batch: every case without a result becomes NOT_RUN (rule 65)."""
+    run_dir = Path(run_dir)
+    run = _state().load(run_dir, "run.json", root)
+    batch = next((b for b in run.get("batches", []) if b["id"] == batch_id), None)
+    if batch is None or not batch.get("order"):
+        raise HarnessError(f"Batch {batch_id} has no order")
+    order = read_json(run_dir / batch["order"].replace(".md", ".json"))
+    path = run_dir / order["result_path"]
+    if path.is_file():
+        result = read_json(path)
+    else:
+        session = devices.load_session(run_dir, order["platform"], root)
+        result = {"schema_version": 1, "run_id": run["run_id"], "batch": order["batch"], "executor": order["executor"],
+                  "platform": order["platform"], "device": {"name": session["device"]["model"], "os_version": session["device"]["os_version"],
+                                                           "build": order["build"]},
+                  "cases": [], "returned": [], "carry_over": [], "usage": {}}
+    covered = {c["id"] for c in result["cases"]} | {r["id"] for r in result["returned"]}
+    now = iso()
+    for case in order["cases"]:
+        if case["id"] not in covered:
+            result["cases"].append({"id": case["id"], "status": "NOT_RUN", "subtype": subtype, "reason": reason,
+                                    "executed_by": "tester" if case["executor"] == "tester" else "agent",
+                                    "attempts": [{"start": now, "end": now, "status": "NOT_RUN"}], "evidence": []})
+    errors = validate(result, read_json(Path(root) / "config/exec-result.schema.json"))
+    if errors:
+        raise HarnessError("finalised result is invalid: " + "; ".join(errors[:5]))
+    write_json_atomic(path, result)
+    return result
+
+
+# --- status (qa.py status) and gate 18 -----------------------------------------------------------
+
+def status(run_dir: Path, root: Path = ROOT) -> dict:
+    st = _state()
+    run = st.load(run_dir, "run.json", root)
+    plan = st.load(run_dir, "plan.json", root)
+    results = st.load(run_dir, "run-results.json", root)
+    per = {}
+    for platform in run["platforms"]:
+        planned = [c for c in plan["cases"] if platform in c["platforms"]]
+        scen = {s["id"]: s for s in results["scenarios"] if s["platform"] == platform}
+        counts = {k: 0 for k in ("PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE")}
+        blocked = []
+        minutes = 0.0
+        for s in scen.values():
+            counts[s["status"]] += 1
+            if s["status"] == "BLOCKED":
+                blocked.append(f"{s['id']}: {s.get('reason', '')}")
+            timing = s.get("timing") or {}
+            minutes += float(timing.get("minutes") or 0)
+        batches = [b for b in run.get("batches", []) if b["platform"] == platform]
+        per[platform] = {"planned": len(planned), "remaining": len([c for c in planned if c["id"] not in scen]), "counts": counts,
+                         "blocked": blocked, "estimate_minutes": round(sum(c.get("estimate_minutes") or 0 for c in planned
+                                                                           if c["id"] not in scen or scen[c["id"]]["status"] != "NOT_RUN"), 1),
+                         "actual_minutes": round(minutes, 1),
+                         "batches": [f"{b['id']} {b['executor']} {b['status']}" for b in batches]}
+    return {"run_id": run["run_id"], "issue": run["issue"], "status": run["status"], "platforms": per}
+
+
+def render_status(report: dict) -> str:
+    lines = [f"Run {report['run_id']} ({report['issue']}, {report['status']})",
+             "| Platform | Planned | PASS | FAIL | BLOCKED | INCONCL. | NOT_RUN | N/A | Remaining | Time (actual/estimate min) |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for name, p in report["platforms"].items():
+        c = p["counts"]
+        lines.append(f"| {name} | {p['planned']} | {c['PASS']} | {c['FAIL']} | {c['BLOCKED']} | {c['INCONCLUSIVE']} | {c['NOT_RUN']} | "
+                     f"{c['NOT_APPLICABLE']} | {p['remaining']} | {p['actual_minutes']}/{p['estimate_minutes']} |")
+    for name, p in report["platforms"].items():
+        if p["blocked"]:
+            lines.append(f"Blocked on {name}: " + "; ".join(p["blocked"]))
+        if p["batches"]:
+            lines.append(f"Batches on {name}: " + ", ".join(p["batches"]))
+    return "\n".join(lines)
+
+
+def quick_stop(run_dir: Path, batch_id: str, root: Path = ROOT) -> list[str]:
+    """Gate 18: a FAIL on a critical path (or any P0) in the merged batch stops further batches until the tester decides."""
+    run_dir = Path(run_dir)
+    run = _state().load(run_dir, "run.json", root)
+    batch = next((b for b in run.get("batches", []) if b["id"] == batch_id), None)
+    if batch is None or not batch.get("order"):
+        return []
+    order = read_json(run_dir / batch["order"].replace(".md", ".json"))
+    critical = {c["id"]: c for c in order["cases"] if c["critical"]}
+    index = results_index(run_dir, root)
+    return [f"{case_id} ({critical[case_id]['priority']}): {index[(case_id, batch['platform'])].get('observed') or 'FAIL'}"
+            for case_id in critical if index.get((case_id, batch["platform"]), {}).get("status") == "FAIL"]
+
+
+def minutes_between(start: str, end: str) -> float:
+    return max(0.0, (parse_iso(end) - parse_iso(start)).total_seconds() / 60)
+
+
+def order_json(run_dir: Path, order_md: str) -> dict:
+    return json.loads((Path(run_dir) / order_md.replace(".md", ".json")).read_text(encoding="utf-8"))

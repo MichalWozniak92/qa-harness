@@ -1,0 +1,35 @@
+# agent-device on phones
+
+Adapted from the original harness (`docs/agent-device.md`) and brief section 11. agent-device is the only device
+control backend of the harness; it runs outside the sandbox (`agent-device *` in `excludedCommands`) because it needs
+the local adb server and its daemon.
+
+## Session
+- Every run has its own session: `--session qa-<run_id>-<platform>` (the order names it). Open it once per batch:
+  `agent-device open <app_id> --platform android --serial <serial> --session <name> --foreground`. It returns the first
+  interactive snapshot with `@refs`. Resuming: continue from the current state, do not reopen a live session.
+- Before Maestro runs, `python3 qa.py exec maestro` closes your session (one driver at a time); open it again after.
+- End the batch that has cleanup with `agent-device close --session <name>`.
+
+## Loop
+- Act with `press|click|fill|longpress <target> --settle` or `scroll <dir> --settle`, `back --settle`: the command waits
+  for a quiet UI and prints the diff. Continue from the diff; run `snapshot -i` only when the diff lacks the next target
+  or did not settle. `--level digest` keeps answers short.
+- Targets: refs exactly as printed (`@e12`, `@e12~s4`), then `id=`, `label=`, `role=` selectors, then visible text.
+  Quote selectors with spaces: `press 'label="Clear all"'`. Coordinates only when the snapshot has no semantic
+  target; note that as a testability gap in `observed`.
+- Verify with `wait text "..."`, `wait <selector>`, `wait absent <selector>`, `is <predicate> <selector>` or `get`.
+  A bare screenshot is not verification.
+- No pipes, grep or jq around agent-device: output the full command.
+
+## Pitfalls that look like failures
+- Commands return before the app finishes loading: check the settled UI before the next action.
+- "Still finishing a previous command": `close` the session, then `open` it again on the same device.
+- Gesture coordinates are points (pixels divided by the screen scale, usually 3) and must stay inside the viewport.
+- Recordings always go to an absolute path in the run folder (`python3 qa.py device record` does that); otherwise the
+  gesture telemetry lands in the repository. The touch overlay can drift from the video: cut clips by video time.
+- Physical iPhone (build step 4): black screenshots while `logs start` is active; `logs stop` ends the app.
+
+## Never
+`install`, `reinstall`, `uninstall`, `settings`, `proxy`, `push`, `shutdown`, `boot`, `connect`, `auth`, `mcp`,
+`plugins`, `metro`, `telephony` (the guard refuses them; rule 14).
