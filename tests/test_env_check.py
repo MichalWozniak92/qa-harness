@@ -28,7 +28,7 @@ def test_services_accounts_and_blocked_cases(exec_run, deployed):
         {"alias": "member", "identifier": "qa.member@example.com", "role": "member", "environment": "staging"},
         {"alias": "unused", "identifier": "other@example.com", "role": "admin"}]}))
     seen = []
-    report = env_check.check(exec_run, deployed, getter=lambda url: seen.append(url) or 200)
+    report = env_check.check(exec_run, deployed, getter=lambda url, headers: seen.append(url) or 200)
     status = {s["service"]: s["status"] for s in report["services"]}
     assert status == {"Gateway": "ok", "Payments": "failed", "Push": "skipped", "Collection": "skipped", "Prod": "skipped"}
     assert seen == ["https://gateway.staging.example.com/health"]  # GET only, never a production host (rule 8)
@@ -39,7 +39,7 @@ def test_services_accounts_and_blocked_cases(exec_run, deployed):
 
 def test_a_failed_service_blocks_its_cases_before_the_batch(exec_run, deployed):
     set_profile(deployed, env_dependencies=deps({}))
-    report = env_check.check(exec_run, deployed, getter=lambda url: 503)
+    report = env_check.check(exec_run, deployed, getter=lambda url, headers: 503)
     assert report["services"][0]["status"] == "failed" and len(report["blocked_cases"]) == 4
     assert "Backend team" in report["blocked_cases"][0]["unblock"]
     assert env_check.apply(exec_run, report, deployed)["preset"] == 4
@@ -47,7 +47,7 @@ def test_a_failed_service_blocks_its_cases_before_the_batch(exec_run, deployed):
     assert {s["status"] for s in scenarios} == {"BLOCKED"} and all("Unblock:" in s["reason"] for s in scenarios)
     assert {s.get("preset_source") for s in scenarios} == {"envcheck"}
 
-    def boom(url):
+    def boom(url, headers):
         raise OSError("connection refused")
     report = env_check.check(exec_run, deployed, getter=boom)
     assert report["services"][0]["detail"].startswith("GET failed: OSError")
@@ -56,8 +56,8 @@ def test_a_failed_service_blocks_its_cases_before_the_batch(exec_run, deployed):
 
 def test_a_rerun_lifts_the_presets_of_a_dependency_that_answers_now(exec_run, deployed):
     set_profile(deployed, env_dependencies=deps({}))
-    env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url: 503), deployed)
-    outcome = env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url: 200), deployed)
+    env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url, headers: 503), deployed)
+    outcome = env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url, headers: 200), deployed)
     assert outcome["preset"] == 0
     assert sorted(item["id"] for item in outcome["lifted"]) == ["L-aaaa01", "L-aaaa02", "L-aaaa03", "L-aaaa04"]
     assert state.load(exec_run, "run-results.json", deployed)["scenarios"] == []
@@ -69,7 +69,7 @@ def test_a_rerun_lifts_the_presets_of_a_dependency_that_answers_now(exec_run, de
 def test_tls_interception_behind_a_system_proxy_is_reported_not_blocked(exec_run, deployed):
     set_profile(deployed, env_dependencies=deps({}))
 
-    def intercepted(url):
+    def intercepted(url, headers):
         raise urllib.error.URLError(ssl.SSLCertVerificationError(
             1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain"))
     report = env_check.check(exec_run, deployed, getter=intercepted, proxy_for=lambda url: "http://127.0.0.1:9090")
@@ -81,6 +81,32 @@ def test_tls_interception_behind_a_system_proxy_is_reported_not_blocked(exec_run
     # The same TLS error without a system proxy is a real failure of the service.
     report = env_check.check(exec_run, deployed, getter=intercepted, proxy_for=lambda url: None)
     assert report["services"][0]["status"] == "failed" and len(report["blocked_cases"]) == 4
+
+
+TENANT = {"X-Tenant-Brand": "shop", "X-Tenant-Market": "uk", "X-Tenant-Channel": "app-android"}
+
+
+def test_a_check_sends_the_headers_from_the_profile(exec_run, deployed):
+    set_profile(deployed, env_dependencies=deps({"check": {"type": "http_get", "url": "https://gateway.staging.example.com/v1/auth/config",
+                                                           "headers": TENANT}}))
+    sent = []
+    report = env_check.check(exec_run, deployed, getter=lambda url, headers: sent.append(headers) or 200)
+    assert sent == [TENANT] and report["services"][0]["status"] == "ok"
+    set_profile(deployed, env_dependencies=deps({}))
+    sent.clear()
+    env_check.check(exec_run, deployed, getter=lambda url, headers: sent.append(headers) or 200)
+    assert sent == [{}]
+
+
+@pytest.mark.parametrize("name", ["Authorization", "Proxy-Authorization", "Cookie", "X-Api-Key", "X-Session-Token", "client_secret"])
+def test_a_check_never_sends_credential_headers(exec_run, deployed, name):
+    set_profile(deployed, env_dependencies=deps({"check": {"type": "http_get", "url": "https://gateway.staging.example.com/health",
+                                                           "headers": dict(TENANT, **{name: "value"})}}))
+    sent = []
+    report = env_check.check(exec_run, deployed, getter=lambda url, headers: sent.append(url) or 200)
+    service = report["services"][0]
+    assert sent == [] and service["status"] == "skipped" and "rule 9" in service["detail"] and name in service["detail"]
+    assert report["blocked_cases"] == []
 
 
 def test_http_get_reads_the_status_without_the_system_proxy(monkeypatch):
@@ -98,6 +124,7 @@ def test_http_get_reads_the_status_without_the_system_proxy(monkeypatch):
             self.outcome = outcome
 
         def open(self, request, timeout):
+            self.request = request
             if isinstance(self.outcome, Exception):
                 raise self.outcome
             return self.outcome
@@ -105,7 +132,13 @@ def test_http_get_reads_the_status_without_the_system_proxy(monkeypatch):
     def system_proxy_used(*a, **kw):
         raise AssertionError("urlopen goes through the system proxy")
     monkeypatch.setattr(env_check.urllib.request, "urlopen", system_proxy_used)
-    monkeypatch.setattr(env_check, "direct_opener", lambda: Opener(Response()))
+    opener = Opener(Response())
+    monkeypatch.setattr(env_check, "direct_opener", lambda: opener)
+    assert env_check.http_get("https://x.example.com", TENANT) == 204
+    sent = {name.lower(): value for name, value in opener.request.header_items()}
+    assert sent == {"user-agent": "qa-harness-env-check", "x-tenant-brand": "shop", "x-tenant-market": "uk",
+                    "x-tenant-channel": "app-android"}
+    assert opener.request.get_method() == "GET"
     assert env_check.http_get("https://x.example.com") == 204
     monkeypatch.setattr(env_check, "direct_opener",
                         lambda: Opener(urllib.error.HTTPError("https://x.example.com", 404, "missing", {}, None)))

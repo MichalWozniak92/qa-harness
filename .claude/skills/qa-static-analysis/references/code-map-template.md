@@ -85,7 +85,10 @@ A proposal for the tester to confirm in the interview; weight is high, medium or
 ```
 
 `mode` is real, sandbox, proxyman_mock or unavailable; `check.type` is http_get (with `url`) or none. Derive
-the list from the SDKs and the API client; an owner you do not know is `ASSUMPTION: unknown owner`.
+the list from the SDKs and the API client; an owner you do not know is `ASSUMPTION: unknown owner`. When the API
+client adds headers the server requires on every request (tenant, brand, market, channel), give the check
+`"headers": {"X-Tenant-Brand": "..."}` with the staging values and the path:line where the client sets them; never
+credentials (Authorization, cookies, keys, tokens: env check refuses them, rule 9).
 
 ## test-commands.json [test-commands]
 

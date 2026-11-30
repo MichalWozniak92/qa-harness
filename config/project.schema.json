@@ -552,6 +552,13 @@
               },
               "expect_status": {
                 "type": "integer"
+              },
+              "headers": {
+                "type": "object",
+                "description": "Static, non-secret request headers of an http_get check (e.g. tenant context the app sends). Credentials never go here: env check refuses Authorization, Cookie and names with key, token, secret, password or session (rule 9).",
+                "additionalProperties": {
+                  "type": "string"
+                }
               }
             }
           },

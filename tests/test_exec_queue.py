@@ -273,12 +273,12 @@ def test_executed_results_and_executor_blocked_are_never_lifted(exec_run, deploy
     state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
     assert state.lift_presets(exec_run, set(), ["Gateway"], deployed) == []
     # The dependency fails again: env check presets only the cases without a result and keeps the executor's.
-    down = env_check.check(exec_run, deployed, getter=lambda url: 503)
+    down = env_check.check(exec_run, deployed, getter=lambda url, headers: 503)
     outcome = env_check.apply(exec_run, down, deployed)
     assert outcome["preset"] == 2 and sorted(k["id"] for k in outcome["kept"]) == ["L-aaaa01", "L-aaaa02"]
     results = {s["id"]: s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]}
     assert results["L-aaaa01"]["status"] == "PASS" and results["L-aaaa02"]["reason"].startswith("Gateway is unavailable (spinner")
-    up = env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url: 200), deployed)
+    up = env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url, headers: 200), deployed)
     assert sorted(item["id"] for item in up["lifted"]) == ["L-aaaa03", "L-aaaa04"]
     assert {s["id"] for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]} == {"L-aaaa01", "L-aaaa02"}
 
@@ -286,9 +286,9 @@ def test_executed_results_and_executor_blocked_are_never_lifted(exec_run, deploy
 def test_build_queue_picks_lifted_cases_again(exec_run, deployed):
     set_profile(deployed, env_dependencies=[GATEWAY])
     exec_queue.build_queue(exec_run, deployed)
-    env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url: 503), deployed)
+    env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url, headers: 503), deployed)
     assert [b for b in exec_queue.build_queue(exec_run, deployed) if b["status"] == "pending"] == []  # all preset BLOCKED
-    env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url: 200), deployed)
+    env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url, headers: 200), deployed)
     pending = [b for b in exec_queue.build_queue(exec_run, deployed) if b["status"] == "pending"]
     assert sorted(c for b in pending for c in b["cases"]) == ["L-aaaa01", "L-aaaa02", "L-aaaa03", "L-aaaa04"]
     assert [b["id"] for b in pending] == ["android-b4", "android-b5", "android-b6"]  # after the cancelled b1-b3

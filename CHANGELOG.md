@@ -4,6 +4,13 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.2.6 (2026-11-30, build step 3 in progress)
+
+- An `http_get` check in `env_dependencies` takes static `headers` (e.g. the tenant headers an API gateway requires on
+  every request); without them a staging gateway answered 400 and gate 31 preset false BLOCKED. A header
+  that carries credentials (Authorization, Cookie, names with key, token, secret, password or session) skips the
+  check (rule 9). The static analysis code map names such headers with the path:line where the client sets them.
+
 ## 0.2.5 (2026-11-30, build step 3 in progress)
 
 - `qa.py envcheck` checks services straight, never through the system proxy: a debugging proxy (Proxyman with SSL

@@ -2,7 +2,8 @@
 
 - Services from `env_dependencies` of the run's environment in mode `real` or `sandbox` get their check: GET only,
   only on environments listed in the profile, never a production host (rule 8). `unavailable` blocks its cases
-  at once; `proxyman_mock` is skipped (the mock answers).
+  at once; `proxyman_mock` is skipped (the mock answers). An http_get check sends the static `headers` of its
+  profile entry (e.g. tenant context); a header that carries credentials skips the check (rule 9).
 - Accounts named in the batch preconditions are looked up in `config/test-accounts.local.json` (identifiers and
   roles, no passwords). Without a profile endpoint for the user's role the check is the executor's first step after
   a normal login (brief section 8, rule 9).
@@ -35,8 +36,8 @@ def direct_opener() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def http_get(url: str, timeout: float = TIMEOUT) -> int:
-    request = urllib.request.Request(url, method="GET", headers={"User-Agent": "qa-harness-env-check"})
+def http_get(url: str, headers: dict | None = None, timeout: float = TIMEOUT) -> int:
+    request = urllib.request.Request(url, method="GET", headers={"User-Agent": "qa-harness-env-check", **(headers or {})})
     try:
         with direct_opener().open(request, timeout=timeout) as response:  # noqa: S310 - only profile URLs
             return response.status
@@ -62,10 +63,25 @@ def _tls_verify_error(exc: BaseException) -> bool:
             or "CERTIFICATE_VERIFY_FAILED" in str(exc))
 
 
-def _allowed(url: str, data: dict, environment: str | None) -> str | None:
+CREDENTIAL_HEADERS = {"authorization", "proxy-authorization", "cookie"}
+CREDENTIAL_MARKERS = ("key", "token", "secret", "password", "session")
+
+
+def _credential_header(headers: dict) -> str | None:
+    for name in headers:
+        lowered = name.lower()
+        if lowered in CREDENTIAL_HEADERS or any(marker in lowered for marker in CREDENTIAL_MARKERS):
+            return name
+    return None
+
+
+def _allowed(url: str, data: dict, environment: str | None, headers: dict | None = None) -> str | None:
     host = urlsplit(url).hostname or ""
     if urlsplit(url).scheme not in {"https", "http"}:
         return "only http(s) checks"
+    credential = _credential_header(headers or {})
+    if credential:
+        return f"header {credential} carries credentials; secrets never go into the profile (rule 9)"
     if environment and profile_mod.is_production(environment, data):
         return "production environment"
     if any(marker and marker.lower() in host.lower() for marker in data.get("production_markers", [])):
@@ -100,12 +116,13 @@ def check(run_dir: Path, root: Path = ROOT, getter=http_get, proxy_for=system_pr
         elif dep["mode"] == "proxyman_mock":
             entry.update(status="skipped", detail="answered by a Proxyman mock")
         elif check_spec.get("type") == "http_get" and check_spec.get("url"):
-            refused = _allowed(check_spec["url"], data, environment)
+            headers = check_spec.get("headers") or {}
+            refused = _allowed(check_spec["url"], data, environment, headers)
             if refused:
                 entry.update(status="skipped", detail=f"not checked: {refused}")
             else:
                 try:
-                    code = getter(check_spec["url"])
+                    code = getter(check_spec["url"], headers)
                     expected = check_spec.get("expect_status")
                     ok = code == expected if expected else 200 <= code < 400
                     entry.update(status="ok" if ok else "failed", http_status=code, detail=f"GET answered {code}")
