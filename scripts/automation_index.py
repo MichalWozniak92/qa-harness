@@ -130,6 +130,43 @@ def plan_differences(root: Path, plan: dict) -> list[dict]:
     return out
 
 
+PLAN_FIXED = ("schema_version", "revision", "run_id", "issue", "status", "accepted_by", "accepted_at")
+
+
+def propose_plan(root: Path, run_dir: Path) -> dict:
+    """A plan proposal with the automation status of every case taken from the index (no model). Order: automation
+    diff, the tester reopens the plan (qa.py state reopen-plan), this proposal, merge, accept-plan (gate 4)."""
+    from scripts import state
+    from scripts.common import write_json_atomic as write
+    run_dir = Path(run_dir)
+    plan = state.load(run_dir, "plan.json", root)
+    entries = load(root, missing_ok=True).get("entries", {})
+    cases, changed = [], []
+    for source in plan["cases"]:
+        case = dict(source)
+        entry = entries.get(case["id"])
+        wanted = {"automation": entry["status"] if entry else "none"}
+        if entry:
+            wanted["automation_ref"] = entry["path"]
+            if entry["status"] == "partial":
+                wanted["continuation_step"] = entry["continuation_step"]
+        if any(case.get(k) != v for k, v in wanted.items()) or (not entry and case.get("automation_ref")):
+            changed.append(case["id"])
+        for key in ("automation_ref", "continuation_step"):
+            if key not in wanted:
+                case.pop(key, None)
+        case.update(wanted)
+        cases.append(case)
+    payload = {k: v for k, v in plan.items() if k not in PLAN_FIXED}
+    payload["cases"] = cases
+    folder = run_dir / "proposals"
+    number = 1 + max([int(p.stem.split("-")[-1]) for p in folder.glob("plan-*.json") if p.stem.split("-")[-1].isdigit()] or [0])
+    target = folder / f"plan-{number}.json"
+    write(target, {"schema_version": 1, "kind": "plan", "role": "superagent", "created_at": iso(), "base_revision": plan["revision"],
+                   "summary": f"automation statuses from automation/index.json ({len(changed)} cases changed)", "payload": payload})
+    return {"proposal": target.relative_to(run_dir).as_posix(), "changed": changed}
+
+
 def sync_db(root: Path, db: Path) -> int:
     """Index project test cases (with automation status) into the testcases table, when the database exists."""
     from scripts import testcase_files

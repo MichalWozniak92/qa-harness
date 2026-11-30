@@ -73,7 +73,8 @@ For expected results only the requirements registry (rule 58).
 4. **Execution (herdr, automation first, rule 30).** `python3 qa.py state step <run> execute --status in_progress`.
    - Readiness, in parallel where independent: `python3 qa.py herdr check`; `python3 qa.py automation index` and
      `python3 qa.py automation diff <run>` (a case whose plan status differs from the index needs the tester:
-     `python3 qa.py state reopen-plan`, merge the corrected plan proposal, `accept-plan` again); per platform
+     `python3 qa.py state reopen-plan <run> --by <tester> --reason "<why>"`, `python3 qa.py automation propose <run>`,
+     `python3 qa.py state merge <run> <proposal>`, show the changed cases, `accept-plan` again); per platform
      `python3 qa.py device reserve <run> --platform <p>` (gate 28 health; a failure stops that platform with its fix),
      `python3 qa.py provenance <run> --platform <p>` (gate 2; without CI ask the tester for the build or commit and pass
      `--commit/--build --by <tester>`), `python3 qa.py envcheck <run> --apply` (gate 31: dependent cases BLOCKED before

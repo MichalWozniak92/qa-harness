@@ -4,6 +4,13 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.2.3 (2026-11-30, build step 3 in progress)
+
+- `qa.py automation propose <run>`: a plan revision with the automation status of every case from the index, merged
+  after the tester reopens the plan and accepted again (gate 4); no model involved.
+- Rehearsal fixes: excluded commands only bare (guard), executor orders name the skill file and the run folder,
+  returned cases go back into the queue, pane sessions counted under their role, `batch_limits.context_threshold_tokens`.
+
 ## 0.2.2 (2026-11-30, build step 3 in progress: execution in herdr panes, automation first)
 
 - herdr panes without a model in between: `qa.py herdr start|clear|prompt|wait-any|interrupt|close|notify|read|start-manual`

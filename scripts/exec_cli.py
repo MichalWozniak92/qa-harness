@@ -224,6 +224,8 @@ def cmd_automation(args) -> int:
         index = automation_index.build(ROOT)
         cases = automation_index.sync_db(ROOT, qa_db.db_path(ROOT))
         _print({"entries": {k: v["status"] for k, v in index["entries"].items()}, "testcases_indexed": cases})
+    elif args.op == "propose":
+        _print(automation_index.propose_plan(ROOT, _run(args.run)))
     else:
         plan = state.load(_run(args.run), "plan.json", ROOT)
         _print(automation_index.plan_differences(ROOT, plan))
@@ -339,8 +341,8 @@ def register(sub) -> None:
     s.add_argument("run"); s.add_argument("--platform", required=True); s.add_argument("--commit"); s.add_argument("--build")
     s.add_argument("--by"); s.set_defaults(handler=cmd_provenance)
 
-    s = sub.add_parser("automation", help="Automation index from the Maestro suite: index | diff <run>")
-    s.add_argument("op", choices=["index", "diff"]); s.add_argument("run", nargs="?")
+    s = sub.add_parser("automation", help="Automation index from the Maestro suite: index | diff <run> | propose <run>")
+    s.add_argument("op", choices=["index", "diff", "propose"]); s.add_argument("run", nargs="?")
     s.set_defaults(handler=cmd_automation)
 
     s = sub.add_parser("ledger", help="Execution ledger: summary | sync (rows stay unverified until build step 5)")

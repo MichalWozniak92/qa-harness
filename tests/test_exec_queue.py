@@ -130,6 +130,15 @@ def test_plan_index_difference_needs_the_tester(exec_run, deployed, reserved):
     assert plan["status"] == "proposed"
     with pytest.raises(HarnessError, match="Only an accepted"):
         state.reopen_plan(exec_run, "Tester", "again", deployed)
+    proposal = automation_index.propose_plan(deployed, exec_run)
+    assert proposal == {"proposal": "proposals/plan-2.json", "changed": ["L-aaaa01"]}
+    state.merge_proposal(exec_run, exec_run / proposal["proposal"], deployed)
+    revised = {c["id"]: c for c in state.load(exec_run, "plan.json", deployed)["cases"]}
+    assert revised["L-aaaa01"]["automation"] == "none" and "automation_ref" not in revised["L-aaaa01"]
+    assert revised["L-aaaa02"]["continuation_step"] == 3
+    state.accept_plan(exec_run, "Tester", deployed)
+    assert automation_index.plan_differences(deployed, state.load(exec_run, "plan.json", deployed)) == []
+
 
 
 def _result(run_dir, batch=1, cases=None, executor="exec-android", returned=()):
