@@ -431,6 +431,7 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
             })
             if case["classification"] == "requirement":
                 scenario["requirement_id"] = case["basis"]
+            scenario.pop("preset_source", None)  # an executed result is never a preset again
             for key in ("subtype", "reason", "observed"):
                 if key in item:
                     scenario[key] = item[key]
@@ -500,9 +501,30 @@ def update_pane(run_dir: Path, role: str, fields: dict, root: Path = ROOT) -> di
         return pane
 
 
-def preset_results(run_dir: Path, platform: str, items: list[dict], root: Path = ROOT) -> int:
-    """Statuses decided before a batch (gate 31 BLOCKED, out-of-scope NOT_RUN, NOT_APPLICABLE), with their reason."""
+PRESET_SOURCES = {"envcheck"}
+ENVCHECK_REASON = "{service} is unavailable"
+EXECUTED_FIELDS = ("batch", "timing", "build")  # written by merge_result only
+
+
+def is_envcheck_preset(scenario: dict, services=()) -> bool:
+    """A gate 31 preset of env check: BLOCKED, never executed, no evidence, not final, marked with preset_source or
+    (unmarked, before 0.2.5) a reason that starts with "<dependency name> is unavailable"."""
+    if (scenario.get("status") != "BLOCKED" or scenario.get("evidence") or scenario.get("final")
+            or scenario.get("status_source", "executor") != "executor" or any(k in scenario for k in EXECUTED_FIELDS)):
+        return False
+    if "preset_source" in scenario:
+        return scenario["preset_source"] == "envcheck"
+    reason = scenario.get("reason") or ""
+    return any(name and reason.startswith(ENVCHECK_REASON.format(service=name)) for name in services)
+
+
+def preset_results(run_dir: Path, platform: str, items: list[dict], root: Path = ROOT, source: str | None = None) -> int:
+    """Statuses decided before a batch (gate 31 BLOCKED, out-of-scope NOT_RUN, NOT_APPLICABLE), with their reason.
+
+    `source` marks presets a script may lift again (env check: `envcheck`); without it the mark is removed."""
     allowed = {"BLOCKED", "NOT_RUN", "NOT_APPLICABLE"}
+    if source is not None and source not in PRESET_SOURCES:
+        raise HarnessError(f"A preset source is one of {sorted(PRESET_SOURCES)}")
     with locked(run_dir):
         plan = load(run_dir, "plan.json", root)
         cases = {c["id"]: c for c in plan["cases"]}
@@ -529,6 +551,10 @@ def preset_results(run_dir: Path, platform: str, items: list[dict], root: Path =
                              "expected": case["expected"], "reason": item["reason"] + (f" Unblock: {item['unblock']}" if item.get("unblock") else "")})
             if item.get("subtype"):
                 scenario["subtype"] = item["subtype"]
+            if source:
+                scenario["preset_source"] = source
+            else:
+                scenario.pop("preset_source", None)
             if case["classification"] == "requirement":
                 scenario["requirement_id"] = case["basis"]
         save(run_dir, "run-results.json", results, root)
@@ -540,6 +566,29 @@ def preset_results(run_dir: Path, platform: str, items: list[dict], root: Path =
                     batch["status"] = "cancelled"
         save(run_dir, "run.json", run, root)
         return len(items)
+
+
+def lift_presets(run_dir: Path, keep: set[str], services, root: Path = ROOT) -> list[dict]:
+    """Gate 31 again: env check presets of cases it no longer blocks are removed, so the queue takes the cases again.
+
+    Only env check presets go (is_envcheck_preset); executed results, BLOCKED from executors, the tester's presets and
+    cases in `keep` (still blocked) stay. Every lift is logged in run.json merges."""
+    with locked(run_dir):
+        results = load(run_dir, "run-results.json", root)
+        kept, lifted = [], []
+        for scenario in results["scenarios"]:
+            (lifted if scenario["id"] not in keep and is_envcheck_preset(scenario, services) else kept).append(scenario)
+        if not lifted:
+            return []
+        results["scenarios"] = kept
+        save(run_dir, "run-results.json", results, root)
+        run = _run(run_dir, root)
+        for scenario in lifted:
+            run["merges"].append({"source": "env-check.json", "target": "run-results.json", "at": iso(),
+                                  "note": f"gate 31 preset lifted: {scenario['id']} on {scenario['platform']}, "
+                                          f"its dependency answers now (was: {scenario.get('reason', '')})"})
+        save(run_dir, "run.json", run, root)
+        return [{"id": s["id"], "platform": s["platform"], "reason": s.get("reason", "")} for s in lifted]
 
 
 def reopen_plan(run_dir: Path, by: str, reason: str, root: Path = ROOT) -> dict:

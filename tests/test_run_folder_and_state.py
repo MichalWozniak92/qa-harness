@@ -241,3 +241,38 @@ def test_requests_risk_sessions_budget_and_summary(run_dir, deployed):
     assert "EXCEEDED" in text and "Plan: empty" in text
     assert json.loads(state.to_json({"a": 1})) == {"a": 1}
     assert read_json(run_dir / "risk-acceptance.json")["revision"] == 2
+
+
+GATEWAY_DOWN = {"status": "BLOCKED", "reason": "Gateway is unavailable (GET failed: URLError: CERTIFICATE_VERIFY_FAILED)",
+                "unblock": "Gateway answers its check; owner: Backend team"}
+
+
+def test_lift_removes_only_env_check_presets_and_logs_each(exec_run, deployed):
+    state.preset_results(exec_run, "android", [dict(GATEWAY_DOWN, id="L-aaaa01")], deployed)  # before 0.2.5: unmarked
+    state.preset_results(exec_run, "android", [dict(GATEWAY_DOWN, id="L-aaaa02")], deployed, source="envcheck")
+    state.preset_results(exec_run, "android", [dict(GATEWAY_DOWN, id="L-aaaa03")], deployed, source="envcheck")
+    state.preset_results(exec_run, "android", [{"id": "L-aaaa04", "status": "BLOCKED", "reason": "Device farm is down",
+                                                "unblock": "farm answers"}], deployed)
+    results = {s["id"]: s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]}
+    assert results["L-aaaa02"]["preset_source"] == "envcheck" and "preset_source" not in results["L-aaaa01"]
+
+    lifted = state.lift_presets(exec_run, {"L-aaaa03"}, ["Gateway"], deployed)  # L-aaaa03 is still blocked
+    assert [(item["id"], item["platform"]) for item in lifted] == [("L-aaaa01", "android"), ("L-aaaa02", "android")]
+    remaining = {s["id"]: s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]}
+    assert set(remaining) == {"L-aaaa03", "L-aaaa04"}  # a BLOCKED for another reason stays
+    audit = [m for m in state.load(exec_run, "run.json", deployed)["merges"] if m["source"] == "env-check.json"]
+    assert [m["target"] for m in audit] == ["run-results.json", "run-results.json"]
+    assert audit[0]["note"].startswith("gate 31 preset lifted: L-aaaa01 on android") and "Gateway is unavailable" in audit[0]["note"]
+    assert state.lift_presets(exec_run, {"L-aaaa03"}, ["Gateway"], deployed) == []  # nothing left to lift, no write
+
+
+def test_lift_spares_other_preset_statuses_and_a_reused_preset(exec_run, deployed):
+    state.preset_results(exec_run, "android", [{"id": "L-aaaa01", "status": "NOT_RUN", "subtype": "out_of_scope",
+                                                "reason": "Gateway is unavailable in this run"}], deployed)
+    state.preset_results(exec_run, "android", [dict(GATEWAY_DOWN, id="L-aaaa02")], deployed, source="envcheck")
+    # The tester's later skip of the same case replaces the env check preset and its mark.
+    state.preset_results(exec_run, "android", [dict(GATEWAY_DOWN, id="L-aaaa02", reason="Tester: out of reach")], deployed)
+    assert state.lift_presets(exec_run, set(), ["Gateway"], deployed) == []
+    assert len(state.load(exec_run, "run-results.json", deployed)["scenarios"]) == 2
+    with pytest.raises(HarnessError, match="preset source"):
+        state.preset_results(exec_run, "android", [dict(GATEWAY_DOWN, id="L-aaaa03")], deployed, source="guess")

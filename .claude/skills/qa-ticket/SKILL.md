@@ -80,7 +80,8 @@ For expected results only the requirements registry (rule 58).
      `python3 qa.py device reserve <run> --platform <p>` (gate 28 health; a failure stops that platform with its fix),
      `python3 qa.py provenance <run> --platform <p>` (gate 2; without CI ask the tester for the build or commit and pass
      `--commit/--build --by <tester>`), `python3 qa.py envcheck <run> --apply` (gate 31: dependent cases BLOCKED before
-     any batch), and, with the tester's consent recorded as `qa.py state consent --action device-proxy`, `python3 qa.py
+     any batch; after the dependency is fixed a re-run lifts its presets, then `python3 qa.py exec plan <run>` again;
+     `intercepted` means a debugging proxy on the host, ask the tester to turn off its SSL Proxying), and, with the tester's consent recorded as `qa.py state consent --action device-proxy`, `python3 qa.py
      device proxy set <run> --platform <p>` (gate 5; method `app_debug_menu` leaves the switch to the executor).
    - Cases outside this run's reach get their status before the batches: `python3 qa.py exec skip <run> --platform <p>
      --case <id> --reason "<why>"` (NOT_RUN `out_of_scope` or NOT_APPLICABLE), never silently dropped.

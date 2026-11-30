@@ -84,7 +84,8 @@
             }
           },
           "retest_of": {"type": ["string", "null"]},
-          "mock": {"type": "object"}
+          "mock": {"type": "object"},
+          "preset_source": {"enum": ["envcheck"], "description": "Set by the script that preset the status before a batch; env check lifts only its own presets (gate 31)"}
         }
       }
     }

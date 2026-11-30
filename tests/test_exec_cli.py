@@ -89,8 +89,12 @@ def test_exec_herdr_and_other_commands(cli, monkeypatch, capsys):
     assert qa.main(["collect", run, "--case", "L-aaaa01", "--platform", "android", "--prune", "--status", "PASS"]) == 0
     monkeypatch.setattr(env_check, "check", lambda *a: {"environment": "staging", "checked_at": "t", "services": [], "accounts": [],
                                                         "blocked_cases": []})
-    monkeypatch.setattr(env_check, "apply", lambda *a: 0)
-    assert qa.main(["envcheck", run, "--apply"]) == 0 and "gate 31" in out(capsys)
+    monkeypatch.setattr(env_check, "apply", lambda *a: {"preset": 0, "lifted": [{"id": "L-aaaa01", "platform": "android"}],
+                                                        "kept": [{"id": "L-aaaa02", "platform": "android", "status": "PASS"}]})
+    assert qa.main(["envcheck", run, "--apply"]) == 0
+    text = out(capsys)
+    assert "gate 31" in text and "lifted L-aaaa01 on android" in text and "qa.py exec plan" in text
+    assert "kept L-aaaa02 on android: it already has PASS" in text
     monkeypatch.setattr(provenance, "resolve", lambda *a: {"label": "1.0.1 (22)", "status": "stated"})
     assert qa.main(["provenance", run, "--platform", "android", "--commit", "abc", "--by", "Tester"]) == 0
     assert json.loads(out(capsys))["status"] == "stated"

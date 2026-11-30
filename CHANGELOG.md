@@ -4,6 +4,17 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.2.5 (2026-11-30, build step 3 in progress)
+
+- `qa.py envcheck` checks services straight, never through the system proxy: a debugging proxy (Proxyman with SSL
+  Proxying on the staging host) had failed TLS verification and preset false BLOCKED (gate 31). A TLS verification error
+  while a system proxy is set is reported as `intercepted` with a hint and blocks nothing.
+- `qa.py envcheck <run> --apply` lifts the gate 31 presets of cases whose dependency answers now (`state.lift_presets`),
+  so `qa.py exec plan` queues them again; each lift is logged in `run.json` merges. Only env check presets go: BLOCKED,
+  never executed, no evidence, marked `preset_source: envcheck` (or, in runs from before 0.2.5, a reason that starts
+  with "<dependency> is unavailable"). Executed results, BLOCKED from executors and the tester's presets stay, and a
+  re-run no longer overwrites them with a preset.
+
 ## 0.2.4 (2026-11-30, build step 3 in progress)
 
 - `/qa-ticket` continues an active run of the ticket at its first unfinished step instead of starting a new run.

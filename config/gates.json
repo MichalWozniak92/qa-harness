@@ -416,7 +416,7 @@
       "number": 31,
       "name": "Application environment readiness",
       "when": "Before the first batch and after resuming",
-      "condition": "env_check.py: every real or sandbox dependency answers its check and every account in the batch has the role and data state; dependent cases BLOCKED before the batch.",
+      "condition": "env_check.py: every real or sandbox dependency answers its check (straight, never through the system proxy) and every account in the batch has the role and data state; dependent cases BLOCKED before the batch (preset_source envcheck). A re-run lifts the env check presets of cases whose dependency answers now and logs each lift in run.json; executed results and BLOCKED from executors stay. A TLS verification error behind a system proxy is reported as intercepted with a hint and blocks nothing.",
       "owner": "device-env, superagent",
       "automation": "yes",
       "modules": [

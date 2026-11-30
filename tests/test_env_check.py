@@ -1,5 +1,8 @@
 """Build step 3: environment and account readiness before the first batch (gate 31) and build provenance (gate 2)."""
 import json
+import ssl
+import urllib.error
+import urllib.request
 
 import pytest
 
@@ -39,19 +42,48 @@ def test_a_failed_service_blocks_its_cases_before_the_batch(exec_run, deployed):
     report = env_check.check(exec_run, deployed, getter=lambda url: 503)
     assert report["services"][0]["status"] == "failed" and len(report["blocked_cases"]) == 4
     assert "Backend team" in report["blocked_cases"][0]["unblock"]
-    assert env_check.apply(exec_run, report, deployed) == 4
+    assert env_check.apply(exec_run, report, deployed)["preset"] == 4
     scenarios = state.load(exec_run, "run-results.json", deployed)["scenarios"]
     assert {s["status"] for s in scenarios} == {"BLOCKED"} and all("Unblock:" in s["reason"] for s in scenarios)
+    assert {s.get("preset_source") for s in scenarios} == {"envcheck"}
 
     def boom(url):
         raise OSError("connection refused")
-    assert env_check.check(exec_run, deployed, getter=boom)["services"][0]["detail"].startswith("GET failed: OSError")
-    assert env_check.apply(exec_run, {"blocked_cases": []}, deployed) == 0
+    report = env_check.check(exec_run, deployed, getter=boom)
+    assert report["services"][0]["detail"].startswith("GET failed: OSError")
+    assert env_check.apply(exec_run, report, deployed) == {"preset": 4, "lifted": [], "kept": []}  # re-preset, idempotent
 
 
-def test_http_get_reads_the_status(monkeypatch):
-    import urllib.error
+def test_a_rerun_lifts_the_presets_of_a_dependency_that_answers_now(exec_run, deployed):
+    set_profile(deployed, env_dependencies=deps({}))
+    env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url: 503), deployed)
+    outcome = env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url: 200), deployed)
+    assert outcome["preset"] == 0
+    assert sorted(item["id"] for item in outcome["lifted"]) == ["L-aaaa01", "L-aaaa02", "L-aaaa03", "L-aaaa04"]
+    assert state.load(exec_run, "run-results.json", deployed)["scenarios"] == []
+    audit = [m for m in state.load(exec_run, "run.json", deployed)["merges"] if m["source"] == "env-check.json"]
+    assert len(audit) == 4 and all(m["note"].startswith("gate 31 preset lifted:") for m in audit)
+    assert "Gateway is unavailable" in audit[0]["note"]
 
+
+def test_tls_interception_behind_a_system_proxy_is_reported_not_blocked(exec_run, deployed):
+    set_profile(deployed, env_dependencies=deps({}))
+
+    def intercepted(url):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError(
+            1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain"))
+    report = env_check.check(exec_run, deployed, getter=intercepted, proxy_for=lambda url: "http://127.0.0.1:9090")
+    service = report["services"][0]
+    assert service["status"] == "intercepted" and report["blocked_cases"] == []
+    assert "127.0.0.1:9090" in service["detail"] and "SSL Proxying" in service["detail"]
+    assert "intercepted" in env_check.render(report)
+    assert env_check.apply(exec_run, report, deployed)["preset"] == 0
+    # The same TLS error without a system proxy is a real failure of the service.
+    report = env_check.check(exec_run, deployed, getter=intercepted, proxy_for=lambda url: None)
+    assert report["services"][0]["status"] == "failed" and len(report["blocked_cases"]) == 4
+
+
+def test_http_get_reads_the_status_without_the_system_proxy(monkeypatch):
     class Response:
         status = 204
 
@@ -60,13 +92,37 @@ def test_http_get_reads_the_status(monkeypatch):
 
         def __exit__(self, *a):
             return False
-    monkeypatch.setattr(env_check.urllib.request, "urlopen", lambda request, timeout: Response())
-    assert env_check.http_get("https://x.example.com") == 204
 
-    def refuse(request, timeout):
-        raise urllib.error.HTTPError(request.full_url, 404, "missing", {}, None)
-    monkeypatch.setattr(env_check.urllib.request, "urlopen", refuse)
+    class Opener:
+        def __init__(self, outcome):
+            self.outcome = outcome
+
+        def open(self, request, timeout):
+            if isinstance(self.outcome, Exception):
+                raise self.outcome
+            return self.outcome
+
+    def system_proxy_used(*a, **kw):
+        raise AssertionError("urlopen goes through the system proxy")
+    monkeypatch.setattr(env_check.urllib.request, "urlopen", system_proxy_used)
+    monkeypatch.setattr(env_check, "direct_opener", lambda: Opener(Response()))
+    assert env_check.http_get("https://x.example.com") == 204
+    monkeypatch.setattr(env_check, "direct_opener",
+                        lambda: Opener(urllib.error.HTTPError("https://x.example.com", 404, "missing", {}, None)))
     assert env_check.http_get("https://x.example.com") == 404
+
+
+def test_the_direct_opener_ignores_proxy_settings(monkeypatch):
+    for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9090")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    assert urllib.request.getproxies()["https"] == "http://127.0.0.1:9090"  # the environment names a proxy
+    def proxies(opener):
+        return [h.proxies for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler) and h.proxies]
+    assert proxies(urllib.request.build_opener())  # the default opener (urlopen) would use it
+    assert proxies(env_check.direct_opener()) == []
+    assert env_check.system_proxy("https://gateway.staging.example.com/health") == "http://127.0.0.1:9090"
 
 
 def _reserved(run, root):

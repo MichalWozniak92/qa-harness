@@ -7,10 +7,16 @@
   roles, no passwords). Without a profile endpoint for the user's role the check is the executor's first step after
   a normal login (brief section 8, rule 9).
 - A failed service blocks the cases of its areas (all cases when it lists none) with what unblocks them; the rest
-  runs (gate 31). `--apply` writes these BLOCKED statuses before the batch through qa.py state.
+  runs (gate 31). `--apply` writes these BLOCKED statuses before the batch through qa.py state, marked
+  `preset_source: envcheck`, and lifts the env check presets of cases it no longer blocks (the dependency answers
+  now). Executed results, BLOCKED from executors and the tester's presets are never touched.
+- Checks go straight to the service, never through the system proxy: a debugging proxy with SSL Proxying on the host
+  (Proxyman, Charles) would fail TLS verification. A TLS verification error while a system proxy is set is reported as
+  `intercepted` with a hint and blocks nothing.
 """
 from __future__ import annotations
 
+import ssl
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -24,13 +30,36 @@ ACCOUNTS = "config/test-accounts.local.json"
 TIMEOUT = 10
 
 
+def direct_opener() -> urllib.request.OpenerDirector:
+    """An opener without proxies: neither the environment nor the macOS system proxy settings apply."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def http_get(url: str, timeout: float = TIMEOUT) -> int:
     request = urllib.request.Request(url, method="GET", headers={"User-Agent": "qa-harness-env-check"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - only profile URLs
+        with direct_opener().open(request, timeout=timeout) as response:  # noqa: S310 - only profile URLs
             return response.status
     except urllib.error.HTTPError as exc:
         return exc.code
+
+
+def system_proxy(url: str) -> str | None:
+    """The proxy the system (environment or macOS settings) names for this URL, if any."""
+    parts = urlsplit(url)
+    try:
+        proxies = urllib.request.getproxies()
+        if parts.hostname and urllib.request.proxy_bypass(parts.hostname):
+            return None
+    except Exception:  # noqa: BLE001 - proxy settings are a hint only
+        return None
+    return proxies.get(parts.scheme) or proxies.get("all")
+
+
+def _tls_verify_error(exc: BaseException) -> bool:
+    reason = getattr(exc, "reason", None)
+    return (isinstance(exc, ssl.SSLCertVerificationError) or isinstance(reason, ssl.SSLCertVerificationError)
+            or "CERTIFICATE_VERIFY_FAILED" in str(exc))
 
 
 def _allowed(url: str, data: dict, environment: str | None) -> str | None:
@@ -52,7 +81,7 @@ def load_accounts(root: Path) -> list[dict]:
     return data.get("accounts", []) if isinstance(data, dict) else []
 
 
-def check(run_dir: Path, root: Path = ROOT, getter=http_get) -> dict:
+def check(run_dir: Path, root: Path = ROOT, getter=http_get, proxy_for=system_proxy) -> dict:
     from scripts import state
     run_dir = Path(run_dir)
     data = profile_mod.load(root)
@@ -81,7 +110,15 @@ def check(run_dir: Path, root: Path = ROOT, getter=http_get) -> dict:
                     ok = code == expected if expected else 200 <= code < 400
                     entry.update(status="ok" if ok else "failed", http_status=code, detail=f"GET answered {code}")
                 except (OSError, ValueError) as exc:
-                    entry.update(status="failed", detail=f"GET failed: {type(exc).__name__}: {str(exc)[:120]}")
+                    proxy = proxy_for(check_spec["url"]) if _tls_verify_error(exc) else None
+                    if proxy:
+                        host = urlsplit(check_spec["url"]).hostname
+                        entry.update(status="intercepted", detail=(
+                            f"TLS verification failed while the system proxy {proxy} is set ({str(exc)[:80]}); a debugging "
+                            f"proxy likely intercepts {host}: turn off SSL Proxying for {host} (Proxyman, Charles) and "
+                            "run envcheck again. No case is blocked for it."))
+                    else:
+                        entry.update(status="failed", detail=f"GET failed: {type(exc).__name__}: {str(exc)[:120]}")
         elif check_spec.get("type") == "postman_request":
             entry.update(status="skipped", detail="Postman request checks arrive with the API executor (build step 4)")
         else:
@@ -114,25 +151,37 @@ def check(run_dir: Path, root: Path = ROOT, getter=http_get) -> dict:
     return report
 
 
-def apply(run_dir: Path, report: dict, root: Path = ROOT) -> int:
-    """Gate 31: BLOCKED before the batch for the dependent cases, on every platform of the run."""
+def apply(run_dir: Path, report: dict, root: Path = ROOT) -> dict:
+    """Gate 31: BLOCKED before the batch for the dependent cases, on every platform of the run; the env check presets
+    of cases this report no longer blocks are lifted. A case with any other result (executed, BLOCKED from an executor,
+    the tester's preset) keeps it and is listed in `kept`."""
     from scripts import state
-    if not report["blocked_cases"]:
-        return 0
-    run = state.load(Path(run_dir), "run.json", root)
-    plan = state.load(Path(run_dir), "plan.json", root)
+    run_dir = Path(run_dir)
+    services = [d["service"] for d in profile_mod.load(root).get("env_dependencies", [])]
+    lifted = state.lift_presets(run_dir, {b["id"] for b in report["blocked_cases"]}, services, root)
+    run = state.load(run_dir, "run.json", root)
+    plan = state.load(run_dir, "plan.json", root)
+    results = {(s["id"], s["platform"]): s for s in state.load(run_dir, "run-results.json", root)["scenarios"]}
     planned = {c["id"]: c["platforms"] for c in plan["cases"]}
-    total = 0
+    total, kept = 0, []
     for platform in run["platforms"]:
-        items = [dict(b, status="BLOCKED") for b in report["blocked_cases"] if platform in planned.get(b["id"], [])]
+        items = []
+        for blocked in report["blocked_cases"]:
+            if platform not in planned.get(blocked["id"], []):
+                continue
+            scenario = results.get((blocked["id"], platform))
+            if scenario and not state.is_envcheck_preset(scenario, services):
+                kept.append({"id": blocked["id"], "platform": platform, "status": scenario["status"]})
+                continue
+            items.append(dict(blocked, status="BLOCKED"))
         if items:
-            total += state.preset_results(Path(run_dir), platform, items, root)
-    return total
+            total += state.preset_results(run_dir, platform, items, root, source="envcheck")
+    return {"preset": total, "lifted": lifted, "kept": kept}
 
 
 def render(report: dict) -> str:
     lines = [f"Environment {report['environment']} checked {report['checked_at']}"]
-    lines += [f"  {s['status']:<7} {s['service']} ({s['mode']}): {s['detail']}" for s in report["services"]]
+    lines += [f"  {s['status']:<11} {s['service']} ({s['mode']}): {s['detail']}" for s in report["services"]]
     lines += [f"  account {a['alias']}: {a['detail']} ({len(a['cases'])} cases)" for a in report["accounts"]]
     lines += [f"  BLOCKED {b['id']}: {b['reason']}" for b in report["blocked_cases"]] or ["  No case is blocked (gate 31)."]
     return "\n".join(lines)

@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from conftest import write_json
+from conftest import set_profile, write_json
 from exec_fakes import FakeDevice
-from scripts import automation_index, devices, exec_queue, execution_ledger, maestro_run, state, validate_orders
+from scripts import automation_index, devices, env_check, exec_queue, execution_ledger, maestro_run, state, validate_orders
 from scripts.common import HarnessError, iso
 
 
@@ -255,6 +255,43 @@ def test_manual_batch_waits_for_agent_batches_and_budget_limits(exec_run, deploy
     assert exec_queue.minutes_between("2026-11-30T10:00:00Z", "2026-11-30T10:30:00Z") == 30
     with pytest.raises(HarnessError, match="not in the queue"):
         state.update_batch(exec_run, "android-b9", {}, deployed)
+
+
+GATEWAY = {"service": "Gateway", "environment": "staging", "mode": "real", "owner": "Backend team",
+           "check": {"type": "http_get", "url": "https://gateway.staging.example.com/health"}}
+
+
+def test_executed_results_and_executor_blocked_are_never_lifted(exec_run, deployed, reserved):
+    set_profile(deployed, env_dependencies=[GATEWAY])
+    exec_queue.build_queue(exec_run, deployed)
+    exec_queue.write_order(exec_run, "android-b1", deployed)
+    (exec_run / "screenshots/L-aaaa01-x-pass.png").write_bytes(b"png")
+    executor_blocked = dict(_case("L-aaaa02", "BLOCKED"), reason="Gateway is unavailable (spinner never ends)",
+                            unblock="Gateway answers; owner: Backend team")
+    write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[
+        _case("L-aaaa01", by="maestro", evidence=["screenshots/L-aaaa01-x-pass.png"]), executor_blocked]))
+    state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
+    assert state.lift_presets(exec_run, set(), ["Gateway"], deployed) == []
+    # The dependency fails again: env check presets only the cases without a result and keeps the executor's.
+    down = env_check.check(exec_run, deployed, getter=lambda url: 503)
+    outcome = env_check.apply(exec_run, down, deployed)
+    assert outcome["preset"] == 2 and sorted(k["id"] for k in outcome["kept"]) == ["L-aaaa01", "L-aaaa02"]
+    results = {s["id"]: s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]}
+    assert results["L-aaaa01"]["status"] == "PASS" and results["L-aaaa02"]["reason"].startswith("Gateway is unavailable (spinner")
+    up = env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url: 200), deployed)
+    assert sorted(item["id"] for item in up["lifted"]) == ["L-aaaa03", "L-aaaa04"]
+    assert {s["id"] for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]} == {"L-aaaa01", "L-aaaa02"}
+
+
+def test_build_queue_picks_lifted_cases_again(exec_run, deployed):
+    set_profile(deployed, env_dependencies=[GATEWAY])
+    exec_queue.build_queue(exec_run, deployed)
+    env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url: 503), deployed)
+    assert [b for b in exec_queue.build_queue(exec_run, deployed) if b["status"] == "pending"] == []  # all preset BLOCKED
+    env_check.apply(exec_run, env_check.check(exec_run, deployed, getter=lambda url: 200), deployed)
+    pending = [b for b in exec_queue.build_queue(exec_run, deployed) if b["status"] == "pending"]
+    assert sorted(c for b in pending for c in b["cases"]) == ["L-aaaa01", "L-aaaa02", "L-aaaa03", "L-aaaa04"]
+    assert [b["id"] for b in pending] == ["android-b4", "android-b5", "android-b6"]  # after the cancelled b1-b3
 
 
 def test_execution_needs_an_accepted_plan(run_dir, deployed):

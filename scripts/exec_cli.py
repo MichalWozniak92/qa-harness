@@ -207,7 +207,15 @@ def cmd_envcheck(args) -> int:
     report = env_check.check(run_dir, ROOT)
     print(env_check.render(report))
     if args.apply:
-        print(f"Preset BLOCKED before the batch: {env_check.apply(run_dir, report, ROOT)} (gate 31)")
+        outcome = env_check.apply(run_dir, report, ROOT)
+        print(f"Preset BLOCKED before the batch: {outcome['preset']} (gate 31)")
+        for item in outcome["kept"]:
+            print(f"  kept {item['id']} on {item['platform']}: it already has {item['status']} (not an env check preset)")
+        if outcome["lifted"]:
+            print(f"Lifted env check presets: {len(outcome['lifted'])} (logged in run.json); queue them again with "
+                  f"python3 qa.py exec plan {args.run}")
+            for item in outcome["lifted"]:
+                print(f"  lifted {item['id']} on {item['platform']}")
     return 0
 
 
@@ -334,7 +342,8 @@ def register(sub) -> None:
     s.set_defaults(handler=cmd_collect)
 
     s = sub.add_parser("envcheck", help="Gate 31: environment services and test accounts before the first batch")
-    s.add_argument("run"); s.add_argument("--apply", action="store_true", help="Write BLOCKED for dependent cases")
+    s.add_argument("run"); s.add_argument("--apply", action="store_true",
+                                          help="Write BLOCKED for dependent cases and lift env check presets of dependencies that answer now")
     s.set_defaults(handler=cmd_envcheck)
 
     s = sub.add_parser("provenance", help="Gate 2: installed build and its commit (CI, distribution, or stated by the tester)")
