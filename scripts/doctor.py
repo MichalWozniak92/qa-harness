@@ -18,7 +18,8 @@ from scripts.common import ROOT, HarnessError, read_json
 
 HOME = Path.home()
 CORE_DENY = ["Agent(fork)", "Bash(security find-generic-password:*)", "Read(./.local/**)", "Read(**/source/raw/**)"]
-CORE_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_FORK_SUBAGENT": "0", "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"}
+CORE_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_FORK_SUBAGENT": "0", "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1",
+            "DISABLE_AUTOUPDATER": "1"}  # Claude Code never updates itself in a harness session (decision 2026-12-01)
 
 
 def _git(root: Path, *args: str) -> str:
@@ -147,6 +148,10 @@ def check_isolation(root: Path, home: Path = HOME) -> list:
     user = _read_json_quiet(home / ".claude/settings.json")
     if user.get("autoMemoryEnabled", True) is not False:
         results.append(("WARN", "auto memory (user)", "on at user level; project settings override it in harness sessions"))
+    if (user.get("env") or {}).get("DISABLE_AUTOUPDATER") != "1":
+        results.append(("WARN", "auto-updates (user)", "Claude Code is one installation for every project: a session outside "
+                        "the harness may still update it past the pin; set DISABLE_AUTOUPDATER to 1 in the env of "
+                        "~/.claude/settings.json to keep the pinned version"))
     claude_md = home / ".claude/CLAUDE.md"
     if claude_md.is_file() and claude_md.read_text(encoding="utf-8", errors="ignore").strip():
         results.append(("WARN", "global CLAUDE.md", f"{claude_md} applies to every project"))

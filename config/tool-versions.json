@@ -7,7 +7,7 @@
     "auto_stable": "qa.py update --apply may install the newest stable release between tasks, one tool at a time, after harness tests, doctor and smoke.",
     "major_needs_consent": "Like auto_stable for patch/minor releases; a major release (0.x: second number) needs Michal's consent.",
     "notify_only": "The harness only reports a newer version; Michal updates it (client project requirements or manual action).",
-    "self_updating": "The tool updates itself; the harness records the version and re-runs the step 0 assumption checks after a change."
+    "self_updating": "The tool can update itself; the harness turns that off in its sessions (Claude Code: DISABLE_AUTOUPDATER in the project settings env, decision 2026-12-01). The tester updates it between tasks; the harness then records the version and runs the targeted step 0 review."
   },
   "tools": {
     "claude-code": {

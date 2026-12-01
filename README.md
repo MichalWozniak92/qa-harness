@@ -181,6 +181,11 @@ flowchart TB
 `doctor` checks the same list for the enabled modules; a test keeps README, `doctor` and
 `config/tool-versions.json` in sync.
 
+Claude Code does not update itself in harness sessions (`DISABLE_AUTOUPDATER` in the project settings). One installation
+serves every project, so set the same variable in the `env` of `~/.claude/settings.json` too (doctor warns until then).
+Update it between tasks with `claude update`; then the pin in `config/tool-versions.json` and a targeted step 0 review in
+the decision log follow.
+
 ### Phone settings
 
 - Developer Mode on both phones; on the Mac, Developer Tools security enabled (`DevToolsSecurity -status`).

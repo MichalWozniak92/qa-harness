@@ -133,6 +133,9 @@ def test_settings_disable_auto_memory_forks_and_keep_roles_away_from_secrets():
         assert settings["sandbox"]["enabled"] is True and settings["sandbox"]["allowUnsandboxedCommands"] is False
     assert project["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1" and project["env"]["CLAUDE_CODE_FORK_SUBAGENT"] == "0"
     assert project["env"]["CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"] == "1"
+    # Decision 2026-12-01: Claude Code never updates itself in a harness session; the tester updates it between tasks,
+    # then the pin and the step 0 review follow (config/tool-versions.json, self_updating).
+    assert project["env"]["DISABLE_AUTOUPDATER"] == "1"
     # Decision 2026-11-29: prompt suggestions stay on (the tester finds them useful); no env variable overrides the
     # setting, since CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION takes precedence over promptSuggestionEnabled.
     assert project["promptSuggestionEnabled"] is True and "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION" not in project["env"]

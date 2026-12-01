@@ -4,6 +4,14 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.3.3 (2026-12-01, build step 3 closure)
+
+- Claude Code no longer updates itself in harness sessions: `DISABLE_AUTOUPDATER=1` in the project settings env; doctor
+  fails without it and warns while the user settings leave the updater on (one installation serves every project). The
+  tester updates Claude Code between tasks, then the pin and a targeted step 0 review follow (`self_updating`).
+- Decision log: targeted step 0 review after Claude Code 2.1.333 (no result changes; the tool list flags the harness passes
+  as one value still parse); open items of the tester's second session closed.
+
 ## 0.3.2 (2026-12-01, build step 3 closure)
 
 - Decision log: run budget guidance for a lite task through closure (USD 25, 2M tokens, 180 minutes; full 1.5x).

@@ -67,6 +67,9 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-12-01 | Tool updates with the tester's consent: agent-device 0.21.42, node 26.14.0 (Homebrew, the newest formula, 1 day old: exception to the 7-day rule), ffmpeg 9.1, jq 1.8.2 (Homebrew, ahead of Apple's 1.7.1 in PATH), testomatio-reporter 2.25.0 (pin), coverage 7.17.5; smoke: agent-device devices, check-tests 0.22.2, ffmpeg encode, harness tests | Build step 3 closure | Michał | 2027-03-01 | Rule 45 | Pins of 2026-11-29 for these tools |
 | 2026-12-01 | Build step 3 accepted; `build/step-3` merged into `main` | Tester | Michał | — | — | — |
 | 2026-12-01 | Run budget guidance for a lite task through closure (steps 1-4 and 7): USD 25, 2M tokens, 180 minutes of session work, full 1.5x; the first project's profile takes these values | Build step 3 measurement (X17) and proposal, accepted by the tester | Michał | 2027-03-01 | Rule 44 | The step 1-3 budget of 2026-11-29 as the only measured value |
+| 2026-12-01 | Claude Code never updates itself in a harness session: `DISABLE_AUTOUPDATER=1` in the `env` of `.claude/settings.json` (doctor FAILs without it, and WARNs while `~/.claude/settings.json` leaves the updater on, because one installation serves every project). The tester updates Claude Code between tasks (`claude update`); the pin and a targeted step 0 review follow | The 2.1.333 self-update stopped `qa.py upgrade` (doctor pin FAIL); the tester chose this over re-pinning after every self-update and over a doctor WARN for patch releases | Michał | 2027-03-01 | Rule 45, doctor, `self_updating` in `config/tool-versions.json` | Self-updates recorded after the fact (row of 2026-11-30) |
+| 2026-12-01 | The step 0 review after a Claude Code update is targeted: its release notes are read against A1-A22 and only the rows they touch are checked again; a full re-run is the tester's call | Tester's choice for 2.1.333 (targeted, full or risk acceptance) | Michał | 2027-03-01 | Step 0 review | — |
+| 2026-12-01 | The first project's deployment branch of its first task (core 0.3.2 and the project facts of the first execution) fast-forwarded into the deployment's `main` and deleted | Tester | Michał | — | — | — |
 | 2026-11-26 | Demo token comparison uses a real run: Michał authorizes the Atlassian connector once (OAuth, read only); the same question runs in `claude -p` with only the Atlassian MCP and in `claude -p` with `qa.py stats`, usage compared from both JSON results | Build step 2, start-of-step questions | Michał | — | — | — |
 | 2026-11-26 | `docs_ingest.py` extracts PDF text page by page with `pdftotext` from poppler, installed with Homebrew with Michał's consent and pinned in `config/tool-versions.json`; plan B is a Swift script with PDFKit through `/usr/bin/swift` | Build step 2, start-of-step questions (recommendation was Swift + PDFKit without an install) | Michał | 2027-02-26 | Tool versions (rule 45) | — |
 | 2026-11-26 | Rubric calibration happens in build step 2: Michał scores 10 test cases from the plan of one real ticket with the test case rubric; `judge.py` computes the agreement and records it here. The other rubrics wait for their outputs | Build step 2, start-of-step questions | Michał | 2027-02-26 | Rubrics and judge (section 14) | — |
@@ -111,6 +114,24 @@ Owner of every row: Michał. Review: after each Claude Code update (section 14) 
 | A20 | Tool call limit in an interactive session (rule 65) | No built-in interactive limit (`--max-turns` is print mode only). A `PreToolUse` counter hook denied the 4th call and the model stopped | CONFIRMED | Rule 65 is a hook, as planned |
 | A21 | Detecting global Claude content (rule 64) | Detectable from files. On this Mac: user skills in `~/.claude/skills/` (five client-app skills plus `synced`), five enabled plugins, one user MCP server, a user `SessionStart` hook (herdr). No `~/.claude/CLAUDE.md`, no `~/.claude/agents/`. `--setting-sources project,local` dropped the user plugins and hooks in tests | CONFIRMED | `doctor` lists all of these. Whether `--setting-sources` also drops user skills is not documented: step 1 test |
 | A22 | (New) Default permission mode | Claude Code 2.1.332 starts in auto mode by default | CHANGED | Every pane start passes `--permission-mode`, every subagent definition sets `permissionMode` |
+
+#### Review after Claude Code 2.1.333 (2026-12-01, targeted)
+
+The 2.1.333 release notes (`CHANGELOG.md` of anthropics/claude-code) were read against A1-A22. No harness session had run on
+2.1.333 yet: every transcript of the step 3 rehearsals and the demo shows 2.1.332, because a running process keeps its
+version until its next start.
+
+| ID | 2.1.333 entry | Check | Status | Consequence |
+| --- | --- | --- | --- | --- |
+| V1 | (A8, A16) `--allowedTools` and `--tools` stop the launch on some lists given as several values | The harness passes each list as one value (`claude_print.py` `--tools`, `herdr_ctl.py` `--disallowedTools "Agent,WebFetch,WebSearch"`); a print-mode probe in that form on 2.1.333 parsed and reached the model check (an unknown model, no tokens) | CONFIRMED | Lists stay one comma-separated value |
+| V2 | (A4) SDK sessions end background commands, monitors and wakeups once the host is gone (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`) | Harness print jobs start no background commands; notifications of interactive background tasks are not mentioned | DOCUMENTED | — |
+| V3 | (A11) Fixes for `asyncRewake` hooks (at most 8 wakes in a row), `FileChanged` hooks and mod hooks | The harness uses command hooks on `PreToolUse`, `PostToolUse` and `SessionStart` only | DOCUMENTED | — |
+| V4 | (A16) `claude -p` keeps the end of piped output for a slow reader; no 10-minute wait on a slow `git status` | In the harness's favour | DOCUMENTED | — |
+| V5 | (A19) Esc while a tool runs no longer sends a queued message without the tool's result | In the harness's favour (pane interrupt) | DOCUMENTED | — |
+| V6 | (A21) Built-in plugins are listed in `/plugin`; the spinner, tips and progress bar became built-in plugins | Doctor lists the plugins enabled in the user settings; whether turning a built-in plugin off writes `enabledPlugins` is not documented | DOCUMENTED | The next doctor run shows it |
+
+No 2.1.333 entry changes A1-A3, A5-A7, A9, A10, A12-A15, A17, A18, A20 or A22; their results stand. The first harness
+session on 2.1.333 (doctor, the next task) is the empirical check, and a difference goes into this table.
 
 ### B. herdr
 
@@ -277,7 +298,7 @@ in the deployment clone on the first project's accepted plan (Android only, 12 c
 | Proxyman `qa-` rules for HTTP error cases (the demo's HTTP 500 case is invalid until a rule exists) | Build agent | Step 8 |
 | The demo's 8 PASS and the invalid FAIL are unverified (ledger rows `verified: false`); Verifier, Reporter and the handoff come with step 5 | Build agent | Step 5 |
 | Superagent cost during execution (X17): fewer turns between batches (status and budget only at boundaries) | Build agent | Step 5 |
-| Step 0 review after the Claude Code 2.1.333 self-update (tool updates of 2026-12-01 are installed) | Michał | Between tasks |
+| Step 0 review after the Claude Code 2.1.333 self-update (tool updates of 2026-12-01 are installed) | Michał | Done 2026-12-01 (targeted, under A. Claude Code) |
 | Automation lint for the selector order (text selectors only with a `qa-selector-gap` comment) | Build agent | Step 6 |
-| The tester's second session asked three decisions that are still open | Michał | — |
+| The tester's second session asked three decisions that are still open: the step 0 review (done, targeted), the uncommitted run minutes change (landed in 0.3.0), the first project's deployment branch (merged into its `main`); added: Claude Code self-updates (off in harness sessions, 0.3.3) | Michał | Done 2026-12-01 |
 | iOS executor (`exec-ios`), simulator build and the second phone | Build agent | Step 4 |

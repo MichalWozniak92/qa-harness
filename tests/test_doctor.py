@@ -140,6 +140,26 @@ def test_mobile_proxy_and_credentials(deployed, tmp_path):
     assert found["keychain qa-harness.fixture-shop.api"] == "OK" and found["keychain qa-harness.fixture-shop.github"] == "FAIL"
 
 
+def test_claude_code_auto_updates_are_off_in_the_harness_and_reported_at_user_level(deployed, tmp_path):
+    settings_path = deployed / ".claude/settings.json"
+    settings = read_json(settings_path)
+    settings["env"].pop("DISABLE_AUTOUPDATER", None)
+    settings_path.write_text(json.dumps(settings))
+    status, _, detail = doctor.check_settings(deployed)[0]
+    assert status == "FAIL" and "env DISABLE_AUTOUPDATER must be 1" in detail
+    settings["env"]["DISABLE_AUTOUPDATER"] = "1"
+    settings_path.write_text(json.dumps(settings))
+    assert doctor.check_settings(deployed)[0][0] == "OK"
+    # One installation serves every project: a session outside the harness may still update it.
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude/settings.json").write_text(json.dumps({"autoMemoryEnabled": False}))
+    found = {name: (s, d) for s, name, d in doctor.check_isolation(deployed, home)}
+    assert found["auto-updates (user)"][0] == "WARN" and "DISABLE_AUTOUPDATER" in found["auto-updates (user)"][1]
+    (home / ".claude/settings.json").write_text(json.dumps({"autoMemoryEnabled": False, "env": {"DISABLE_AUTOUPDATER": "1"}}))
+    assert "auto-updates (user)" not in statuses(doctor.check_isolation(deployed, home))
+
+
 @pytest.mark.slow
 def test_full_run_and_render(deployed, monkeypatch):
     monkeypatch.setattr(doctor, "HOME", deployed)
