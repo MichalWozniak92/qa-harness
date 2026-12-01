@@ -48,6 +48,34 @@ def test_collect_summarises_logs_crash_and_flows(exec_run, deployed, monkeypatch
         collect_artifacts.collect(exec_run, "case", "android", start, end, None, deployed, fake)
 
 
+def test_flow_export_names_each_failure_and_the_debug_proxy_confirmations(exec_run, deployed, monkeypatch):
+    from datetime import timedelta
+    from scripts.common import parse_iso
+    set_profile(deployed, env_dependencies=[{"service": "Gateway", "environment": "staging", "mode": "real", "owner": "x",
+                                             "check": {"type": "http_get", "url": "https://gateway.staging.example.com/health"}}],
+                platforms={"android": {"app_ids": {"staging": "com.fixture.shop.staging"}, "proxy_method": "app_debug_menu"}})
+    fake = FakeDevice()
+    monkeypatch.setattr(collect_artifacts.time, "time", lambda: fake.epoch)
+    devices.reserve(exec_run, "android", None, deployed, fake)
+    proxy_ctl.set_proxy(exec_run, "android", deployed, fake)
+    start, end = _window(fake)
+    unconfirmed = collect_artifacts.collect(exec_run, "L-aaaa03", "android", start, end, "PASS", deployed, fake, FakeMCP(har=HAR))
+    assert not unconfirmed["flows"]["exported"] and "not confirmed" in unconfirmed["flows"]["note"]
+
+    def at(seconds):
+        return (parse_iso(start) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for moment in (at(-600), at(-60), at(2)):  # set up, then set again after app launches (the app resets it)
+        monkeypatch.setattr(proxy_ctl, "iso", lambda moment=moment: moment)
+        proxy_ctl.confirm(exec_run, "android", "off", "192.168.1.10:9090", root=deployed)
+    summary = collect_artifacts.collect(exec_run, "L-aaaa03", "android", start, end, "PASS", deployed, fake, FakeMCP(har=HAR))
+    assert summary["flows"]["exported"] and summary["flows"]["proxy_confirmed_at"] == [at(-60), at(2)]
+    failed = collect_artifacts.collect(exec_run, "L-aaaa03", "android", start, end, "PASS", deployed, fake, FakeMCP(har=None))
+    assert not failed["flows"]["exported"] and "gateway.staging.example.com: no flows" in failed["flows"]["note"]
+    set_profile(deployed, env_dependencies=[])
+    nothing = collect_artifacts.collect(exec_run, "L-aaaa03", "android", start, end, "PASS", deployed, fake, FakeMCP(har=HAR))
+    assert "no hosts" in nothing["flows"]["note"]
+
+
 def test_prune_follows_artifact_keep_on_pass(exec_run, deployed):
     fake = FakeDevice()
     devices.reserve(exec_run, "android", None, deployed, fake)

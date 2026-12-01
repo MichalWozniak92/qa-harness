@@ -244,6 +244,24 @@ def test_returned_cases_go_back_into_the_queue(exec_run, deployed, reserved):
     assert order["session_setup"] and order["carry_over"] == ["App left on Settings"]
 
 
+def test_carry_over_gathers_every_earlier_batch_of_the_executor(exec_run):
+    # First demo: a tip from batch 6 (how to open the debug menu) was gone by batch 9, since only the previous batch's
+    # carry_over reached the order.
+    def batch(number, executor="exec-android", result=True):
+        name = f"exec-{'manual-android' if executor == 'exec-manual' else 'android'}-b{number}.json"
+        return {"id": f"android-b{number}", "platform": "android", "executor": executor, "number": number,
+                "result": f"results/{name}" if result else None}
+    run = {"batches": [batch(1), batch(2), batch(3, "exec-manual"), batch(4), batch(5, result=False)]}
+    (exec_run / "results").mkdir(exist_ok=True)
+    for number, executor, carry in ((1, "exec-android", ["Open the debug menu at 540,1200", "App left on Settings"]),
+                                    (2, "exec-android", ["App left on Settings", "Use the left tab"]),
+                                    (3, "exec-manual", ["Tester note"])):
+        write_json(exec_run / run["batches"][number - 1]["result"], {"carry_over": carry})
+    assert exec_queue.earlier_carry_over(exec_run, run, run["batches"][4]) == [
+        "Open the debug menu at 540,1200", "App left on Settings", "Use the left tab"]  # batch 4 has no result file
+    assert exec_queue.earlier_carry_over(exec_run, run, run["batches"][0]) == []
+
+
 def test_manual_batch_waits_for_agent_batches_and_budget_limits(exec_run, deployed, reserved):
     exec_queue.build_queue(exec_run, deployed)
     for batch in ("android-b1", "android-b2"):

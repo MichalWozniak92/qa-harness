@@ -135,6 +135,14 @@
         },
         "note": {
           "type": "string"
+        },
+        "proxy_confirmed_at": {
+          "description": "Debug menu proxy only: the executor's confirmations that cover the case window (the last before it and every one inside it)",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       }
     },

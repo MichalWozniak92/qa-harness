@@ -48,8 +48,15 @@ def instructions(data: dict, platform: str, target: str | None) -> str:
     debug = (data.get("platforms", {}).get(platform) or {}).get("debug") or {}
     return (f"Open the debug menu ({debug.get('open') or 'see docs/debug-menus or the project profile'}), "
             f"set the proxy to {target} ({debug.get('proxy_setting') or 'proxy host:port field'}), note the value "
-            "shown before, then confirm with python3 qa.py device proxy-confirm. In cleanup switch it off and confirm "
-            "with --restored.")
+            "shown before, then confirm with python3 qa.py device proxy-confirm. Each time you set it again (an app that "
+            "resets it on a restart) confirm again: the collector reads these times. In cleanup switch it off and "
+            "confirm with --restored.")
+
+
+def _record(proxy: dict, action: str, before: str | None, after: str | None) -> None:
+    """Every change of the proxy in the run, in order: an app that resets its debug menu proxy on a restart gets it set
+    again after every launch, and the collector reads these times for each case window (first demo, build step 3)."""
+    proxy.setdefault("history", []).append({"at": iso(), "action": action, "before": before, "after": after})
 
 
 def set_proxy(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.run, force: bool = False) -> dict:
@@ -85,6 +92,7 @@ def set_proxy(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess
         devices.save_session(run_dir, platform, session, root)
         raise HarnessError(proxy["note"])
     proxy.update(status="set", after=after, set_at=iso())
+    _record(proxy, "set", current, after)
     devices.save_session(run_dir, platform, session, root)
     return proxy
 
@@ -99,9 +107,13 @@ def confirm(run_dir: Path, platform: str, before: str | None = None, after: str 
     if restored:
         if proxy["status"] not in {"set", "restore_pending", "pending_executor"}:
             raise HarnessError("the debug menu proxy was never set in this run")
+        _record(proxy, "restored", proxy.get("after"), after or "off")
         proxy.update(status="restored", restored_at=iso(), after=after or "off")
     else:
-        proxy.update(status="set", before=before, after=after or proxy.get("target"), set_at=iso())
+        again = proxy["status"] in {"set", "restore_pending"}  # set again, e.g. after the app reset it on a restart
+        _record(proxy, "set", before, after or proxy.get("target"))
+        proxy.update(status="set", before=proxy.get("before") if again else before, after=after or proxy.get("target"),
+                     set_at=iso())
     devices.save_session(run_dir, platform, session, root)
     return proxy
 
@@ -129,6 +141,7 @@ def restore(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.r
         return f"system proxy not restored ({exc}); set it back to {proxy['before'] or 'none'} in Settings"
     if now != proxy["before"]:
         return f"system proxy reads {now!r}, expected {proxy['before']!r}"
+    _record(proxy, "restored", proxy.get("after"), now)
     proxy.update(status="restored", restored_at=iso())
     devices.save_session(run_dir, platform, session, root)
     return None

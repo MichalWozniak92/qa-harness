@@ -90,21 +90,45 @@ def sanitize_har(path: Path) -> int:
 
 
 def export_flows(folder: Path, start: str, end: str, hosts: list[str], mcp_factory=None) -> dict:
+    """HAR per host of the case window; every host that gave nothing is named with the reason (the first demo lost all
+    flows without a word)."""
     from scripts.proxy_ctl import _mcp
-    total, exported = 0, []
+    if not hosts:
+        return {"exported": False, "count": 0, "hosts": [],
+                "note": "no hosts to export: the profile names no env_dependencies check URL and no api or web allowed_hosts"}
+    total, exported, failures = 0, [], []
     try:
         with (mcp_factory or _mcp)() as client:
             for host in hosts:
                 target = folder / f"flows-{host}.har"
                 answer = client.call("export_flows", {"format": "har", "path": str(target), "host_filter": host,
                                                       "since": start, "until": end})
-                if answer["is_error"] or not target.is_file():
+                if answer["is_error"]:
+                    failures.append(f"{host}: {(answer.get('text') or 'export error').strip()[:160]}")
+                    continue
+                if not target.is_file():
+                    failures.append(f"{host}: Proxyman wrote no file")
                     continue
                 total += sanitize_har(target)
                 exported.append(host)
     except Exception as exc:  # noqa: BLE001 - a missing export is a recorded limitation, not a crash
         return {"exported": False, "count": 0, "hosts": hosts, "note": f"Proxyman export unavailable: {exc}"}
-    return {"exported": bool(exported), "count": total, "hosts": exported}
+    result = {"exported": bool(exported), "count": total, "hosts": exported}
+    if failures:
+        result["note"] = "export failed for " + "; ".join(failures)
+    return result
+
+
+def debug_proxy_confirmations(proxy: dict, start: str, end: str) -> list[str]:
+    """Times the executor confirmed the debug menu proxy on that cover the case window: the last one before it and every
+    one inside it. Empty when the proxy was off for the whole window. The verifier compares them with the app launches."""
+    events = proxy.get("history") or ([{"at": proxy["set_at"], "action": "set"}] if proxy.get("set_at") else [])
+    events = sorted(events, key=lambda e: parse_iso(e["at"]))
+    start_ts, end_ts = parse_iso(start).timestamp(), parse_iso(end).timestamp()
+    before = [e for e in events if parse_iso(e["at"]).timestamp() <= start_ts]
+    inside = [e for e in events if start_ts < parse_iso(e["at"]).timestamp() <= end_ts]
+    times = [before[-1]["at"]] if before and before[-1]["action"] == "set" else []
+    return times + [e["at"] for e in inside if e["action"] == "set"]
 
 
 def _evidence_files(run_dir: Path, case_id: str) -> list[dict]:
@@ -151,8 +175,16 @@ def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, st
             notes.append(f"device clock differs from the Mac by {offset:.0f} s; the window was shifted")
     else:
         notes.append("iOS log collection arrives with the iOS executor (build step 4)")
+    proxy = session["proxy"]
     flows = {"exported": False, "count": 0, "hosts": [], "note": "proxy not set for this run"}
-    if session["proxy"]["status"] in {"set", "restore_pending"}:
+    if proxy["method"] == "app_debug_menu":
+        confirmed = debug_proxy_confirmations(proxy, start, end)
+        if confirmed:
+            flows = dict(export_flows(folder, start, end, _hosts(data), mcp_factory), proxy_confirmed_at=confirmed)
+        else:
+            flows["note"] = ("the debug menu proxy was not confirmed on before or during this case "
+                             "(python3 qa.py device proxy-confirm); its traffic was not captured")
+    elif proxy["status"] in {"set", "restore_pending"}:
         flows = export_flows(folder, start, end, _hosts(data), mcp_factory)
     summary = {"schema_version": 1, "run_id": session["run_id"], "case_id": case_id, "platform": platform, "status": status,
                "window": {"start": start, "end": end}, "crash": crash, "anr": None, "app_frames": frames,

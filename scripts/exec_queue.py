@@ -4,7 +4,8 @@
   `exec.max_cases_per_batch`, brief section 7), then one exec-manual batch per platform for the tester's cases, which
   starts after the last agent batch on that platform (brief section 8).
 - `write_order` writes orders/exec-<platform>-b<n>.md and .json: only the facts of the batch, its limits and the
-  carry_over of the previous result; never the conversation (rule 54). validate_orders.py checks both (gate 21).
+  carry_over of every earlier result of the executor on the platform; never the conversation (rule 54).
+  validate_orders.py checks both (gate 21).
 - `finalize` completes a result after an interrupted batch: cases without a result become NOT_RUN with a reason.
 - `status` is `qa.py status`: a table per platform from run.json and the result files, no model (brief section 8).
 Only qa.py state functions write run.json (rule 61).
@@ -132,6 +133,20 @@ def previous_result(run: dict, batch: dict) -> dict | None:
     return earlier[-1] if earlier else None
 
 
+def earlier_carry_over(run_dir: Path, run: dict, batch: dict) -> list[str]:
+    """carry_over of every earlier batch of the platform and executor, oldest first, each item once: a tip from an early
+    batch reaches every later order (first demo: a batch 6 tip was gone by batch 9 when only the previous result counted)."""
+    earlier = sorted((b for b in run.get("batches", []) if b["platform"] == batch["platform"]
+                      and b["executor"] == batch["executor"] and b["number"] < batch["number"] and b.get("result")),
+                     key=lambda b: b["number"])
+    items: list[str] = []
+    for previous in earlier:
+        path = Path(run_dir) / previous["result"]
+        if path.is_file():
+            items += [item for item in read_json(path).get("carry_over", []) if item not in items]
+    return items
+
+
 def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str] | None = None, notes: list[str] | None = None) -> dict:
     from scripts import proxy_ctl
     run_dir = Path(run_dir)
@@ -164,9 +179,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
             "basis": case["basis"], "critical": _critical(case, data), "steps_hash": execution_ledger.steps_hash(case),
             "estimate_minutes": case.get("estimate_minutes")})
     previous = previous_result(run, batch)
-    carry_over = list(carry or [])
-    if previous and (run_dir / previous["result"]).is_file():
-        carry_over = list(read_json(run_dir / previous["result"]).get("carry_over", [])) + carry_over
+    carry_over = earlier_carry_over(run_dir, run, batch)
+    carry_over += [item for item in (carry or []) if item not in carry_over]
     same = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] == batch["executor"]]
     agent_batches = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] != "exec-manual"]
     proxy = session["proxy"]

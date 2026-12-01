@@ -247,6 +247,42 @@
             }
           ]
         },
+        "history": {
+          "description": "Every change of the proxy in the run, in order; a debug menu proxy that the app resets on a restart is set again after every launch",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "action"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "action": {
+                "enum": [
+                  "set",
+                  "restored"
+                ]
+              },
+              "before": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "after": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
         "note": {
           "type": "string"
         }

@@ -4,6 +4,19 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.3.4 (2026-12-01, build step 3 closure)
+
+Defects of the first real execution that 0.2.7 left open:
+
+- The collector names every host whose Proxyman flow export gave nothing, with the reason, and says when the profile
+  names no host (the first demo lost all flows without a word).
+- A proxy change is kept in `proxy.history` of the device session (set, set again, restored, with times): an app that
+  resets its debug menu proxy on a restart gets it set and confirmed again after every launch. For a debug menu proxy
+  the collector lists the confirmations that cover the case window (`flows.proxy_confirmed_at`) and exports nothing
+  when there is none.
+- An executor order carries the `carry_over` of every earlier batch of the executor on the platform, each item once,
+  not only of the previous batch (a batch 6 tip was gone by batch 9).
+
 ## 0.3.3 (2026-12-01, build step 3 closure)
 
 - Claude Code no longer updates itself in harness sessions: `DISABLE_AUTOUPDATER=1` in the project settings env; doctor

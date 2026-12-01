@@ -44,6 +44,29 @@ def test_debug_menu_proxy_is_the_executors_job(exec_run, deployed):
     assert proxy_ctl.restore(exec_run, "android", deployed, fake) is None
 
 
+def test_a_debug_proxy_set_again_after_an_app_restart_is_kept_in_the_history(exec_run, deployed):
+    fake = FakeDevice()
+    _reserve(exec_run, deployed, fake, "app_debug_menu")
+    proxy_ctl.set_proxy(exec_run, "android", deployed, fake)
+    target = "192.168.1.10:9090"
+    proxy_ctl.confirm(exec_run, "android", "off", target, root=deployed)
+    proxy_ctl.confirm(exec_run, "android", "off", target, root=deployed)  # the app switched it off on a restart
+    proxy_ctl.restore(exec_run, "android", deployed, fake)
+    proxy = proxy_ctl.confirm(exec_run, "android", restored=True, root=deployed)
+    assert [h["action"] for h in proxy["history"]] == ["set", "set", "restored"]
+    assert proxy["history"][1] == dict(proxy["history"][1], before="off", after=target) and proxy["before"] == "off"
+    assert all(h["at"] for h in proxy["history"])
+
+
+def test_system_proxy_changes_are_kept_in_the_history(exec_run, deployed):
+    fake = FakeDevice()
+    _reserve(exec_run, deployed, fake, "system")
+    proxy_ctl.set_proxy(exec_run, "android", deployed, fake)
+    proxy_ctl.restore(exec_run, "android", deployed, fake)
+    history = devices.load_session(exec_run, "android", deployed)["proxy"]["history"]
+    assert [h["action"] for h in history] == ["set", "restored"]
+
+
 def test_unconfirmed_debug_proxy_needs_no_restoration_and_system_proxy_cannot_be_confirmed(exec_run, deployed):
     fake = FakeDevice()
     _reserve(exec_run, deployed, fake, "app_debug_menu")

@@ -75,7 +75,9 @@ expectation (rule 63).
    - **Mocked responses.** When a Proxyman rule or mock answered the case's requests, set `data_mode: "Mocked FE"` on
      the case (rule 4); otherwise leave it out (Live).
    - **Proxy after a launch.** When the order's proxy instructions say the setting resets on an app restart, check it
-     again after every launch (a Maestro run launches the app) before a step that needs the capture.
+     again after every launch (a Maestro run launches the app) before a step that needs the capture. Each time you set
+     it again, confirm with `python3 qa.py device proxy-confirm`: the collector lists these times for every case, so a
+     case window without a confirmation shows that its traffic was not captured.
    - **State you change.** A record the app creates: right away `python3 qa.py state record <run> --key <id>-<n>
      --type <type> --case <id> --state created --id <app id>` with the marker `qa-<run_id>` in a free-text field when
      the app allows it (rule 60). An account preference or debug switch: `python3 qa.py device note <run> --platform
