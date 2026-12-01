@@ -86,14 +86,22 @@ flowchart TB
   subagent, skill, MCP server or pane, and `doctor` does not check it.
 - **Task flow:** scope, preparation, plan (accepted by the tester), execution (automation first), verification
   and report, maintenance, closure. The steps are recorded in `run.json`.
-- **Execution** (task step 4): the superagent plans batches of at most 10 cases per platform, writes one order per
-  batch (only the facts of the batch, its limits and the previous batch's `carry_over`), starts one executor pane per
-  platform in herdr, clears it before every batch, prompts it with the order file and waits in a script
+- **Execution** (task step 4): the superagent plans batches of at most 10 cases per platform in shared groups, so iOS
+  and Android run the same case IDs at the same time and the next group starts together; writes one order per batch
+  (only the facts of the batch, its limits, test accounts and the `carry_over` of earlier batches), starts one executor
+  pane per platform in herdr, clears it before every batch, prompts it with the order file and waits in a script
   (`qa.py herdr wait-any`), never reading the pane between events. The executor checks the automation index first:
   a `full` case runs as a Maestro flow from the CLI, a `partial` case runs its Maestro prefix and the agent continues,
-  the rest is executed by the agent through agent-device. Cases assigned to the tester run in the `exec-manual` pane, a
-  script without a model, after the last agent batch. Results merge through `qa.py state`; every execution becomes an
-  (unverified until step 5) row of `ledger/executions.jsonl`.
+  the rest is executed by the agent through agent-device. On iOS, Maestro runs only on the simulator with the harness's
+  own build of the commit under test (`qa.py build-sim`); the iOS executor finishes `partial` cases there and runs the
+  rest on the iPhone. Device conditions (airplane mode, dark mode, text size, rotation, language) are set and restored
+  by `qa.py device condition`. The API executor (background subagent) writes pytest tests for state checks of
+  `ui+state` cases, API setup and account restore; the front executors run them right after the UI step
+  (`qa.py api check`), so the observation comes from the runner (rule 59). Test accounts are per platform, and a case
+  that needs one account on two devices runs as a sequence under an account lock. Cases assigned to the tester run in
+  the `exec-manual` pane, a script without a model, after the last agent batch. Results merge through `qa.py state`;
+  every execution becomes an (unverified until step 5) row of `ledger/executions.jsonl`, and
+  `platform-comparison.tsv` lines the platforms up before a comment.
 - **Gates** (`config/gates.json`, 31 gates) stop the flow until a condition holds; automatic gates have a
   script and a test. **Rules** (`config/qa-workflow-rules.md`, 66 rules) name their enforcement mechanism.
 - **Guards:** hooks in `.claude/hooks/` (logic in `scripts/guards.py`) refuse forks, unregistered subagents,
@@ -109,7 +117,7 @@ flowchart TB
 | `qa.py` | The only command line of the harness (`python3 qa.py <command>`); it is also the only writer of state files. |
 | `CLAUDE.md` | Hard rules every session reads (under 200 lines). |
 | `.claude/settings.json`, `.claude/hooks/` | Permissions (allow, ask, deny), sandbox, hooks; protected, changed only through template pull requests. |
-| `.claude/agents/` | Role subagent definitions (`requirements`, `static-analysis`, `planner`, `consultant`); project additions are `project-*.md`. |
+| `.claude/agents/` | Role definitions: background subagents (`requirements`, `static-analysis`, `planner`, `consultant`, `provenance`, `exec-api`) and pane roles (`exec-android`, `exec-ios`); project additions are `project-*.md`. |
 | `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), role skills `qa-*`; `project-context` is generated per project. |
 | `config/` | Core configuration: profile defaults and schemas, modules, roles, gates, rules, statuses, tool versions, database schema and named queries, capabilities catalogue. `config/project.json` and `config/areas.json` are the project's. |
 | `scripts/` | Deterministic scripts (standard library only): Jira sync and fetch, enrichment, validators, test design, test data, ingest, renderer, evals. |
@@ -125,7 +133,9 @@ flowchart TB
 | `automation/` (project) | `maestro/` suite (flows declare covered cases in `# qa-case:` header comments, elements without an id in `# qa-selector-gap:`) and `index.json`, built by `qa.py automation index`. Selector order: id (Flutter Semantics identifier), accessibility label, structure relative to an element with an id, visible text last. |
 | `ledger/` (project) | `executions.jsonl`: one row per execution, appended only by `qa.py state`. |
 | `config/claude/pane-settings.json` | Settings added to every executor pane (`--settings`): allow and deny rules, the full sandbox block. |
-| `config/test-accounts.local.json` (project, ignored) | Test account identifiers and roles, never passwords (gate 31 account checks). |
+| `config/test-accounts.local.json` (project, ignored) | Test account identifiers and roles, never passwords (gate 31 account checks); `token_match` headers tell which traffic carries the account's session token. |
+| `.cache/builds/<commit>/`, `.cache/worktrees/<commit>/` | iOS simulator builds of the commit under test and the application worktrees they come from (`qa.py build-sim`). |
+| `automation/api/` (project) | API tests in pytest, moved there from a run folder only through the change list; the harness plugin gives the fixtures `api`, `captured`, `save_payload`, `qa_case`. |
 | `.cache/panes/`, `.cache/context/` | Current batch limits per pane for the guard hooks; status line metrics per session. |
 | `tests/` | Deterministic harness tests (no model, devices or network) with a coverage gate of 80%. |
 
@@ -193,7 +203,12 @@ the decision log follow.
 - Android debug builds trust user certificates (network security config of the app), or the QA build has its own
   proxy switch in a debug menu (profile `platforms.android.proxy_method: app_debug_menu`).
 - Keep the phone unlocked while a run is active, or use no PIN lock on a phone used only for QA: a PIN-locked phone stops
-  the reservation (gate 28) and an executor stops at the lock screen.
+  the reservation (gate 28) and an executor stops at the lock screen. On the iPhone set Auto-Lock to Never for the
+  session (iOS has no scriptable stay-awake).
+- iPhone: paired and trusted with the Mac, connected by cable, Developer Mode on, the AgentDeviceRunner signed with your
+  team (`AGENT_DEVICE_IOS_TEAM_ID`, `AGENT_DEVICE_IOS_BUNDLE_ID`, step 0 C2). `python3 qa.py device health` checks it.
+- Test accounts: one per phone when both platforms change the same kind of account data, signed in by you before the run
+  (the agent never signs in or out with MFA, rule 9).
 
 ## Installation
 
@@ -286,22 +301,35 @@ checked by a read; the UIDs stay in `postman/remote.json`, so the next sync repl
    - checks `python3 qa.py herdr check`, rebuilds the automation index (`python3 qa.py automation index`) and asks you
      to reopen and accept the plan again when a case's automation status changed (`automation diff`, `reopen-plan`,
      `automation propose`, `accept-plan`);
-   - reserves the phone with its health check (`python3 qa.py device reserve <run> --platform android`, gate 28),
-     records the installed build and commit (`python3 qa.py provenance`, you state the commit when there is no CI),
-     checks the environment and accounts (`python3 qa.py envcheck <run> --apply`, gate 31) and, with your consent,
-     routes the phone through Proxyman (`python3 qa.py device proxy set`);
+   - reserves each phone with its health check (`python3 qa.py device reserve <run> --platform android`, and for iOS
+     `--platform ios --simulator`, gate 28), records the installed build and commit (`python3 qa.py provenance`, you
+     state the commit when there is no CI), builds and installs the iOS simulator app of that commit in the background
+     (`python3 qa.py build-sim <run> --install`, minutes the first time, reused per commit), assigns the test account of
+     each platform (`python3 qa.py state account <run> --platform ios --alias "<alias>"`), checks the environment and
+     accounts (`python3 qa.py envcheck <run> --apply`, gate 31) and, with your consent, routes the phones through
+     Proxyman (`python3 qa.py device proxy set`);
+   - with module `api`, asks you once for the API writes the run may make (method, path, environment, accounts; recorded
+     as `api-write:<METHOD>` consents), writes the API order (`python3 qa.py exec api-order <run>`) and starts the API
+     executor in the background; its state checks run later inside the batches (`python3 qa.py api check`) with a
+     session token borrowed from the app's own traffic (keep the app open with the proxy on);
    - marks cases that this run cannot execute (`python3 qa.py exec skip ... --reason`), builds the queue
-     (`python3 qa.py exec plan <run>`) and runs batch by batch: budget check, `exec order`, `herdr start` or
+     (`python3 qa.py exec plan <run>`, `--repeat L-x:<platform>` to run a case again) and runs group by group
+     (`python3 qa.py exec next <run>`): budget check, `exec order` for every platform of the group, `herdr start` or
      `herdr clear`, `herdr prompt`, `herdr wait-any`, `state merge`, `exec quick-stop` (gate 18), `status`;
-   - when a pane shows a question (login, MFA, permission), herdr notifies you and the superagent tells you which
-     pane needs you; answer in that pane.
+   - when a pane shows a question (login, MFA, permission, a locked iPhone), herdr notifies you and the superagent tells
+     you which pane needs you; answer in that pane while the other executor keeps working;
+   - with two platforms, writes `platform-comparison.tsv` (`python3 qa.py exec compare <run>`) and classifies every
+     difference as `product` or `setup`; with traffic captured, lists the requests the Postman collection lacks
+     (`python3 qa.py postman traffic <run>`, `postman-changes.md`); you accept items by name before anything is sent.
    Your cases come last in the `exec-manual` pane: for each case prepare the preconditions, do the steps on the phone,
    then answer after `>`: `c` screenshot, `r` start or stop a recording, `o` a note, then `p` PASS, `f` FAIL (asks
    what you saw), `b` BLOCKED (asks why and what unblocks it), `s` skip, `q` stop. A PASS without a screenshot or
    recording becomes INCONCLUSIVE.
-7. Closure: the last agent batch restores what the executor changed (debug menu, account settings, stay-awake);
-   `python3 qa.py device release`, `python3 qa.py herdr close`, `python3 qa.py cleanup-check <run>` (gate 12; anything
-   left is listed for you). Then `/rename` and `/clear` before the next ticket.
+7. Closure: the last agent batch restores what the executor changed (debug menu, account settings, conditions,
+   stay-awake); `python3 qa.py api restore <run> --account "<alias>"` puts back account data the API setup changed;
+   `python3 qa.py device release` (also restores conditions and shuts down a simulator the run booted),
+   `python3 qa.py herdr close`, `python3 qa.py cleanup-check <run>` (gate 12; anything left is listed for you). Then
+   `/rename` and `/clear` before the next ticket.
 Verification, the report and the change list for testomat.io follow in build step 5.
 
 **Run control from any terminal.** `python3 qa.py status <KEY>` (table per platform: PASS, FAIL, BLOCKED with reasons,
@@ -325,7 +353,8 @@ first). Other named queries: `python3 qa.py stats --list`. Counts outside the sy
 
 **Places where the harness waits for you:** data policy and every interview round, keychain entries, workspace
 trust, promotions with `--by`, the enrichment budget and the 10-record sample, plan and requirement acceptance (also
-again after an automation status change), the stated build commit, the device proxy consent, a budget overrun
+again after an automation status change), the stated build commit, signing in the test accounts on each device, the
+API write consent, the device proxy consent, a budget overrun
 (`qa.py state budget-limits`), a failed critical case (gate 18), questions in a pane (login, MFA, unlock), your
 `exec-manual` cases, leftovers after cleanup,
 rubric calibration scores, golden-ticket `expected.json`, every write to Jira, testomat.io or Postman.
@@ -347,7 +376,9 @@ rubric calibration scores, golden-ticket `expected.json`, every write to Jira, t
 | `enrich_issue_types`, `enrich_batch_size`, `enrich_backfill_limit`, `enrich_budget_usd` | Enrichment scope and budget (the budget comes from the pilot measurement). |
 | `critical_paths`, `env_dependencies`, `test_commands`, `user_roles`, `process_map` | From discovery and the interview. |
 | `exec` | `max_cases_per_batch` (10), `agent_failure_retries` (1), `wait_poll_seconds`, pane start, `/clear` and cleanup timeouts. |
-| `platforms.<p>.proxy_method`, `platforms.<p>.debug` | `system` (device proxy) or `app_debug_menu` (the app's own proxy switch; `debug.open` and `debug.proxy_setting` tell the executor how). |
+| `platforms.<p>.proxy_method`, `platforms.<p>.debug` | `system` (device proxy; on the iPhone the executor sets the Wi-Fi proxy in Settings) or `app_debug_menu` (the app's own proxy switch; `debug.open` and `debug.proxy_setting` tell the executor how). |
+| `platforms.ios.simulator_build`, `platforms.ios.simulator` | The simulator build: `workspace` or `project`, `scheme`, `configuration`, or a `build_command` with its `app_glob` (e.g. a Flutter `build ios --simulator`), `prepare` commands, ignored `env_files` with their committed template; the simulator name and OS version to reserve. |
+| `api` | Module api: `base_urls` per environment, `allowed_hosts`, `allowed_write_methods`, `headers` and `platform_headers` (static, non-secret; the platform headers also pick the borrowed token), `token.source` (`proxyman_bearer`), `openapi`, `redact_keys`. |
 | `device_health` | Gate 28 thresholds: battery (30%), free space, OS versions, developer mode, unlocked screen. |
 | `env_dependencies[].areas`, `.check.headers` | Cases a failing service blocks (all when empty); static, non-secret headers of an `http_get` check. |
 | `provenance_sources` | CI or distribution sources for the installed build's commit (GitHub Actions through `gh`); without them you state it. |
@@ -399,8 +430,8 @@ flowchart LR
 - **Stale or broken database.** `python3 qa.py sync --full` rebuilds it from Jira.
 - **Enrichment rejected records.** The report lists them (area outside `config/areas.json`, summary over 25 words,
   steps without a description); they return in the next run.
-- **A pane is `blocked`.** It waits for you (login, MFA, permission, workspace trust at the first start): answer in that
-  pane; the superagent does not prompt a blocked pane.
+- **A pane is `blocked`.** It waits for you (login, MFA, permission, workspace trust at the first start, a locked
+  iPhone): answer in that pane; the superagent does not prompt a blocked pane, and the other executor keeps working.
 - **Executor says adb or agent-device cannot connect.** The command ran inside the sandbox: `python3 qa.py ...` and
   `agent-device ...` must run bare, without pipes or redirects (the guard refuses decorated forms).
 - **Phone not visible or `unauthorized`.** Reconnect the cable, unlock the phone and confirm the USB debugging prompt;
@@ -416,6 +447,23 @@ flowchart LR
   deleted by `stop` or listed by `python3 qa.py cleanup-check <KEY>`.
 - **`qa.py upgrade` aborted.** The tests or `doctor` failed after the merge; nothing was committed. Fix the template
   and upgrade again.
+- **iOS simulator build failed.** `qa.py build-sim` names the failing command and the log in
+  `.cache/builds/<commit>/<scheme>/build.log`. Common causes: no network for dependencies (pub, CocoaPods CDN: the
+  command runs outside the sandbox only when called bare), an ignored environment file without a template
+  (`simulator_build.env_files`), a commit missing from the local repository (fetch it). Until a build is installed, iOS
+  automation is context only and the agent runs those cases on the iPhone (rule 12).
+- **iPhone not usable (gate 28).** `python3 qa.py device health` prints the fix: CoreDevice tunnel not connected (cable,
+  unlock, trust), Developer Mode off on the phone, `DevToolsSecurity -status` disabled on the Mac, passcode lock
+  (Auto-Lock Never), or no AgentDeviceRunner yet (the first `agent-device open` builds it; keep the phone unlocked).
+- **A state check is BLOCKED with "no valid session token".** The token is borrowed from the app's traffic: open the
+  app on the device of that account with the proxy on, open a screen that calls the API, and run the check again
+  (`python3 qa.py api tokens <run> --platform <p>` shows what Proxyman has, without token values). A BLOCKED check
+  leaves a PASS covering the UI only.
+- **A device condition stays changed.** `python3 qa.py device release` restores scripted conditions; an iPhone airplane
+  mode set by the executor in Control Center needs the executor (or you) to switch it off and confirm with
+  `python3 qa.py device condition <run> --platform ios airplane off --confirm --restore`.
+- **`account:<alias> is locked by exec-<p>`.** Two platforms would use one test account at once; the queue normally
+  avoids it. Wait for the other platform's batch to merge, or assign a different account to the platform.
 
 ## Security and data
 

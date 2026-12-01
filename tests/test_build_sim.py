@@ -28,6 +28,8 @@ class FakeBuild(FakeIPhone):
             self.calls.append(argv)
             if "rev-parse" in argv:
                 return done(SHA + "\n")
+            if "ls-files" in argv:
+                return done("", 1)  # untracked
             if "worktree" in argv:
                 tree = Path(argv[argv.index("--detach") + 1])
                 tree.mkdir(parents=True)
@@ -83,6 +85,8 @@ def test_build_uses_a_worktree_the_template_env_file_and_the_cache(exec_run, dep
     assert fake.saw_env == "MAPS_KEY=\n" and all(c.endswith(SHA) for c in fake.cwds)
     assert (deployed / ".cache/builds" / SHA / "shopStaging/Runner.app/Info.plist").is_file()
     assert "reused" in build_sim.summary(build_sim.build(deployed, exec_run, runner=fake))
+    again = build_sim.build(deployed, exec_run, runner=fake, rebuild=True)  # the earlier copy is made again, same record
+    assert again["env_files"] == result["env_files"]
     fake2 = FakeBuild(sim_state="Booted")
     devices.reserve(exec_run, "ios", None, deployed, fake2, simulator=True)
     entry = build_sim.install(exec_run, result, deployed, FakeBuild(sim_state="Booted", sim_app=True))

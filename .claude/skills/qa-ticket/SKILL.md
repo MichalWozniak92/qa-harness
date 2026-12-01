@@ -77,18 +77,37 @@ For expected results only the requirements registry (rule 58).
      `python3 qa.py automation diff <run>` (a case whose plan status differs from the index needs the tester:
      `python3 qa.py state reopen-plan <run> --by <tester> --reason "<why>"`, `python3 qa.py automation propose <run>`,
      `python3 qa.py state merge <run> <proposal>`, show the changed cases, `accept-plan` again); per platform
-     `python3 qa.py device reserve <run> --platform <p>` (gate 28 health; a failure stops that platform with its fix),
+     `python3 qa.py device reserve <run> --platform <p>` (gate 28 health; a failure stops that platform with its fix;
+     iOS with `--simulator` when the plan has cases with automation),
      `python3 qa.py provenance <run> --platform <p>` (gate 2; without CI ask the tester for the build or commit and pass
      `--commit/--build --by <tester>`), `python3 qa.py envcheck <run> --apply` (gate 31: dependent cases BLOCKED before
      any batch; after the dependency is fixed a re-run lifts its presets, then `python3 qa.py exec plan <run>` again;
      `intercepted` means a debugging proxy on the host, ask the tester to turn off its SSL Proxying), and, with the tester's consent recorded as `qa.py state consent --action device-proxy`, `python3 qa.py
-     device proxy set <run> --platform <p>` (gate 5; method `app_debug_menu` leaves the switch to the executor).
+     device proxy set <run> --platform <p>` (gate 5; method `app_debug_menu` and the iPhone's Wi-Fi proxy are set by
+     the executor).
+   - iOS automation (rule 12): `python3 qa.py build-sim <run> --install` as a background command right after the iOS
+     provenance names the commit; it builds the commit under test in a worktree (minutes; reused per commit) and
+     installs it on the run's simulator. Until it is installed, iOS orders send automated cases to the agent on the
+     iPhone with the reason; a failed build is a limitation, not a blocker.
+   - Accounts (rule 39): `python3 qa.py state account <run> --platform <p> --alias "<alias>"` for every platform. Two
+     platforms that change state run on different accounts in parallel; a case with one account on two devices
+     (`platform_sequence`) is queued in a later group under an account lock. When a platform's device is not signed in
+     with its account, ask the tester to sign in (one question for all devices).
+   - API (module `api`, rule 59): when the plan has `ui+state` cases or API setup, collect the write consents first
+     (one question: method, path, environment, accounts; `python3 qa.py state consent <run> --action api-write:<METHOD>
+     --scope "<METHOD> /path ... on <env> for <accounts>" --by <tester>`), then `python3 qa.py exec api-order <run>` and
+     start the `exec-api` subagent in the background with that order. Wait for its result before the first group whose
+     cases need its tests, merge it (`python3 qa.py state merge <run> results/exec-api-b<n>.json`) and pass its
+     `carry_over` on. Without the module, `ui+state` PASS results stay "UI only".
    - Cases outside this run's reach get their status before the batches: `python3 qa.py exec skip <run> --platform <p>
      --case <id> --reason "<why>"` (NOT_RUN `out_of_scope` or NOT_APPLICABLE), never silently dropped.
-   - Queue: `python3 qa.py exec plan <run>` (agent batches of at most 10 cases by the plan's batch numbers, then one
-     exec-manual batch per platform for the tester's cases).
+   - Queue: `python3 qa.py exec plan <run>` (agent batches of at most 10 cases by the plan's batch numbers, shared
+     groups `g<n>` so the platforms run the same case IDs together, then one exec-manual batch per platform for the
+     tester's cases). `--repeat L-x[:platform]` queues a case that already has a result again (the earlier outcome is
+     kept in `previous`).
    - Collect logins, MFA and consents for the whole run into one question before the first batch (brief section 4).
-   - Per batch (`python3 qa.py exec next <run> --platform <p>`):
+   - Per group (`python3 qa.py exec next <run>` lists the batches of the next group; every platform's batch of a group
+     is ordered and prompted before you wait, and the next group starts only when the whole group is merged):
      1. `python3 qa.py budget <run>` (gate 23): exceeded means stop and ask; the tester may continue with
         `python3 qa.py state budget-limits <run> --by <tester> --cost-usd <n> ...`.
      2. `python3 qa.py exec order <run> <batch>` writes and validates the order (gate 21) with the previous carry_over.
@@ -99,7 +118,7 @@ For expected results only the requirements registry (rule 58).
         `python3 qa.py herdr wait-any <run> --timeout-ms 540000` as a background command (you are notified when it ends;
         repeat it until an event other than `timeout` arrives). Do not read the pane between events.
      5. Event `blocked`: `python3 qa.py herdr notify "QA <KEY>" --body "<what the pane needs>"` and tell the tester in Polish
-        which pane needs an answer; never prompt a blocked pane; wait again. Event `timeout` repeated beyond the batch
+        which pane needs an answer; never prompt a blocked pane; wait again (the other pane keeps working). Event `timeout` repeated beyond the batch
         limit: `python3 qa.py herdr read exec-<p>` once, then decide; never re-prompt blindly. Event `limit`: the script
         already interrupted the pane and wrote NOT_RUN `batch_limit` for the rest.
      6. Event `done`: with `result_exists` merge it: `python3 qa.py state merge <run> <result>`; without a result file the
@@ -113,9 +132,17 @@ For expected results only the requirements registry (rule 58).
      himself); wait with `wait-any` (event `done` when the script finished), then merge `results/exec-manual-<p>-b<n>.json`.
    - Interruptions: `python3 qa.py stop <run>` is the kill switch (also from a second terminal); after a broken session
      `python3 qa.py resume <run>` lists what to check and clean first, and only then what to repeat (rule 60).
+   - Several platforms: `python3 qa.py exec compare <run>` writes `platform-comparison.tsv`; classify each differing row
+     after reading both results (`--classify <case> product|setup --note "<words>"`): `setup` rows are recorded again
+     where practical, `product` rows are described in every platform's comment in the same words (brief section 11).
+   - Postman (module `postman`): `python3 qa.py postman traffic <run>` builds the requests seen in the run's traffic and
+     lists those the project collection lacks in `postman-changes.md`; the tester accepts items by name
+     (`python3 qa.py postman accept <run> "<METHOD> <path>" ...`), and only then `python3 qa.py postman sync` sends it.
    `python3 qa.py state step <run> execute --status done --note "<counts per platform, limitations>"`.
 7. **Closure.** The last agent batch of each platform carries the cleanup in its order. Then `python3 qa.py device
-   release <run> --platform <p>` (restores what scripts set, lists what is left), `python3 qa.py herdr close <run>`,
+   release <run> --platform <p>` (restores conditions and what scripts set, shuts down a simulator the run booted,
+   lists what is left), account restores through the API (`python3 qa.py api restore <run> --account "<alias>"` for every
+   account a setup wrote to), `python3 qa.py herdr close <run>`,
    `python3 qa.py cleanup-check <run>` (gate 12: proxy, settings, devices, panes, Proxyman `qa-` rules, created records;
    leftovers go to the tester as a list), `python3 qa.py state step <run> close --status done`. Propose `/rename` and
    `/clear` before the next ticket. Steps `verify_report` and `maintain` stay pending until build step 5.

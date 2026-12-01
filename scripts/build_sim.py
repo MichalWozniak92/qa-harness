@@ -85,13 +85,17 @@ def _run_logged(runner, argv: list[str], cwd: Path, log: Path, timeout: float) -
         raise HarnessError(f"{' '.join(map(str, argv[:4]))} failed (exit {proc.returncode}); log {log}:\n  " + "\n  ".join(tail))
 
 
-def _env_files(cfg: dict, repo: Path, tree: Path) -> tuple[list[dict], list[Path]]:
+def _env_files(cfg: dict, repo: Path, tree: Path, runner=subprocess.run) -> tuple[list[dict], list[Path]]:
     records, secrets = [], []
     for item in cfg.get("env_files", []):
         target = tree / item["path"]
         if target.exists():
-            records.append({"path": item["path"], "source": "worktree"})
-            continue
+            tracked = runner(["git", "-C", str(tree), "ls-files", "--error-unmatch", item["path"]], capture_output=True,
+                             text=True, timeout=30).returncode == 0
+            if tracked:
+                records.append({"path": item["path"], "source": "committed in the worktree"})
+                continue
+            target.unlink()  # left by an earlier attempt: made again, so the record says where it came from
         own = repo / item["path"]
         if own.is_file():
             shutil.copyfile(own, target)
@@ -146,7 +150,7 @@ def build(root: Path = ROOT, run_dir: Path | None = None, commit: str | None = N
     log = out / "build.log"
     log.write_text(f"simulator build of {sha} at {iso()}\n", encoding="utf-8")
     started = time.time()
-    env_records, secrets = _env_files(cfg, repo, tree)
+    env_records, secrets = _env_files(cfg, repo, tree, runner)
     try:
         for argv in cfg.get("prepare", []):
             _run_logged(runner, argv, tree, log, BUILD_TIMEOUT)

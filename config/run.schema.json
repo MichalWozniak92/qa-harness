@@ -523,6 +523,18 @@
               "string",
               "null"
             ]
+          },
+          "blocked_since": {
+            "description": "Set when wait-any reported the pane blocked; cleared when it works again (build step 4)",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "date-time"
+              }
+            ]
           }
         }
       }

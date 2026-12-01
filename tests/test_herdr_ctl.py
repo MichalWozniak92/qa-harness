@@ -199,3 +199,26 @@ def test_wait_any_sees_the_manual_script_finish(ordered, deployed):
     manual_run.done_marker(result).write_text("t")
     event = herdr_ctl.wait_any(ordered, 50, deployed, h, poll=0.01)
     assert event["event"] == "done" and event["role"] == "exec-manual" and not event["result_exists"]
+
+
+def test_wait_any_reports_a_blocked_pane_once_and_waits_for_the_other(ordered, deployed):
+    """Build step 4: while the tester answers in a blocked pane, the other executor keeps working and wait-any waits
+    for it instead of returning the same blocked event again."""
+    fake = FakeHerdr()
+    h = herdr(fake)
+    herdr_ctl.start(ordered, "exec-android", deployed, h)
+    herdr_ctl.start(ordered, "exec-ios", deployed, h)
+    fake.agents["exec-android"]["status"] = "working"
+    fake.agents["exec-ios"]["status"] = "blocked"
+    assert herdr_ctl.wait_any(ordered, 1000, deployed, h, poll=0.01) == {
+        "event": "blocked", "role": "exec-ios", "status": "blocked", "result": None, "result_exists": False}
+    assert next(p for p in state.load(ordered, "run.json", deployed)["panes"] if p["role"] == "exec-ios")["blocked_since"]
+    assert herdr_ctl.wait_any(ordered, 60, deployed, h, poll=0.01)["event"] == "timeout"  # not the same event again
+    fake.agents["exec-android"]["status"] = "idle"
+    assert herdr_ctl.wait_any(ordered, 1000, deployed, h, poll=0.01)["role"] == "exec-android"
+    fake.agents["exec-android"]["status"] = "working"
+    fake.agents["exec-ios"]["status"] = "working"  # the tester answered
+    assert herdr_ctl.wait_any(ordered, 60, deployed, h, poll=0.01)["event"] == "timeout"
+    assert next(p for p in state.load(ordered, "run.json", deployed)["panes"] if p["role"] == "exec-ios")["blocked_since"] is None
+    fake.agents["exec-ios"]["status"] = "blocked"  # blocked again later: reported again
+    assert herdr_ctl.wait_any(ordered, 1000, deployed, h, poll=0.01)["role"] == "exec-ios"

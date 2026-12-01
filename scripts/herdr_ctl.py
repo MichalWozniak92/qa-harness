@@ -329,7 +329,15 @@ def _handle_limit(run_dir: Path, root: Path, role: str, reason: str, herdr: Herd
     return {"event": "limit", "role": role, "reason": reason, "batch": cache["batch_id"], "result": cache["result"]}
 
 
+def _reported_blocked(run: dict, role: str) -> bool:
+    return any(p["role"] == role and p.get("blocked_since") for p in run.get("panes", []))
+
+
 def _settled_event(run_dir: Path, root: Path, role: str, status: str) -> dict:
+    """The event for a pane that stopped working. A `blocked` pane is reported once and remembered (`blocked_since`):
+    while the tester answers in it, the next wait-any waits for the other panes instead of returning the same event
+    (build step 4: two executors in parallel)."""
+    _state().update_pane(run_dir, role, {"blocked_since": iso() if status == "blocked" else None}, root)
     cache_path = pane_cache(root, role)
     result = read_json(cache_path)["result"] if cache_path.is_file() else None
     exists = bool(result and (Path(run_dir) / result).is_file())
@@ -356,11 +364,16 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
         return finished
     for pane in agents:  # an event before the subscription would be lost: read the current state first
         status = agent_info(herdr, pane["role"])["agent_status"]
+        if status == "blocked" and _reported_blocked(run, pane["role"]):
+            continue  # already reported; the tester answers in the pane while the other panes work
+        if status != "blocked" and _reported_blocked(run, pane["role"]):
+            _state().update_pane(run_dir, pane["role"], {"blocked_since": None}, root)
         if status == "blocked" or (status in SETTLED and pane_cache(root, pane["role"]).is_file()
                                    and _batch_running(run, read_json(pane_cache(root, pane["role"]))["batch_id"])):
             return _settled_event(run_dir, root, pane["role"], status)
         if status == "missing":
             return {"event": "exited", "role": pane["role"], "pane_id": pane["pane_id"]}
+    blocked = {p["role"] for p in agents if _reported_blocked(run, p["role"])}
     path = herdr.socket_path()
     client = _subscribe(path, list(by_pane)) if path else None
     buffer = bytearray()
@@ -380,11 +393,23 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
                 if name in {"pane.exited", "pane.closed"} and pane:
                     _state().update_pane(run_dir, pane["role"], {"status": "closed", "closed_at": iso()}, root)
                     return {"event": "exited", "role": pane["role"], "pane_id": pane["pane_id"]}
-                if name == "pane.agent_status_changed" and pane and body.get("agent_status") in SETTLED | {"blocked"}:
-                    return _settled_event(run_dir, root, pane["role"], body["agent_status"])
+                if name == "pane.agent_status_changed" and pane:
+                    status = body.get("agent_status")
+                    if status == "blocked" and pane["role"] in blocked:
+                        continue
+                    if pane["role"] in blocked and status != "blocked":
+                        blocked.discard(pane["role"])
+                        _state().update_pane(run_dir, pane["role"], {"blocked_since": None}, root)
+                    if status in SETTLED | {"blocked"}:
+                        return _settled_event(run_dir, root, pane["role"], status)
                 if name == "poll":
                     for agent in agents:
                         status = agent_info(herdr, agent["role"])["agent_status"]
+                        if status == "blocked" and agent["role"] in blocked:
+                            continue
+                        if agent["role"] in blocked and status != "blocked":
+                            blocked.discard(agent["role"])
+                            _state().update_pane(run_dir, agent["role"], {"blocked_since": None}, root)
                         if status in SETTLED | {"blocked"}:
                             return _settled_event(run_dir, root, agent["role"], status)
             finished = _script_done(run_dir, run, scripts_)
