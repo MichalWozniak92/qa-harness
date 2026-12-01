@@ -598,15 +598,6 @@ def preset_results(run_dir: Path, platform: str, items: list[dict], root: Path =
                 scenario["preset_source"] = source
             else:
                 scenario.pop("preset_source", None)
-            if case["assertion_scope"] == "ui+state":
-                found = checks.get(item["id"])
-                if found:
-                    scenario["state_check"] = {k: found.get(k) for k in ("status", "checked_at", "record", "junit", "reason")
-                                               if found.get(k) is not None}
-                else:
-                    scenario.pop("state_check", None)
-                # rule 59: without a passed state check a PASS covers the UI only
-                scenario["checked_scope"] = "ui+state" if (found or {}).get("status") == "PASS" else "ui"
             if case["classification"] == "requirement":
                 scenario["requirement_id"] = case["basis"]
         save(run_dir, "run-results.json", results, root)

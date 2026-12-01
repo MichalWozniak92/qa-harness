@@ -337,3 +337,16 @@ def test_blocked_before_any_try_and_mocked_data_merge(exec_run, deployed, reserv
     write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[empty_pass]))
     with pytest.raises(HarnessError, match="fewer than 1"):
         state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
+
+
+def test_preset_of_a_ui_state_case_has_no_state_check(exec_run, deployed):
+    """Build step 4 demo: `qa.py exec skip` on a ui+state case failed (a state check block pasted into the presets). A
+    status decided before any execution has no state check and no checked scope."""
+    plan = state.load(exec_run, "plan.json", deployed)
+    plan["cases"][2]["assertion_scope"] = "ui+state"
+    state.save(exec_run, "plan.json", plan, deployed)
+    count = state.preset_results(exec_run, "android", [{"id": plan["cases"][2]["id"], "status": "NOT_RUN",
+                                                        "subtype": "out_of_scope", "reason": "Proxyman rules in build step 8"}],
+                                 deployed)
+    scenario = next(s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"] if s["id"] == plan["cases"][2]["id"])
+    assert count == 1 and scenario["status"] == "NOT_RUN" and "state_check" not in scenario and "checked_scope" not in scenario
