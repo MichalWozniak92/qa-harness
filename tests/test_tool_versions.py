@@ -9,7 +9,8 @@ NOW = datetime(2026, 11, 26, tzinfo=timezone.utc)
 
 def test_compare_installed_only_for_enabled_modules(template):
     data = tool_versions.load(template)
-    versions = {"claude --version": "2.1.332", "herdr --version": "0.9.4", "maestro --version": None}
+    # Claude Code updates itself and its pin follows; the test reads the pin instead of a literal.
+    versions = {"claude --version": data["tools"]["claude-code"]["pinned"], "herdr --version": "0.9.4", "maestro --version": None}
 
     def runner(command, root, pattern=None):
         return versions.get(command, tool_versions.version_of(data["tools"][next(

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "checked_at": "2026-11-29",
-  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not)",
+  "checked_at": "2026-12-01",
+  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not); claude-code 2.1.333 recorded after its self-update in build step 3 (step 0 review open for the tester)",
   "stable_rule": "Release without alpha, beta, rc, nightly, canary or preview tags, published at least 7 days before the check. Security fixes are exempt.",
   "update_policy_values": {
     "auto_stable": "qa.py update --apply may install the newest stable release between tasks, one tool at a time, after harness tests, doctor and smoke.",
@@ -11,8 +11,8 @@
   },
   "tools": {
     "claude-code": {
-      "pinned": "2.1.332",
-      "installed": "2.1.332",
+      "pinned": "2.1.333",
+      "installed": "2.1.333",
       "version_command": "claude --version",
       "update_policy": "self_updating",
       "required_by": [

@@ -4,6 +4,12 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.2.8 (2026-12-01, build step 3 in progress)
+
+- Claude Code updated itself to 2.1.333; the pin in `config/tool-versions.json` records it (policy `self_updating`), so
+  `doctor --versions` and `qa.py upgrade` pass again. The step 0 assumption review after a Claude Code update stays
+  open for the tester (decision log, step 0).
+
 ## 0.2.7 (2026-11-30, build step 3: fixes from the first real execution)
 
 - The post-write hook validates batch results (`results/exec-<executor>-b<n>.json`, `exec-manual-<platform>-b<n>.json`) at
