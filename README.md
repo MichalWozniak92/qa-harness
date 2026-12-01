@@ -208,7 +208,9 @@ the decision log follow.
 - iPhone: paired and trusted with the Mac, connected by cable, Developer Mode on, the AgentDeviceRunner signed with your
   team (`AGENT_DEVICE_IOS_TEAM_ID`, `AGENT_DEVICE_IOS_BUNDLE_ID`, step 0 C2). `python3 qa.py device health` checks it.
 - Test accounts: one per phone when both platforms change the same kind of account data, signed in by you before the run
-  (the agent never signs in or out with MFA, rule 9).
+  (the agent never signs in or out with MFA, rule 9). The simulator needs its own sign-in once after the harness installs
+  its build: on Xcode 27 the simulator window is in `Xcode.app/Contents/Applications/DeviceHub.app` (there is no
+  Simulator.app).
 
 ## Installation
 
