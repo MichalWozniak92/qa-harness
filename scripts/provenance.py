@@ -97,3 +97,23 @@ def resolve(run_dir: Path, platform: str, root: Path = ROOT, stated_commit: str 
         raise HarnessError("build-provenance.json is invalid: " + "; ".join(errors[:5]))
     write_json_atomic(path, report)
     return entry
+
+
+def record_simulator_build(run_dir: Path, entry: dict, root: Path = ROOT) -> dict:
+    """Record the harness's simulator build next to the iOS build under test (gate 2, rule 12): the same commit."""
+    run_dir = Path(run_dir)
+    path = run_dir / "build-provenance.json"
+    if not path.is_file():
+        raise HarnessError("build-provenance.json is missing: resolve the iOS build first (python3 qa.py provenance)")
+    report = read_json(path)
+    ios_entry = report["platforms"].get("ios")
+    if not ios_entry:
+        raise HarnessError("build-provenance.json has no ios entry")
+    if ios_entry.get("commit") and not entry["commit"].startswith(ios_entry["commit"][:7]):
+        raise HarnessError(f"simulator build {entry['commit'][:12]} is not the commit under test {ios_entry['commit']}")
+    ios_entry["simulator_build"] = dict(entry, recorded_at=iso())
+    errors = validate(report, read_json(Path(root) / SCHEMA))
+    if errors:
+        raise HarnessError("build-provenance.json is invalid: " + "; ".join(errors[:5]))
+    write_json_atomic(path, report)
+    return ios_entry

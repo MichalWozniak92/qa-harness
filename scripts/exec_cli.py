@@ -29,25 +29,56 @@ def cmd_device(args) -> int:
     if op == "list":
         data = profile_mod.load(ROOT)
         found = devices.inventory(profile_mod.platforms(data))
+        os_name = {"android": "Android", "ios": "iOS"}
         _print("\n".join(f"{d['platform']} {d['ref']} {d['state']} {d['kind']} {d.get('model', '')} "
-                         f"{('Android ' + d['os_version']) if d.get('os_version') else ''}".rstrip() for d in found)
+                         f"{(os_name[d['platform']] + ' ' + d['os_version']) if d.get('os_version') else ''}".rstrip() for d in found)
                or "No device connected.")
         return 0
     if op == "health":
-        from scripts import android
+        from scripts import android, ios
         data = profile_mod.load(ROOT)
+        platforms = profile_mod.platforms(data)
         code = 0
-        for device in [d for d in android.list_devices() if not args.device or args.device in (d["ref"], d["serial"])]:
-            result = devices.health("android", device["serial"], data, repair=not args.no_repair)
-            _print(devices.render_health("android", device["ref"], result))
+        targets = [("android", d["serial"], d["ref"]) for d in (android.list_devices() if "android" in platforms else [])]
+        targets += [("ios", d["udid"], d["ref"]) for d in (ios.list_physical() if "ios" in platforms else []) if d["connected"]]
+        for platform, serial, ref in [t for t in targets if not args.device or args.device in t[1:]]:
+            result = devices.health(platform, serial, data, repair=not args.no_repair)
+            _print(devices.render_health(platform, ref, result))
             code = max(code, 3 if result["status"] == "failed" else 0)
         return code
     run_dir = _run(args.run)
     platform = args.platform
+    target = getattr(args, "target", "phone") or "phone"
     if op == "reserve":
-        session = devices.reserve(run_dir, platform, args.device, ROOT)
-        _print({"device": session["device"]["ref"], "model": session["device"]["model"], "os": session["device"]["os_version"],
-                "build": session["build"], "health": session["health"]["status"], "proxy": session["proxy"]["method"]})
+        session = devices.reserve(run_dir, platform, args.device, ROOT, simulator=args.simulator)
+        answer = {"device": session["device"]["ref"], "model": session["device"]["model"], "os": session["device"]["os_version"],
+                  "build": session["build"], "health": session["health"]["status"], "proxy": session["proxy"]["method"]}
+        if session.get("simulator"):
+            sim = session["simulator"]
+            answer["simulator"] = {"ref": sim["ref"], "name": sim["name"], "os": sim["os_version"], "build": sim["build"],
+                                   "agent_device_session": sim["agent_device_session"]}
+        _print(answer)
+    elif op == "sim-boot-check":
+        result = devices.sim_boot_check(run_dir, ROOT)
+        _print(result)
+        return 0 if result["status"] == "ok" else 3
+    elif op == "condition":
+        from scripts import device_conditions
+        try:
+            if args.confirm:
+                result = device_conditions.confirm(run_dir, platform, args.condition, args.before, args.value, target,
+                                                   args.restore, ROOT)
+            elif args.restore:
+                result = device_conditions.restore(run_dir, platform, args.condition, target, ROOT)
+            elif args.read:
+                result = {"condition": args.condition, "target": target,
+                          "value": device_conditions.read(run_dir, platform, args.condition, target, ROOT)}
+            else:
+                result = device_conditions.set_condition(run_dir, platform, args.condition, args.value, target, ROOT)
+        except device_conditions.ExecutorStep as step:
+            _print({"executor_step": str(step).replace("<run>", str(args.run))})
+            return 4
+        _print(result)
     elif op == "release":
         session = devices.release(run_dir, platform, ROOT, force=args.force)
         _print({"released": bool(session["released_at"]), "cleanup": session["cleanup"]})
@@ -59,14 +90,15 @@ def cmd_device(args) -> int:
         _print(result)
         return 0 if result["status"] == "ok" else 3
     elif op == "shot":
-        _print(str(devices.shot(run_dir, platform, args.case, args.label, ROOT).relative_to(run_dir)))
+        _print(str(devices.shot(run_dir, platform, args.case, args.label, ROOT, target=target).relative_to(run_dir)))
     elif op == "tree":
-        _print(str(devices.tree(run_dir, platform, args.case, args.label, ROOT).relative_to(run_dir)))
+        _print(str(devices.tree(run_dir, platform, args.case, args.label, ROOT, target=target).relative_to(run_dir)))
     elif op == "record":
-        path = devices.record(run_dir, platform, args.case, args.action, ROOT)
+        path = devices.record(run_dir, platform, args.case, args.action, ROOT, target_device=target)
         _print(str(path.relative_to(run_dir)) if path else "no recording file")
     elif op == "note":
-        _print(devices.note(run_dir, platform, args.key, args.before, args.after, args.by, args.restored, args.text or "", ROOT))
+        _print(devices.note(run_dir, platform, args.key, args.before, args.after, args.by, args.restored, args.text or "", ROOT,
+                            target))
     elif op == "proxy":
         if args.action == "set":
             _print(proxy_ctl.set_proxy(run_dir, platform, ROOT, force=args.force))
@@ -269,17 +301,49 @@ def cmd_image(args) -> int:
     return 0
 
 
+def cmd_build_sim(args) -> int:
+    from scripts import build_sim
+    run_dir = _run(args.run) if args.run else None
+    result = build_sim.build(ROOT, run_dir, args.commit, rebuild=args.rebuild)
+    _print(build_sim.summary(result))
+    if args.install:
+        if run_dir is None:
+            raise SystemExit("--install needs the run folder")
+        _print(build_sim.install(run_dir, result, ROOT))
+    return 0
+
+
 def register(sub) -> None:
+    s = sub.add_parser("build-sim", help="iOS simulator build of the commit under test from the app repository (gate 2)")
+    s.add_argument("run", nargs="?"); s.add_argument("--commit"); s.add_argument("--install", action="store_true")
+    s.add_argument("--rebuild", action="store_true")
+    s.set_defaults(handler=cmd_build_sim)
+
     s = sub.add_parser("device", help="Devices: list, health (gate 28), reserve, release, evidence, proxy (build step 3)")
     ops = s.add_subparsers(dest="op", required=True)
     ops.add_parser("list")
     o = ops.add_parser("health"); o.add_argument("--device"); o.add_argument("--no-repair", action="store_true")
     o = ops.add_parser("proxy"); o.add_argument("action", choices=["set", "restore", "status"]); o.add_argument("run")
     o.add_argument("--platform", required=True); o.add_argument("--force", action="store_true")
-    for name in ("reserve", "release", "stay-awake", "boot-check", "shot", "tree", "record", "note", "proxy-confirm", "network"):
-        o = ops.add_parser(name); o.add_argument("run"); o.add_argument("--platform", required=True)
+    for name in ("reserve", "release", "stay-awake", "boot-check", "sim-boot-check", "shot", "tree", "record", "note",
+                 "proxy-confirm", "network", "condition"):
+        o = ops.add_parser(name); o.add_argument("run"); o.add_argument("--platform", required=name != "sim-boot-check",
+                                                                        default="ios")
+        if name in {"shot", "tree", "record", "note", "condition"}:
+            o.add_argument("--target", choices=["phone", "simulator"], default="phone",
+                           help="iOS: the iPhone (default) or the simulator of the session")
         if name == "reserve":
             o.add_argument("--device")
+            o.add_argument("--simulator", action="store_true", help="iOS: also reserve a simulator for cases with automation")
+        elif name == "condition":
+            o.add_argument("condition", choices=["airplane", "dark_mode", "text_size", "rotation", "language", "slow_network"])
+            o.add_argument("value", nargs="?", help="default: airplane on, dark_mode dark, text_size extra-extra-large, "
+                                                    "rotation landscape, language pl, slow_network gsm")
+            g = o.add_mutually_exclusive_group()
+            g.add_argument("--restore", action="store_true", help="put back the value recorded before")
+            g.add_argument("--read", action="store_true")
+            o.add_argument("--confirm", action="store_true", help="the executor changed it on the device itself")
+            o.add_argument("--before", help="with --confirm: the value before the executor's change")
         elif name == "release":
             o.add_argument("--force", action="store_true")
         elif name == "stay-awake":

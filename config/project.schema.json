@@ -332,8 +332,66 @@
             },
             "simulator_build": {
               "type": "object",
-              "additionalProperties": {
-                "type": "string"
+              "additionalProperties": false,
+              "description": "iOS simulator build from the application repository (build_sim.py, brief section 8)",
+              "properties": {
+                "workspace": {
+                  "type": "string"
+                },
+                "project": {
+                  "type": "string"
+                },
+                "scheme": {
+                  "type": "string"
+                },
+                "configuration": {
+                  "type": "string"
+                },
+                "destination": {
+                  "type": "string"
+                },
+                "prepare": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
+                  },
+                  "description": "Commands run in the worktree before the build (dependencies, code generation)"
+                },
+                "build_command": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "description": "Replaces xcodebuild, e.g. a cross-platform framework's simulator build command"
+                },
+                "app_glob": {
+                  "type": "string",
+                  "description": "Where the .app lands, relative to the worktree, when build_command is used"
+                },
+                "env_files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "path"
+                    ],
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "template": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "description": "Ignored files the build needs: taken from the application's working copy, else copied from the committed template"
+                }
               }
             },
             "settings_language": {
@@ -362,6 +420,19 @@
                 "app_debug_menu"
               ],
               "description": "How the device reaches Proxyman: the system or Wi-Fi proxy (brief section 10) or the application's own debug menu proxy setting, for frameworks that ignore the system proxy (decision 2026-11-30)."
+            },
+            "simulator": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Which simulator the iOS executor reserves next to the iPhone (default: a booted one, else the newest iPhone runtime)",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "os_version": {
+                  "type": "string"
+                }
+              }
             }
           }
         },

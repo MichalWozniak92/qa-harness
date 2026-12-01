@@ -6,7 +6,11 @@ Methods per platform (profile `platforms.<platform>.proxy_method`, decision 2026
   show (brief section 11), so the Wi-Fi network is recorded too.
 - `app_debug_menu`: frameworks such as Flutter ignore the system proxy; the executor sets host and port in the
   application's debug menu and confirms it here (`confirm`), and switches it off in its cleanup. The phone's
-  global proxy stays untouched.
+  global proxy stays untouched. The same holds for iOS and its simulator (build step 4).
+- `system` on the physical iPhone: the executor sets the Wi-Fi proxy in Settings with agent-device (Wi-Fi > network >
+  Configure Proxy > Manual > server and port > Save; restore Off), with the labels of the phone's language, and
+  confirms it like a debug menu change (brief section 10). On the simulator the Mac's system proxy, which Proxyman
+  sets, applies; nothing changes on the simulator itself.
 Proxyman rules created by a run are named `qa-<run_id>-<scenario>` and removed at cleanup through the Proxyman
 MCP (`list_rules`, `delete_rule`, step 0 D1); without MCP they are listed for the tester.
 """
@@ -35,16 +39,27 @@ def method_for(data: dict, platform: str) -> str:
     return (data.get("platforms", {}).get(platform) or {}).get("proxy_method") or "system"
 
 
-def initial_state(adb: android.Adb, data: dict, platform: str) -> dict:
+def initial_state(adb: android.Adb | None, data: dict, platform: str) -> dict:
+    """adb is None for iOS: the Wi-Fi network and proxy of an iPhone are read by the executor in Settings."""
     method = method_for(data, platform)
-    state = {"method": method, "status": "not_set", "network": android.wifi_network(adb), "before": None, "target": None,
-             "after": None, "set_at": None, "restored_at": None}
-    if method == "system":
+    state = {"method": method, "status": "not_set", "network": android.wifi_network(adb) if adb else None, "before": None,
+             "target": None, "after": None, "set_at": None, "restored_at": None}
+    if method == "system" and adb is not None:
         state["before"] = android.get_global(adb, "http_proxy")
     return state
 
 
-def instructions(data: dict, platform: str, target: str | None) -> str:
+def executor_confirms(platform: str, method: str) -> bool:
+    return method == "app_debug_menu" or (platform == "ios" and method == "system")
+
+
+def instructions(data: dict, platform: str, target: str | None, method: str = "app_debug_menu") -> str:
+    if platform == "ios" and method == "system":
+        language = (data.get("platforms", {}).get("ios") or {}).get("settings_language", "en")
+        return (f"On the iPhone open Settings > Wi-Fi > (i) of the current network > Configure Proxy > Manual, set server and "
+                f"port to {target}, Save (labels of the phone's language: {language}); note the value shown before, then "
+                "confirm with python3 qa.py device proxy-confirm. In cleanup set Configure Proxy back to the value before "
+                "(usually Off) and confirm with --restored. The proxy is stored per Wi-Fi network (brief section 11).")
     debug = (data.get("platforms", {}).get(platform) or {}).get("debug") or {}
     return (f"Open the debug menu ({debug.get('open') or 'see docs/debug-menus or the project profile'}), "
             f"set the proxy to {target} ({debug.get('proxy_setting') or 'proxy host:port field'}), note the value "
@@ -72,9 +87,9 @@ def set_proxy(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess
         raise HarnessError("The Mac has no Wi-Fi address (ipconfig getifaddr en0); the phone cannot reach Proxyman")
     target = f"{ip}:{data.get('proxyman', {}).get('port', 9090)}"
     proxy["target"] = target
-    if proxy["method"] == "app_debug_menu":
+    if executor_confirms(platform, proxy["method"]):
         proxy["status"] = "pending_executor" if proxy["status"] != "set" else "set"
-        proxy["note"] = instructions(data, platform, target)
+        proxy["note"] = instructions(data, platform, target, proxy["method"])
         devices.save_session(run_dir, platform, session, root)
         return proxy
     devices._require_android(platform)
@@ -99,11 +114,11 @@ def set_proxy(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess
 
 def confirm(run_dir: Path, platform: str, before: str | None = None, after: str | None = None, restored: bool = False,
             root: Path = ROOT) -> dict:
-    """The executor confirms a debug menu proxy change it made (method app_debug_menu)."""
+    """The executor confirms a proxy change it made on the device (debug menu, or the iPhone's Wi-Fi settings)."""
     session = devices.load_session(run_dir, platform, root)
     proxy = session["proxy"]
-    if proxy["method"] != "app_debug_menu":
-        raise HarnessError(f"proxy method is {proxy['method']}; only app_debug_menu changes are confirmed by the executor")
+    if not executor_confirms(platform, proxy["method"]):
+        raise HarnessError(f"proxy method is {proxy['method']}; only changes the executor makes on the device are confirmed")
     if restored:
         if proxy["status"] not in {"set", "restore_pending", "pending_executor"}:
             raise HarnessError("the debug menu proxy was never set in this run")
@@ -124,14 +139,17 @@ def restore(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.r
     proxy = session["proxy"]
     if proxy["status"] in {"not_set", "restored"} or proxy["method"] == "none":
         return None
-    if proxy["method"] == "app_debug_menu":
+    if executor_confirms(platform, proxy["method"]):
         if proxy["status"] == "pending_executor":
             proxy["status"] = "restored"  # never confirmed as set; nothing to switch off
-            proxy["note"] = "the executor did not confirm setting the debug proxy"
+            proxy["note"] = "the executor did not confirm setting the proxy"
             devices.save_session(run_dir, platform, session, root)
             return None
         proxy["status"] = "restore_pending"
         devices.save_session(run_dir, platform, session, root)
+        if proxy["method"] == "system":
+            return (f"set the iPhone's Wi-Fi proxy back to {proxy.get('before') or 'Off'} in Settings (executor cleanup or "
+                    "the tester)")
         return "switch off the proxy in the application's debug menu (executor cleanup or the tester)"
     adb = android.Adb(session["device"]["serial"], runner)
     try:
@@ -150,8 +168,12 @@ def restore(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.r
 def network_check(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.run, mcp_factory=None) -> dict:
     """Gate 5: Wi-Fi network and proxy of the phone, and whether Proxyman records. Run before a timeout conclusion."""
     session = devices.load_session(run_dir, platform, root)
-    adb = android.Adb(session["device"]["serial"], runner)
-    result = {"network": android.wifi_network(adb), "system_proxy": android.get_global(adb, "http_proxy"),
+    if platform == "ios":
+        network, system_proxy = session["proxy"].get("network"), "read in Settings by the executor"
+    else:
+        adb = android.Adb(session["device"]["serial"], runner)
+        network, system_proxy = android.wifi_network(adb), android.get_global(adb, "http_proxy")
+    result = {"network": network, "system_proxy": system_proxy,
               "method": session["proxy"]["method"], "status": session["proxy"]["status"], "target": session["proxy"].get("target"),
               "proxyman": None}
     if session["proxy"]["method"] != "none":

@@ -4,7 +4,7 @@ import json
 import pytest
 
 from conftest import set_profile
-from exec_fakes import PNG, SERIAL, FakeDevice
+from exec_fakes import PNG, SERIAL, FakeDevice, FakeIPhone
 from scripts import android, devices, doctor, state
 from scripts.common import HarnessError
 
@@ -56,14 +56,16 @@ def test_health_reports_fixes_and_wakes_a_swipe_lock(deployed):
     data["device_health"]["os_versions"] = {"android": ["16"]}
     assert devices.health("android", SERIAL, data, FakeDevice())["status"] == "failed"
     assert "FAIL" in devices.render_health("android", "dev-1", low) or "failed" in devices.render_health("android", "dev-1", low)
-    with pytest.raises(HarnessError, match="build step 4"):
-        devices.health("ios", "x", data, FakeDevice())
+    with pytest.raises(HarnessError, match="Unknown device platform"):
+        devices.health("web", "x", data, FakeDevice())
 
 
 def test_doctor_reports_device_health(deployed):
     data = json.loads((deployed / "config/project.json").read_text())
-    ok = doctor.check_devices(data, ["mobile-android", "mobile-ios"], FakeDevice())
-    assert ok[0][0] == "OK" and ok[1][0] == "WARN"
+    ok = doctor.check_devices(data, ["mobile-android", "mobile-ios"], FakeIPhone())
+    assert ok[0][0] == "OK" and ok[1][0] == "OK" and "CoreDevice" in ok[1][2]
+    assert doctor.check_devices(data, ["mobile-ios"], FakeIPhone(connected=False))[0][0] == "WARN"
+    assert doctor.check_devices(data, ["mobile-ios"], FakeIPhone(ios_locked=True))[0][0] == "FAIL"
     assert doctor.check_devices(data, ["mobile-android"], FakeDevice(battery=5))[0][0] == "FAIL"
     empty = doctor.check_devices(data, ["mobile-android"], lambda argv, **kw: __import__("subprocess").CompletedProcess(argv, 0, "List of devices attached\n", ""))
     assert empty[0][0] == "WARN"
@@ -78,8 +80,8 @@ def test_reserve_records_build_proxy_and_lock(exec_run, deployed):
     run = state.load(exec_run, "run.json", deployed)
     assert run["locks"][0]["resource"] == f"device:{session['device']['ref']}"
     assert devices.reserve(exec_run, "android", None, deployed, fake)["reserved_at"] == session["reserved_at"]
-    with pytest.raises(HarnessError, match="build step 4"):
-        devices.reserve(exec_run, "ios", None, deployed, fake)
+    with pytest.raises(HarnessError, match="No iPhone is connected"):
+        devices.reserve(exec_run, "ios", None, deployed, FakeIPhone(connected=False))
 
 
 def test_reserve_refuses_unhealthy_or_missing_devices(exec_run, deployed):

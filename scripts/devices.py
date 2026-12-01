@@ -4,7 +4,8 @@ baseline boot (gate 3), evidence helpers and release with the cleanup check (gat
 `device-session-<platform>.json` in the run folder records the reserved device, its installed build and every
 setting the run changed with the value before and after (rule 14). Only this module and proxy_ctl.py write it.
 One executor, one physical device: the reservation is a lock in run.json through qa.py state (rule 39).
-Android is complete; the iOS executor and its health checks arrive in build step 4.
+Build step 4 adds iOS: the physical iPhone through CoreDevice and, for cases with automation, a simulator next to it
+(`simulator` in the iOS session, brief section 8: the iOS executor finishes `partial` cases on the simulator).
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from scripts import android, profile as profile_mod
+from scripts import android, ios, profile as profile_mod
 from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
 from scripts.jsonschema_lite import validate
 
@@ -43,19 +44,43 @@ def save_session(run_dir: Path, platform: str, data: dict, root: Path = ROOT) ->
     write_json_atomic(session_path(run_dir, platform), data)
 
 
-def agent_device_session(run_id: str, platform: str) -> str:
-    return f"qa-{run_id}-{platform}"
+def agent_device_session(run_id: str, platform: str, target: str = "phone") -> str:
+    return f"qa-{run_id}-{platform}" + ("-sim" if target == "simulator" else "")
 
 
 def _require_android(platform: str) -> None:
     if platform != "android":
-        raise HarnessError("Device control for iOS arrives in build step 4 (second executor); Android is available now")
+        raise HarnessError(f"This command needs an Android device; {platform} has its own path")
+
+
+def _require_known(platform: str) -> None:
+    if platform not in {"ios", "android"}:
+        raise HarnessError(f"Unknown device platform {platform!r} (ios or android)")
+
+
+def target_udid(session: dict, target: str = "phone") -> tuple[str, bool]:
+    """The device identifier of an iOS session target and whether it is the simulator."""
+    if target == "simulator":
+        sim = session.get("simulator")
+        if not sim:
+            raise HarnessError("No simulator is reserved for this run: python3 qa.py device reserve <run> --platform ios --simulator")
+        return sim["udid"], True
+    return session["device"]["serial"], False
 
 
 # --- inventory and health ------------------------------------------------------------------------
 
 def inventory(platforms: list[str], runner=subprocess.run) -> list[dict]:
     found = []
+    if "ios" in platforms:
+        for device in ios.list_physical(runner):
+            found.append({"platform": "ios", "ref": device["ref"], "state": "device" if device["connected"] else "disconnected",
+                          "kind": "physical", "model": device["model"], "os_version": device["os_version"],
+                          "developer_mode": device["developer_mode"]})
+        for sim in ios.list_simulators(runner):
+            if sim["state"] == "Booted":
+                found.append({"platform": "ios", "ref": sim["ref"], "state": "booted", "kind": "simulator",
+                              "model": sim["name"], "os_version": sim["os_version"]})
     if "android" in platforms:
         for device in android.list_devices(runner):
             entry = {"platform": "android", "ref": device["ref"], "state": device["state"], "kind": device["kind"],
@@ -84,10 +109,7 @@ def _serial_for(ref: str | None, runner) -> tuple[str, dict]:
     return pool[0]["serial"], pool[0]
 
 
-def health(platform: str, serial: str, data: dict, runner=subprocess.run, repair: bool = True) -> dict:
-    """Gate 28: thresholds from the profile field device_health. A failed check stops the session with a fix."""
-    _require_android(platform)
-    limits = data.get("device_health") or {}
+def _checks():
     checks = []
 
     def add(name, status, detail, fix=""):
@@ -95,6 +117,30 @@ def health(platform: str, serial: str, data: dict, runner=subprocess.run, repair
         if fix:
             entry["fix"] = fix
         checks.append(entry)
+    return checks, add
+
+
+def _overall(checks: list[dict]) -> str:
+    return "failed" if any(c["status"] == "failed" for c in checks) else ("warn" if any(c["status"] == "warn" for c in checks) else "ok")
+
+
+def _battery_check(add, battery: dict, level_min: int, platform_word: str) -> None:
+    if battery["level"] is None:
+        add("battery", "warn", "level not reported")
+    elif battery["level"] < level_min:
+        add("battery", "failed", f"{battery['level']}% < {level_min}%" + (" (charging)" if battery["charging"] else ""),
+            f"charge the {platform_word} to at least {level_min}% before the session")
+    else:
+        add("battery", "ok", f"{battery['level']}%" + (" (charging)" if battery["charging"] else ""))
+
+
+def health(platform: str, serial: str, data: dict, runner=subprocess.run, repair: bool = True) -> dict:
+    """Gate 28: thresholds from the profile field device_health. A failed check stops the session with a fix."""
+    _require_known(platform)
+    if platform == "ios":
+        return ios_health(serial, data, runner)
+    limits = data.get("device_health") or {}
+    checks, add = _checks()
 
     state = next((d["state"] for d in android.list_devices(runner) if d["serial"] == serial), "missing")
     if state != "device":
@@ -106,15 +152,7 @@ def health(platform: str, serial: str, data: dict, runner=subprocess.run, repair
     add("connection", "ok", "adb state device")
     adb = android.Adb(serial, runner)
     info = android.props(adb)
-    level_min = limits.get("battery_min_pct", 30)
-    battery = android.battery(adb)
-    if battery["level"] is None:
-        add("battery", "warn", "level not reported")
-    elif battery["level"] < level_min:
-        add("battery", "failed", f"{battery['level']}% < {level_min}%" + (" (charging)" if battery["charging"] else ""),
-            f"charge the phone to at least {level_min}% before the session")
-    else:
-        add("battery", "ok", f"{battery['level']}%" + (" (charging)" if battery["charging"] else ""))
+    _battery_check(add, android.battery(adb), limits.get("battery_min_pct", 30), "phone")
     space_min = limits.get("free_space_min_gb")
     free = android.free_space_gb(adb)
     if space_min is not None and free is not None and free < space_min:
@@ -140,8 +178,51 @@ def health(platform: str, serial: str, data: dict, runner=subprocess.run, repair
         ok = not screen["locked"] and screen["awake"]
         add("screen lock", "ok" if ok else "failed", "unlocked and awake" if ok else "locked or asleep",
             "" if ok else "unlock the phone (PIN or pattern) and keep it on the home screen")
-    status = "failed" if any(c["status"] == "failed" for c in checks) else ("warn" if any(c["status"] == "warn" for c in checks) else "ok")
-    return {"status": status, "checked_at": iso(), "checks": checks, "props": info}
+    return {"status": _overall(checks), "checked_at": iso(), "checks": checks, "props": info}
+
+
+def ios_health(udid: str, data: dict, runner=subprocess.run) -> dict:
+    """Gate 28 on the physical iPhone: CoreDevice connection, Developer Mode on the phone and developer tools security
+    on the Mac (step 0 C2), battery, free space, OS version, passcode lock and the agent-device runner."""
+    limits = data.get("device_health") or {}
+    checks, add = _checks()
+    device = next((d for d in ios.list_physical(runner) if d["udid"] == udid), None)
+    if device is None or not device["connected"]:
+        add("connection", "failed", "not reachable through CoreDevice" if device else "not paired with this Mac",
+            "connect the iPhone with a data cable, unlock it and trust this Mac (xcrun devicectl list devices shows it connected)")
+        return {"status": "failed", "checked_at": iso(), "checks": checks}
+    add("connection", "ok", f"CoreDevice tunnel connected ({device['transport']})")
+    info = {"model": device["model"], "os_version": device["os_version"], "sdk": ""}
+    if limits.get("require_developer_mode", True):
+        add("developer mode", "ok" if device["developer_mode"] else "failed",
+            "Developer Mode on" if device["developer_mode"] else "Developer Mode off",
+            "" if device["developer_mode"] else "Settings > Privacy & Security > Developer Mode on, restart the iPhone and confirm")
+        mac = ios.devtools_security(runner)
+        add("mac developer tools", "ok" if mac else "failed", "DevToolsSecurity enabled" if mac else "DevToolsSecurity disabled",
+            "" if mac else "run /usr/sbin/DevToolsSecurity -enable as an admin user without sudo (step 0 C2)")
+    _battery_check(add, ios.battery(runner, udid), limits.get("battery_min_pct", 30), "iPhone")
+    space_min = limits.get("free_space_min_gb")
+    free = ios.free_space_gb(runner, udid)
+    if space_min is not None and free is not None and free < space_min:
+        add("free space", "failed", f"{free} GB < {space_min} GB", "free storage on the iPhone (recordings need space)")
+    else:
+        add("free space", "ok" if free is not None else "warn", f"{free} GB free" if free is not None else "not reported")
+    allowed = (limits.get("os_versions") or {}).get("ios") or []
+    if allowed and device["os_version"] not in allowed:
+        add("OS version", "failed", f"iOS {device['os_version']} not in {allowed}", "use a device with a profile OS version "
+            "or update device_health.os_versions with the tester's consent")
+    else:
+        add("OS version", "ok", f"iOS {device['os_version']}")
+    if limits.get("require_unlocked", True):
+        lock = ios.lock_state(runner, udid)
+        add("screen lock", "failed" if lock["locked"] else "ok", "locked with a passcode" if lock["locked"] else "unlocked",
+            "unlock the iPhone and set Auto-Lock to Never for the session" if lock["locked"] else "")
+    installed = ios.apps(runner, udid)
+    add("agent-device runner", "ok" if ios.runner_installed(installed) else "warn",
+        "installed" if ios.runner_installed(installed) else "not installed yet",
+        "" if ios.runner_installed(installed) else "the first agent-device open builds and signs it (AGENT_DEVICE_IOS_TEAM_ID, "
+        "AGENT_DEVICE_IOS_BUNDLE_ID); keep the phone unlocked")
+    return {"status": _overall(checks), "checked_at": iso(), "checks": checks, "props": info, "apps": installed}
 
 
 def render_health(platform: str, ref: str, result: dict) -> str:
@@ -153,12 +234,108 @@ def render_health(platform: str, ref: str, result: dict) -> str:
 
 # --- reservation ---------------------------------------------------------------------------------
 
-def reserve(run_dir: Path, platform: str, ref: str | None = None, root: Path = ROOT, runner=subprocess.run) -> dict:
+def _app_id(data: dict, run: dict, platform: str) -> str:
+    app_id = ((data.get("platforms", {}).get(platform) or {}).get("app_ids") or {}).get(
+        run.get("environment") or data.get("default_environment") or "")
+    if not app_id:
+        raise HarnessError(f"platforms.{platform}.app_ids has no entry for environment {run.get('environment')!r}")
+    return app_id
+
+
+def _iphone_for(ref: str | None, runner) -> dict:
+    phones = ios.list_physical(runner)
+    if ref:
+        match = [d for d in phones if ref in (d["ref"], d["udid"])]
+        if not match:
+            raise HarnessError(f"No iPhone {ref} is paired with this Mac; python3 qa.py device list")
+        return match[0]
+    connected = [d for d in phones if d["connected"]]
+    if not connected:
+        raise HarnessError("No iPhone is connected. Connect it with a data cable, unlock it and trust this Mac (gate 28)")
+    if len(connected) > 1:
+        refs = ", ".join(f"{d['ref']} ({d['model']})" for d in connected)
+        raise HarnessError(f"Several iPhones are connected; choose one with --device: {refs}")
+    return connected[0]
+
+
+def reserve_simulator(run_dir: Path, root: Path = ROOT, runner=subprocess.run, name: str | None = None) -> dict:
+    """Reserve a simulator next to the iPhone for cases with automation (brief section 8). Boots it when needed and
+    remembers that the run booted it, so cleanup shuts it down again (gate 12)."""
+    from scripts import state
+    run_dir = Path(run_dir)
+    session = load_session(run_dir, "ios", root)
+    if session.get("simulator"):
+        return session["simulator"]
+    data = profile_mod.load(root)
+    run = state.load(run_dir, "run.json", root)
+    wanted = (data.get("platforms", {}).get("ios") or {}).get("simulator") or {}
+    sim = ios.pick_simulator(ios.list_simulators(runner), name or wanted.get("name"), wanted.get("os_version"))
+    if sim is None:
+        raise HarnessError("No iOS simulator is available; create one in Xcode (Window > Devices and Simulators) or set "
+                           "platforms.ios.simulator.name in the profile")
+    booted_by_run = sim["state"] != "Booted"
+    if booted_by_run:
+        ios.sim_boot(runner, sim["udid"])
+    state.lock_resource(run_dir, f"device:{sim['ref']}", "device", "exec-ios", root)
+    app_id = _app_id(data, run, "ios")
+    try:
+        build = ios.sim_build_info(runner, sim["udid"], app_id)
+        build.pop("path", None)
+        build["read_at"] = iso()
+    except HarnessError:
+        build = None
+    entry = {"ref": sim["ref"], "udid": sim["udid"], "name": sim["name"], "os_version": sim["os_version"],
+             "booted_by_run": booted_by_run, "build": build, "build_source": None,
+             "agent_device_session": agent_device_session(run["run_id"], "ios", "simulator")}
+    session = load_session(run_dir, "ios", root)
+    session["simulator"] = entry
+    save_session(run_dir, "ios", session, root)
+    return entry
+
+
+def _reserve_ios(run_dir: Path, run: dict, data: dict, ref: str | None, root: Path, runner, simulator: bool) -> dict:
     from scripts import proxy_ctl, state
-    _require_android(platform)
+    app_id = _app_id(data, run, "ios")
+    if session_path(run_dir, "ios").is_file():
+        current = load_session(run_dir, "ios", root)
+        if current["released_at"] is None:
+            if simulator and not current.get("simulator"):
+                reserve_simulator(run_dir, root, runner)
+                current = load_session(run_dir, "ios", root)
+            return current
+    phone = _iphone_for(ref, runner)
+    result = ios_health(phone["udid"], data, runner)
+    if result["status"] == "failed":
+        raise HarnessError("Device health failed (gate 28):\n" + render_health("ios", phone["ref"], result))
+    build = ios.build_info(runner, phone["udid"], app_id, result.get("apps"))
+    build["read_at"] = iso()
+    state.lock_resource(run_dir, f"device:{phone['ref']}", "device", "exec-ios", root)
+    session = {
+        "schema_version": 1, "run_id": run["run_id"], "platform": "ios",
+        "device": {"ref": phone["ref"], "serial": phone["udid"], "model": phone["model"], "os_version": phone["os_version"],
+                   "kind": "physical"},
+        "reserved_at": iso(), "released_at": None,
+        "health": {k: result[k] for k in ("status", "checked_at", "checks")},
+        "build": build,
+        "proxy": proxy_ctl.initial_state(None, data, "ios"),
+        "settings": [], "cleanup": {"status": "pending", "at": None, "leftovers": []},
+    }
+    save_session(run_dir, "ios", session, root)
+    if simulator:
+        reserve_simulator(run_dir, root, runner)
+        session = load_session(run_dir, "ios", root)
+    return session
+
+
+def reserve(run_dir: Path, platform: str, ref: str | None = None, root: Path = ROOT, runner=subprocess.run,
+            simulator: bool = False) -> dict:
+    from scripts import proxy_ctl, state
+    _require_known(platform)
     run_dir = Path(run_dir)
     run = state.load(run_dir, "run.json", root)
     data = profile_mod.load(root)
+    if platform == "ios":
+        return _reserve_ios(run_dir, run, data, ref, root, runner, simulator)
     app_id = (data["platforms"]["android"].get("app_ids") or {}).get(run.get("environment") or data.get("default_environment") or "")
     if not app_id:
         raise HarnessError(f"platforms.android.app_ids has no entry for environment {run.get('environment')!r}")
@@ -193,14 +370,18 @@ def _adb(session: dict, runner) -> android.Adb:
 
 
 def note(run_dir: Path, platform: str, key: str, before: str | None, after: str | None, by: str = "executor",
-         restored: bool = False, text: str = "", root: Path = ROOT) -> dict:
-    """Record a setting the run changed (debug menu switch, OS setting) or its restoration (rule 14)."""
+         restored: bool = False, text: str = "", root: Path = ROOT, target: str = "phone") -> dict:
+    """Record a setting the run changed (debug menu switch, OS setting, device condition) or its restoration (rule 14).
+    On iOS `target` tells the phone from the simulator of the same session."""
     session = load_session(run_dir, platform, root)
-    entry = next((s for s in session["settings"] if s["key"] == key and not s["restored"]), None)
+    entry = next((s for s in session["settings"] if s["key"] == key and not s["restored"]
+                  and s.get("target", "phone") == target), None)
     if entry is None:
         if restored:
             raise HarnessError(f"{key} was never recorded as changed; record the change first")
         entry = {"key": key, "before": before, "after": after, "restored": False, "by": by, "at": iso(), "restored_at": None}
+        if target != "phone":
+            entry["target"] = target
         session["settings"].append(entry)
     elif not restored and after is not None:
         entry.update(after=after, by=by, at=iso())  # a later change of the same key: keep the first "before"
@@ -213,7 +394,11 @@ def note(run_dir: Path, platform: str, key: str, before: str | None, after: str 
 
 
 def stay_awake(run_dir: Path, platform: str, on: bool, root: Path = ROOT, runner=subprocess.run) -> dict:
-    """Keep the screen on while plugged in during the run and restore the previous value (brief section 11)."""
+    """Keep the screen on while plugged in during the run and restore the previous value (brief section 11). iOS has no
+    scriptable equivalent: Auto-Lock is set by the tester (gate 28 stops a locked iPhone), so nothing changes there."""
+    if platform == "ios":
+        return {"key": "stay_on_while_plugged_in", "restored": on is False,
+                "note": "not available on iOS; keep Auto-Lock at Never on the test iPhone"}
     _require_android(platform)
     session = load_session(run_dir, platform, root)
     adb = _adb(session, runner)
@@ -235,8 +420,10 @@ def stay_awake(run_dir: Path, platform: str, on: bool, root: Path = ROOT, runner
 def boot_check(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.run, wait: float = 8.0) -> dict:
     """Gate 3: the installed app starts to its start or login screen without a crash (script part; the executor
     confirms the screen from the accessibility tree)."""
-    _require_android(platform)
+    _require_known(platform)
     session = load_session(run_dir, platform, root)
+    if platform == "ios":
+        return _ios_boot_check(run_dir, session, runner, wait)
     adb = _adb(session, runner)
     app_id = session["build"]["app_id"]
     since = android.device_epoch(adb)
@@ -252,6 +439,44 @@ def boot_check(run_dir: Path, platform: str, root: Path = ROOT, runner=subproces
     return result
 
 
+def _ios_boot_check(run_dir: Path, session: dict, runner, wait: float, target: str = "phone") -> dict:
+    udid, simulator = target_udid(session, target)
+    app_id = session["build"]["app_id"]
+    if simulator:
+        if not ios.sim_pid(runner, udid, app_id):
+            ios.sim_launch(runner, udid, app_id)
+        time.sleep(wait)
+        alive, crash_lines = bool(ios.sim_pid(runner, udid, app_id)), []
+    else:
+        app = next((a for a in ios.apps(runner, udid) if a.get("bundleIdentifier") == app_id), {})
+        url = str(app.get("url") or "")
+        executable = url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".app")
+
+        def running():
+            return any(url and str(p.get("executable", "")).startswith(url) for p in ios.processes(runner, udid))
+        before = {r["name"] for r in ios.crash_reports(runner, udid)}
+        if not running():
+            ios.launch(runner, udid, app_id)
+        time.sleep(wait)
+        alive = running()
+        crash_lines = [r["name"] for r in ios.crash_reports(runner, udid)
+                       if r["name"] not in before and executable and r["name"].startswith(executable)]
+    result = {"platform": "ios", "target": target, "app_id": app_id, "checked_at": iso(), "process_alive": alive,
+              "crash": bool(crash_lines), "crash_lines": crash_lines[:5], "status": "ok" if alive and not crash_lines else "failed"}
+    write_json_atomic(Path(run_dir) / "logs" / f"baseline-boot-ios{'-sim' if simulator else ''}.json", result)
+    return result
+
+
+def sim_boot_check(run_dir: Path, root: Path = ROOT, runner=subprocess.run, wait: float = 8.0) -> dict:
+    """Gate 3 on the simulator of the iOS session (the harness-built app)."""
+    session = load_session(run_dir, "ios", root)
+    sim = session.get("simulator") or {}
+    if not sim.get("build"):
+        raise HarnessError("The simulator has no build of the app yet: python3 qa.py build-sim <run> --install")
+    session = dict(session, build=sim["build"])
+    return _ios_boot_check(run_dir, session, runner, wait, "simulator")
+
+
 # --- evidence helpers (executors save, never read, step screenshots) -----------------------------
 
 def _case_name(run_id: str, case: str, label: str) -> str:
@@ -260,17 +485,22 @@ def _case_name(run_id: str, case: str, label: str) -> str:
     return f"{case}-{run_id}-{label}"
 
 
-def shot(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT, runner=subprocess.run) -> Path:
-    _require_android(platform)
+def shot(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT, runner=subprocess.run,
+         target: str = "phone") -> Path:
+    _require_known(platform)
     session = load_session(run_dir, platform, root)
-    target = Path(run_dir) / "screenshots" / (_case_name(session["run_id"], case, label) + ".png")
-    return android.screencap(_adb(session, runner), target)
+    path = Path(run_dir) / "screenshots" / (_case_name(session["run_id"], case, label) + ".png")
+    if platform == "ios":
+        udid, simulator = target_udid(session, target)
+        return ios.screenshot(runner, udid, path, simulator)
+    return android.screencap(_adb(session, runner), path)
 
 
-def tree(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT, runner=subprocess.run) -> Path:
+def tree(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT, runner=subprocess.run,
+         target: str = "phone") -> Path:
     """Accessibility tree next to a Pass screenshot (brief section 8, gate 27): a11y/<case>-<run>-<label>.json."""
     session = load_session(run_dir, platform, root)
-    name = agent_device_session(session["run_id"], platform)
+    name = agent_device_session(session["run_id"], platform, target)
     proc = runner([AGENT_DEVICE, "snapshot", "--json", "--force-full", "--session", name], capture_output=True, text=True, timeout=90)
     if proc.returncode != 0:
         raise HarnessError(f"agent-device snapshot failed: {(proc.stderr or proc.stdout).strip()[:300]} "
@@ -279,16 +509,17 @@ def tree(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT,
         data = json.loads(proc.stdout)
     except json.JSONDecodeError:
         raise HarnessError("agent-device snapshot did not return JSON") from None
-    target = Path(run_dir) / "a11y" / (_case_name(session["run_id"], case, label) + ".json")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    write_json_atomic(target, {"captured_at": iso(), "case_id": case, "label": label, "tree": data})
-    return target
+    path = Path(run_dir) / "a11y" / (_case_name(session["run_id"], case, label) + ".json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(path, {"captured_at": iso(), "case_id": case, "label": label, "target": target, "tree": data})
+    return path
 
 
-def record(run_dir: Path, platform: str, case: str, action: str, root: Path = ROOT, runner=subprocess.run) -> Path | None:
+def record(run_dir: Path, platform: str, case: str, action: str, root: Path = ROOT, runner=subprocess.run,
+           target_device: str = "phone") -> Path | None:
     """Recording with an absolute path in the run folder, so gesture telemetry never lands in the repo (section 11)."""
     session = load_session(run_dir, platform, root)
-    name = agent_device_session(session["run_id"], platform)
+    name = agent_device_session(session["run_id"], platform, target_device)
     target = (Path(run_dir) / "recordings" / (_case_name(session["run_id"], case, "recording") + ".mp4")).resolve()
     argv = [AGENT_DEVICE, "record", "start", str(target), "--session", name] if action == "start" else \
         [AGENT_DEVICE, "record", "stop", "--session", name]
@@ -302,11 +533,12 @@ def record(run_dir: Path, platform: str, case: str, action: str, root: Path = RO
 
 def release(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.run, force: bool = False) -> dict:
     """Restore what scripts changed, list what still needs the executor or the tester, unlock the device."""
-    from scripts import proxy_ctl, state
+    from scripts import device_conditions, proxy_ctl, state
     session = load_session(run_dir, platform, root)
     if session["released_at"]:
         return session
-    leftovers = []
+    leftovers = device_conditions.restore_all(run_dir, platform, root, runner)
+    session = load_session(run_dir, platform, root)
     if any(s["key"] == "stay_on_while_plugged_in" and not s["restored"] for s in session["settings"]):
         try:
             stay_awake(run_dir, platform, False, root, runner)
@@ -318,12 +550,18 @@ def release(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.r
     if proxy_left:
         leftovers.append(proxy_left)
     for entry in session["settings"]:
-        if not entry["restored"]:
-            leftovers.append(f"{entry['key']}: restore {entry['before']!r} (changed by {entry['by']} to {entry['after']!r})")
+        if not entry["restored"] and not entry["key"].startswith("condition:"):
+            where = f" on the {entry['target']}" if entry.get("target") else ""
+            leftovers.append(f"{entry['key']}{where}: restore {entry['before']!r} (changed by {entry['by']} to {entry['after']!r})")
     if leftovers and not force:
         session["cleanup"] = {"status": "incomplete", "at": iso(), "leftovers": leftovers}
         save_session(run_dir, platform, session, root)
         return session
+    sim = session.get("simulator")
+    if sim:
+        if sim.get("booted_by_run"):
+            ios.sim_shutdown(runner, sim["udid"])  # gate 12: simulators the run started are closed
+        state.unlock_resource(run_dir, f"device:{sim['ref']}", root)
     session["cleanup"] = {"status": "incomplete" if leftovers else "done", "at": iso(), "leftovers": leftovers}
     session["released_at"] = iso()
     save_session(run_dir, platform, session, root)

@@ -28,10 +28,12 @@ def test_device_commands(cli, monkeypatch, capsys):
                                                                    "kind": "physical", "model": "Pixel 7", "os_version": "17"}])
     assert qa.main(["device", "list"]) == 0 and "dev-1 device physical Pixel 7 Android 17" in out(capsys)
     monkeypatch.setattr(android, "list_devices", lambda runner=None: [{"ref": "dev-1", "serial": "S"}])
+    from scripts import ios
+    monkeypatch.setattr(ios, "list_physical", lambda runner=None: [{"ref": "dev-2", "udid": "U", "connected": True}])
     monkeypatch.setattr(devices, "health", lambda *a, **k: {"status": "failed", "checks": [{"name": "battery", "status": "failed",
                                                                                             "detail": "5%", "fix": "charge"}]})
     assert qa.main(["device", "health"]) == 3 and "fix: charge" in out(capsys)
-    monkeypatch.setattr(devices, "reserve", lambda *a: session)
+    monkeypatch.setattr(devices, "reserve", lambda *a, **k: session)
     assert qa.main(["device", "reserve", run, "--platform", "android"]) == 0 and '"device": "dev-1"' in out(capsys)
     monkeypatch.setattr(devices, "release", lambda *a, **k: session)
     assert qa.main(["device", "release", run, "--platform", "android"]) == 0
@@ -39,12 +41,12 @@ def test_device_commands(cli, monkeypatch, capsys):
     assert qa.main(["device", "stay-awake", run, "--platform", "android", "--on"]) == 0
     monkeypatch.setattr(devices, "boot_check", lambda *a: {"status": "failed"})
     assert qa.main(["device", "boot-check", run, "--platform", "android"]) == 3
-    monkeypatch.setattr(devices, "shot", lambda *a: cli / "screenshots/L-aaaa01-x-s1.png")
+    monkeypatch.setattr(devices, "shot", lambda *a, **k: cli / "screenshots/L-aaaa01-x-s1.png")
     assert qa.main(["device", "shot", run, "--platform", "android", "--case", "L-aaaa01", "--label", "s1"]) == 0
     assert out(capsys).strip().endswith("screenshots/L-aaaa01-x-s1.png")
-    monkeypatch.setattr(devices, "tree", lambda *a: cli / "a11y/L-aaaa01-x-pass.json")
+    monkeypatch.setattr(devices, "tree", lambda *a, **k: cli / "a11y/L-aaaa01-x-pass.json")
     assert qa.main(["device", "tree", run, "--platform", "android", "--case", "L-aaaa01", "--label", "pass"]) == 0
-    monkeypatch.setattr(devices, "record", lambda *a: None)
+    monkeypatch.setattr(devices, "record", lambda *a, **k: None)
     assert qa.main(["device", "record", run, "--platform", "android", "--case", "L-aaaa01", "stop"]) == 0
     assert "no recording file" in out(capsys)
     monkeypatch.setattr(proxy_ctl, "set_proxy", lambda *a, **k: {"status": "set"})

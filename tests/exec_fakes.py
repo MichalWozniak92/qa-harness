@@ -207,3 +207,145 @@ class FakeHerdr:
         if cmd[:2] == ["notification", "show"]:
             return done(json.dumps({"result": {"shown": self.shown, "reason": None if self.shown else "no_foreground_client"}}))
         raise AssertionError(f"unexpected herdr call {argv}")
+
+
+UDID = "00008150-000AAAA"
+SIM = "SIM-UDID-1"
+
+
+class FakeIPhone(FakeDevice):
+    """The Android fakes plus one physical iPhone (CoreDevice, libimobiledevice) and one iOS simulator (simctl)."""
+
+    def __init__(self, *args, ios_battery=80, ios_locked=False, connected=True, dev_mode=True, devtools=True,
+                 app_installed=True, sim_state="Shutdown", sim_app=False, runner_app=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.ios_battery, self.ios_locked, self.connected, self.dev_mode = ios_battery, ios_locked, connected, dev_mode
+        self.devtools, self.app_installed, self.sim_state, self.sim_app = devtools, app_installed, sim_state, sim_app
+        self.runner_app = runner_app
+        self.appearance = {"userInterfaceStyle": "light", "textSize": "large"}
+        self.orientation = "portrait"
+        self.sim_ui = {"appearance": "light", "content_size": "large"}
+        self.crashes: list[dict] = []
+        self.running = False
+        self.launch_args: list[list[str]] = []
+
+    def __call__(self, argv, **kwargs):
+        argv = [str(a) for a in argv]
+        if argv[:2] == ["xcrun", "devicectl"]:
+            self.calls.append(argv)
+            return self.devicectl(argv[2:])
+        if argv[:2] == ["xcrun", "simctl"]:
+            self.calls.append(argv)
+            return self.simctl(argv[2:])
+        if argv[0] == "ideviceinfo":
+            self.calls.append(argv)
+            domain = argv[argv.index("-q") + 1]
+            if domain == "com.apple.mobile.battery":
+                return done(f"BatteryCurrentCapacity: {self.ios_battery}\nBatteryIsCharging: true\nExternalConnected: true\n")
+            return done("AmountDataAvailable: 188600549376\nTotalDiskCapacity: 256000000000\n")
+        if argv[0].endswith("DevToolsSecurity"):
+            self.calls.append(argv)
+            return done("Developer mode is currently " + ("enabled.\n" if self.devtools else "disabled.\n"))
+        return super().__call__(argv, **kwargs)
+
+    def _json(self, result):
+        return done(json.dumps({"info": {"outcome": "success"}, "result": result}))
+
+    def devicectl(self, args):
+        if args[:2] == ["list", "devices"]:
+            return self._json({"devices": [{
+                "identifier": "CORE-1",
+                "connectionProperties": {"pairingState": "paired", "tunnelState": "connected" if self.connected else "unavailable",
+                                         "transportType": "wired"},
+                "deviceProperties": {"name": "iPhone 17 #2", "osVersionNumber": "27.2",
+                                     "developerModeStatus": "enabled" if self.dev_mode else "disabled", "ddiServicesAvailable": True},
+                "hardwareProperties": {"reality": "physical", "platform": "iOS", "udid": UDID, "marketingName": "iPhone 17"}},
+                {"identifier": "SIMX", "connectionProperties": {}, "deviceProperties": {},
+                 "hardwareProperties": {"reality": "simulated", "platform": "iOS", "udid": "X"}}]})
+        sub = args[:3]
+        if sub == ["device", "info", "lockState"]:
+            return self._json({"passcodeRequired": self.ios_locked, "unlockedSinceBoot": True})
+        if sub == ["device", "info", "apps"]:
+            apps = ([{"bundleIdentifier": "pl.example.runner.uitests.xctrunner", "version": "1.0", "bundleVersion": "1"}]
+                    if self.runner_app else [])
+            if self.app_installed:
+                apps.append({"bundleIdentifier": "com.fixture.shop.staging", "version": "1.0.1", "bundleVersion": "22",
+                             "builtByDeveloper": True, "url": "file:///private/var/containers/Bundle/Application/AB/Runner.app/"})
+            return self._json({"apps": apps})
+        if sub == ["device", "info", "appearance"]:
+            return self._json(dict(self.appearance))
+        if sub == ["device", "info", "processes"]:
+            procs = [{"processIdentifier": 1, "executable": "file:///usr/libexec/backboardd"}]
+            if self.running:
+                procs.append({"processIdentifier": 77, "executable": "file:///private/var/containers/Bundle/Application/AB/Runner.app/Runner"})
+            return self._json({"runningProcesses": procs})
+        if sub == ["device", "info", "files"]:
+            return self._json({"files": [{"name": c["name"], "relativePath": c["name"], "metadata": {"lastModDate": c["at"], "size": 10},
+                                          "resources": {"isDirectory": False}} for c in self.crashes]})
+        if sub == ["device", "process", "launch"]:
+            self.running = True
+            if getattr(self, "crash_on_launch", False):
+                self.crashes.append({"name": "Runner-2026-12-01-100000.ips", "at": "2026-12-01T10:00:00Z"})
+            self.launch_args.append(args[args.index("--terminate-existing") + 4:])
+            return self._json({"process": {"processIdentifier": 77}})
+        if sub == ["device", "settings", "appearance"]:
+            if "--mode" in args:
+                self.appearance["userInterfaceStyle"] = args[args.index("--mode") + 1]
+            if "--text-size" in args:
+                words = args[args.index("--text-size") + 1].split("-")
+                self.appearance["textSize"] = words[0] + "".join(w.title() for w in words[1:])
+            return self._json({})
+        if sub == ["device", "orientation", "get"]:
+            return self._json({"deviceOrientation": "faceUp", "deviceOrientationNonFlat": self.orientation})
+        if sub == ["device", "orientation", "set"]:
+            self.orientation = args[-1]
+            return self._json({})
+        if sub == ["device", "capture", "screenshot"]:
+            Path(args[args.index("--destination") + 1]).write_bytes(PNG)
+            return self._json({})
+        if sub == ["device", "copy", "from"]:
+            Path(args[args.index("--destination") + 1]).write_text("{\"crash\": true}")
+            return self._json({})
+        raise AssertionError(f"unexpected devicectl {args}")
+
+    def simctl(self, args):
+        if args[:3] == ["list", "devices", "available"]:
+            return done(json.dumps({"devices": {
+                "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
+                    {"udid": SIM, "name": "iPhone 17", "state": self.sim_state, "isAvailable": True},
+                    {"udid": "SIM-OLD", "name": "iPad Air", "state": "Shutdown", "isAvailable": True}],
+                "com.apple.CoreSimulator.SimRuntime.iOS-18-0": [
+                    {"udid": "SIM-18", "name": "iPhone 15", "state": "Shutdown", "isAvailable": True}],
+                "com.apple.CoreSimulator.SimRuntime.watchOS-11-0": [{"udid": "W", "name": "Watch", "state": "Shutdown"}]}}))
+        if args[0] == "bootstatus":
+            self.sim_state = "Booted"
+            return done("Device already booted\n")
+        if args[0] == "shutdown":
+            self.sim_state = "Shutdown"
+            return done()
+        if args[0] == "install":
+            self.sim_app = True
+            return done()
+        if args[0] == "appinfo":
+            if not self.sim_app:
+                return done("", 0, "")
+            return done('{\n    CFBundleIdentifier = "com.fixture.shop.staging";\n    CFBundleShortVersionString = "1.0.1";\n'
+                        '    CFBundleVersion = 22;\n    Path = "/tmp/Runner.app";\n}\n')
+        if args[0] == "ui":
+            if len(args) == 3:
+                return done(self.sim_ui[args[2]] + "\n")
+            self.sim_ui[args[2]] = args[3]
+            return done()
+        if args[:2] == ["io", args[1]] and args[2] == "screenshot":
+            Path(args[3]).write_bytes(PNG)
+            return done()
+        if args[0] == "launch":
+            self.running = True
+            self.launch_args.append(args[4:])
+            return done("com.fixture.shop.staging: 88\n")
+        if args[:3] == ["spawn", SIM, "launchctl"]:
+            line = "88\t0\tUIKitApplication:com.fixture.shop.staging[1a2b][rb-legacy]\n" if self.running else ""
+            return done("PID\tStatus\tLabel\n" + line)
+        if args[:3] == ["spawn", SIM, "log"]:
+            return done('{"eventMessage":"start","timestamp":"2026-12-01 10:00:01.000000+0100"}\n')
+        raise AssertionError(f"unexpected simctl {args}")

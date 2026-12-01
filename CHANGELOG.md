@@ -4,6 +4,18 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.4.0 (in progress, build step 4: second executor and the API in parallel)
+
+- iOS devices: the physical iPhone through CoreDevice and libimobiledevice (`scripts/ios.py`), health (gate 28),
+  reservation with a simulator next to the phone, baseline boot on both, evidence, release that shuts down a simulator
+  the run booted (gate 12).
+- `device_conditions.py` (`qa.py device condition`): airplane mode, dark mode, text size, rotation, app language and slow
+  network on Android, the iPhone and the simulator, before and after in the device session, restored at release.
+- `build_sim.py` (`qa.py build-sim`): the simulator build of the commit under test from the application repository in a
+  worktree, with ignored environment files from the working copy or the committed template, cached per commit and
+  recorded in `build-provenance.json`.
+- iOS proxy: the iPhone's Wi-Fi proxy and the application's debug menu proxy are confirmed by the executor.
+
 ## 0.3.4 (2026-12-01, build step 3 closure)
 
 Defects of the first real execution that 0.2.7 left open:

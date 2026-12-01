@@ -97,6 +97,73 @@
           },
           "label": {
             "type": "string"
+          },
+          "simulator_build": {
+            "description": "iOS: the simulator build made by the harness from the commit under test (build_sim.py, rule 12)",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "commit",
+              "built_at",
+              "status"
+            ],
+            "properties": {
+              "commit": {
+                "type": "string"
+              },
+              "built_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "recorded_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "build_number": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "env_files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "path",
+                    "source"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "matches_installed": {
+                "type": "boolean",
+                "description": "version and build number equal those of the build on the iPhone"
+              },
+              "status": {
+                "enum": [
+                  "installed",
+                  "failed"
+                ]
+              },
+              "note": {
+                "type": "string"
+              }
+            }
           }
         }
       }

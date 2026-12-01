@@ -173,6 +173,9 @@
         "read_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "path": {
+          "type": "string"
         }
       }
     },
@@ -343,6 +346,13 @@
           },
           "note": {
             "type": "string"
+          },
+          "target": {
+            "enum": [
+              "phone",
+              "simulator"
+            ],
+            "description": "iOS: the phone or the simulator of the session (default phone)"
           }
         }
       }
@@ -377,6 +387,103 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "simulator": {
+      "description": "iOS: the simulator reserved next to the iPhone for cases with automation (brief section 8, build step 4)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "udid",
+        "name",
+        "os_version",
+        "booted_by_run",
+        "build"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "pattern": "^dev-[0-9a-f]{6}$"
+        },
+        "udid": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "os_version": {
+          "type": "string"
+        },
+        "booted_by_run": {
+          "type": "boolean"
+        },
+        "build": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "app_id"
+              ],
+              "properties": {
+                "app_id": {
+                  "type": "string"
+                },
+                "version_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "installed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "updated_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "debuggable": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "read_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "path": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        "build_source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "harness build of the commit under test (build_sim.py) or null"
+        },
+        "agent_device_session": {
+          "type": "string"
         }
       }
     }

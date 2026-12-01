@@ -196,7 +196,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
             b["status"] == "done" for b in same if b["number"] < batch["number"]),
         "cleanup": batch["executor"] != "exec-manual" and bool(agent_batches) and agent_batches[-1]["id"] == batch_id,
         "proxy": {"method": proxy["method"], "target": proxy.get("target"),
-                  "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target")) if proxy["method"] == "app_debug_menu" else None},
+                  "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target"), proxy["method"])
+                  if proxy_ctl.executor_confirms(batch["platform"], proxy["method"]) else None},
         "accounts": [], "notes": list(notes or []),
         "previous_result": previous["result"] if previous else None,
         "run_path": _run_path(run_dir, root),

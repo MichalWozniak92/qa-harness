@@ -274,7 +274,19 @@ def check_devices(data: dict | None, modules: list[str], runner=subprocess.run) 
                 ", ".join(f"{c['name']} {c['detail']}" for c in health["checks"])
             results.append(("FAIL" if failed else "OK", f"device {device['ref']} ({device['model'] or device['kind']})", detail))
     if "mobile-ios" in modules:
-        results.append(("WARN", "iOS device health", "checked when the iOS executor arrives (build step 4)"))
+        from scripts import ios
+        try:
+            phones = [d for d in ios.list_physical(runner) if d["connected"]]
+        except HarnessError as exc:
+            return results + [("FAIL", "iOS devices", str(exc))]
+        if not phones:
+            results.append(("WARN", "iOS devices", "no iPhone connected; connect the test iPhone before a run (gate 28)"))
+        for phone in phones:
+            health = devices.ios_health(phone["udid"], data or {}, runner)
+            failed = [c for c in health["checks"] if c["status"] == "failed"]
+            detail = "; ".join(f"{c['name']}: {c['detail']} -> {c.get('fix', '')}" for c in failed) or \
+                ", ".join(f"{c['name']} {c['detail']}" for c in health["checks"])
+            results.append(("FAIL" if failed else "OK", f"device {phone['ref']} ({phone['model']})", detail))
     return results
 
 
