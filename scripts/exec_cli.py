@@ -248,7 +248,8 @@ def cmd_collect(args) -> int:
         _print(collect_artifacts.prune(run_dir, args.case, args.platform, args.status or "", args.evidence or [],
                                        args.keep_all, data.get("artifact_keep_on_pass", "critical")))
         return 0
-    summary = collect_artifacts.collect(run_dir, args.case, args.platform, args.start, args.end, args.status, ROOT)
+    summary = collect_artifacts.collect(run_dir, args.case, args.platform, args.start, args.end, args.status, ROOT,
+                                        target=args.target)
     _print({"summary": f"artifacts/{args.case}/collector-summary.json", "crash": summary["crash"],
             "error_lines": len(summary["error_lines"]), "files": len(summary["files"]), "flows": summary["flows"].get("count", 0)})
     return 0
@@ -473,6 +474,7 @@ def register(sub) -> None:
     s.add_argument("run"); s.add_argument("--case", required=True); s.add_argument("--platform", required=True)
     s.add_argument("--start"); s.add_argument("--end"); s.add_argument("--status")
     s.add_argument("--prune", action="store_true"); s.add_argument("--evidence", action="append"); s.add_argument("--keep-all", action="store_true")
+    s.add_argument("--target", choices=["phone", "simulator"], default="phone", help="iOS: the iPhone or the simulator")
     s.set_defaults(handler=cmd_collect)
 
     s = sub.add_parser("envcheck", help="Gate 31: environment services and test accounts before the first batch")

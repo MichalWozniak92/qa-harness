@@ -85,7 +85,7 @@ def test_exec_herdr_and_other_commands(cli, monkeypatch, capsys):
     assert qa.main(["stop", run]) == 3 and "LEFT FOR THE TESTER: x" in out(capsys)
     monkeypatch.setattr(run_control, "cleanup_check", lambda *a: [])
     assert qa.main(["cleanup-check", run]) == 0 and "cleanup complete" in out(capsys)
-    monkeypatch.setattr(collect_artifacts, "collect", lambda *a: {"crash": False, "error_lines": [], "files": [], "flows": {}})
+    monkeypatch.setattr(collect_artifacts, "collect", lambda *a, **k: {"crash": False, "error_lines": [], "files": [], "flows": {}})
     assert qa.main(["collect", run, "--case", "L-aaaa01", "--platform", "android", "--start", "s", "--end", "e"]) == 0
     monkeypatch.setattr(collect_artifacts, "prune", lambda *a: {"kept": "all"})
     assert qa.main(["collect", run, "--case", "L-aaaa01", "--platform", "android", "--prune", "--status", "PASS"]) == 0

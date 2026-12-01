@@ -101,7 +101,8 @@ expectation (rule 63).
      --type <type> --case <id> --state created --id <app id>` with the marker `qa-<run_id>` in a free-text field when
      the app allows it (rule 60). An account preference or debug switch: `python3 qa.py device note <run> --platform
      <platform> --key <name> --before <v> --after <v>`, and restore it before the batch ends unless the next case needs it.
-   - `python3 qa.py collect <run> --case <id> --platform <platform> --start <start> --end <end> --status <status>`. On
+   - `python3 qa.py collect <run> --case <id> --platform <platform> --start <start> --end <end> --status <status>`
+     (`--target simulator` for a case on the simulator). On
      FAIL read `artifacts/<id>/collector-summary.json` (crash, app frames, error lines), never the raw logs.
    - Write the result file now (Write tool), with this case added.
 4. **Limits.** When a hook says the batch limit or the context threshold is reached, finish only the current case,

@@ -243,6 +243,9 @@ class FakeIPhone(FakeDevice):
             if domain == "com.apple.mobile.battery":
                 return done(f"BatteryCurrentCapacity: {self.ios_battery}\nBatteryIsCharging: true\nExternalConnected: true\n")
             return done("AmountDataAvailable: 188600549376\nTotalDiskCapacity: 256000000000\n")
+        if argv[0] == "idevicesyslog":
+            self.calls.append(argv)
+            return done("", 1, "no archive")  # the collector notes it and goes on
         if argv[0].endswith("DevToolsSecurity"):
             self.calls.append(argv)
             return done("Developer mode is currently " + ("enabled.\n" if self.devtools else "disabled.\n"))

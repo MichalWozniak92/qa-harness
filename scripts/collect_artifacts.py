@@ -13,12 +13,16 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
+import tarfile
+import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from scripts import android, devices, profile as profile_mod
+from scripts import android, devices, ios, profile as profile_mod
 from scripts.common import ROOT, HarnessError, iso, parse_iso, read_json, write_json_atomic
 from scripts.jsonschema_lite import validate
 from scripts.sanitize import SENSITIVE_KEYS
@@ -145,8 +149,81 @@ def _evidence_files(run_dir: Path, case_id: str) -> list[dict]:
     return files
 
 
+def _local(ts: float) -> str:
+    """`log show` takes local wall-clock times."""
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _keep_ios_line(entry: dict, executable: str, app_id: str) -> bool:
+    image = str(entry.get("processImagePath", ""))
+    text = str(entry.get("eventMessage", ""))
+    own = bool(executable) and image.rsplit("/", 1)[-1] == executable
+    return own or app_id in text or (entry.get("messageType") in {"Error", "Fault"} and app_id in image)
+
+
+def _ios_logs(run_dir: Path, folder: Path, session: dict, target: str, start_ts: float, end_ts: float, runner) -> dict:
+    """iOS window logs (build step 4): the simulator's `log show`; for the iPhone a log archive of the window fetched
+    after the fact (`idevicesyslog archive --start-time`, about 10 s), read with `log show` and deleted; only lines of the
+    app's process (or naming the app) are kept. Crash reports (.ips) of the window are copied."""
+    udid, simulator = devices.target_udid(session, target)
+    app_id = session["build"]["app_id"]
+    notes = []
+    if simulator:
+        info = ios.sim_build_info(runner, udid, app_id)
+        executable = Path(info.get("path") or "").stem
+        raw = ios.sim_log_show(runner, udid, _local(start_ts), _local(end_ts))
+    else:
+        app = next((a for a in ios.apps(runner, udid) if a.get("bundleIdentifier") == app_id), {})
+        executable = str(app.get("url") or "").rstrip("/").rsplit("/", 1)[-1].removesuffix(".app")
+        work = Path(tempfile.mkdtemp(prefix="qa-ioslog-", dir=folder))
+        try:
+            archive = work / "window.tar"
+            ios.run(runner, ["idevicesyslog", "-u", udid, "archive", str(archive), "--start-time", str(int(start_ts))],
+                    timeout=180, check=False)
+            raw = ""
+            if archive.is_file():
+                bundle = work / "window.logarchive"
+                bundle.mkdir()
+                with tarfile.open(archive) as tar:
+                    tar.extractall(bundle, filter="data")
+                raw = ios.run(runner, ["/usr/bin/log", "show", str(bundle), "--style", "ndjson", "--start", _local(start_ts),
+                                       "--end", _local(end_ts)], timeout=300, check=False)
+            else:
+                notes.append("the iPhone gave no log archive for the window (idevicesyslog archive)")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)  # hundreds of MB; only the filtered lines stay
+    kept = []
+    for line in raw.splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and _keep_ios_line(entry, executable, app_id):
+            kept.append(f"{entry.get('timestamp', '')} {entry.get('messageType', '')} "
+                        f"{str(entry.get('processImagePath', '')).rsplit('/', 1)[-1]}: {entry.get('eventMessage', '')}")
+    name = "simulator-log.txt" if simulator else "device-log.txt"
+    (folder / name).write_text("\n".join(kept) + "\n", encoding="utf-8")
+    crashes = []
+    if simulator:
+        for report in sorted(ios.sim_crash_dir().glob(f"{executable}*.ips")) if executable else []:
+            if start_ts <= report.stat().st_mtime <= end_ts:
+                shutil.copyfile(report, folder / report.name)
+                crashes.append(report.name)
+    else:
+        for report in ios.crash_reports(runner, udid):
+            modified = report.get("modified")
+            if executable and report["name"].startswith(executable) and modified and \
+                    start_ts <= parse_iso(modified).timestamp() <= end_ts:
+                ios.copy_crash(runner, udid, report["name"], folder / Path(report["name"]).name)
+                crashes.append(Path(report["name"]).name)
+    error_lines = [{"file": f"artifacts/{folder.name}/{name}", "line": n, "text": line.strip()[:240]}
+                   for n, line in enumerate(kept, 1) if re.search(r"\b(Error|Fault)\b|Exception|fatal", line)][:40]
+    return {"crash": bool(crashes), "crashes": crashes, "error_lines": error_lines, "notes": notes,
+            "frames": [line[:300] for line in kept if re.search(r"#\d+\s+.*package:(?!flutter/)", line)][:30]}
+
+
 def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, status: str | None = None, root: Path = ROOT,
-            runner=subprocess.run, mcp_factory=None, margin: float = 5.0) -> dict:
+            runner=subprocess.run, mcp_factory=None, margin: float = 5.0, target: str = "phone") -> dict:
     run_dir = Path(run_dir)
     if not re.fullmatch(r"L-[0-9a-f]{6,12}", case_id):
         raise HarnessError("collect needs a local case ID L-<hex>")
@@ -174,7 +251,9 @@ def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, st
         if abs(offset) > 120:
             notes.append(f"device clock differs from the Mac by {offset:.0f} s; the window was shifted")
     else:
-        notes.append("iOS log collection arrives with the iOS executor (build step 4)")
+        got = _ios_logs(run_dir, folder, session, target, start_ts, end_ts, runner)
+        crash, error_lines, frames = got["crash"], got["error_lines"], got["frames"]
+        notes += got["notes"] + ([f"crash reports: {', '.join(got['crashes'])}"] if got["crashes"] else [])
     proxy = session["proxy"]
     flows = {"exported": False, "count": 0, "hosts": [], "note": "proxy not set for this run"}
     if proxy["method"] == "app_debug_menu":

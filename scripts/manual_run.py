@@ -11,10 +11,11 @@ subtype no_evidence (rule 2). The result `results/exec-manual-<platform>-b<n>.js
 """
 from __future__ import annotations
 
+import signal
 import subprocess
 from pathlib import Path
 
-from scripts import android, devices, exec_queue
+from scripts import android, devices, exec_queue, ios
 from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
 from scripts.jsonschema_lite import validate
 
@@ -47,6 +48,31 @@ class Recorder:
         return self.local if self.local.is_file() else None
 
 
+class IosRecorder:
+    """Recording of the iPhone screen through CoreDevice (`devicectl device capture screen-record`), stopped with SIGINT
+    so the file is finalised; written straight into the run folder (build step 4)."""
+
+    def __init__(self, udid: str, run_dir: Path, run_id: str, case_id: str, popen=subprocess.Popen):
+        self.udid, self.popen = udid, popen
+        self.local = Path(run_dir) / "recordings" / f"{case_id}-{run_id}-manual.mp4"
+        self.process = None
+
+    def start(self) -> None:
+        self.local.parent.mkdir(parents=True, exist_ok=True)
+        self.process = self.popen(ios.record_argv(self.udid, self.local), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def stop(self) -> Path | None:
+        if self.process is None:
+            return None
+        self.process.send_signal(signal.SIGINT)
+        try:
+            self.process.wait(timeout=30)
+        except Exception:  # noqa: BLE001 - a stuck recorder must not lose the case
+            self.process.kill()
+        self.process = None
+        return self.local if self.local.is_file() else None
+
+
 def _ask(prompt_fn, text: str) -> str:
     return (prompt_fn(text) or "").strip()
 
@@ -61,7 +87,7 @@ def run(run_dir: Path, batch_id: str, root: Path = ROOT, prompt_fn=input, out=pr
         raise HarnessError(f"{batch_id} is not an ordered exec-manual batch")
     order = exec_queue.order_json(run_dir, batch["order"])
     session = devices.load_session(run_dir, order["platform"], root)
-    adb = android.Adb(session["device"]["serial"], runner)
+    adb = android.Adb(session["device"]["serial"], runner) if order["platform"] == "android" else None
     result_path = run_dir / order["result_path"]
     result = read_json(result_path) if result_path.is_file() else {
         "schema_version": 1, "run_id": order["run_id"], "batch": order["batch"], "executor": "exec-manual",
@@ -71,7 +97,7 @@ def run(run_dir: Path, batch_id: str, root: Path = ROOT, prompt_fn=input, out=pr
     done = {c["id"] for c in result["cases"]}
     schema = read_json(Path(root) / "config/exec-result.schema.json")
     out(f"Tester batch {batch_id}: {len(order['cases'])} cases on {session['device']['model']} "
-        f"(Android {session['device']['os_version']}), build {order['build']}.")
+        f"({'iOS' if order['platform'] == 'ios' else 'Android'} {session['device']['os_version']}), build {order['build']}.")
     out("For each case: prepare the preconditions, do the steps on the phone, then answer after '>' with one letter. "
         "Evidence first (c screenshot, r recording), then the verdict (p, f, b, s). A PASS without evidence becomes "
         "INCONCLUSIVE. " + HELP)
@@ -92,7 +118,8 @@ def run(run_dir: Path, batch_id: str, root: Path = ROOT, prompt_fn=input, out=pr
         out(f"Expected: {case['expected']}")
         out("Pass/Fail: PASS when the expected result is visible; FAIL otherwise. " + HELP)
         start, evidence, notes, shots = iso(), [], [], 0
-        recorder = Recorder(adb, run_dir, order["run_id"], case["id"], popen)
+        recorder = Recorder(adb, run_dir, order["run_id"], case["id"], popen) if adb else \
+            IosRecorder(session["device"]["serial"], run_dir, order["run_id"], case["id"], popen)
         status = subtype = reason = unblock = None
         while status is None:
             answer = _ask(prompt_fn, "> ").lower()[:1]

@@ -2,10 +2,11 @@
 conditions on Android, iPhone and simulator, iOS proxy and release (gate 12). No device: FakeIPhone answers."""
 import json
 import subprocess
+import time
 
 import pytest
 
-from exec_fakes import SIM, UDID, FakeIPhone, done
+from exec_fakes import SIM, UDID, FakeIPhone, FakeMCP, done
 from scripts import device_conditions, devices, ios, proxy_ctl, state
 from scripts.common import HarnessError
 
@@ -249,3 +250,82 @@ def test_debug_menu_proxy_on_ios(exec_run, deployed):
     devices.reserve(exec_run, "ios", None, deployed, fake)
     proxy = proxy_ctl.set_proxy(exec_run, "ios", deployed, fake)
     assert proxy["method"] == "app_debug_menu" and "tap the debug button" in proxy["note"]
+
+
+def test_collector_on_the_iphone_and_the_simulator(exec_run, deployed, monkeypatch, tmp_path):
+    import io
+    import tarfile
+    from scripts import collect_artifacts
+    fake = FakeIPhone(sim_state="Booted", sim_app=True)
+    devices.reserve(exec_run, "ios", None, deployed, fake, simulator=True)
+    lines = [json.dumps({"timestamp": "2026-12-01 10:00:01", "messageType": "Error", "eventMessage": "Exception: boom",
+                         "processImagePath": "/private/var/containers/Bundle/Application/AB/Runner.app/Runner"}),
+             json.dumps({"timestamp": "2026-12-01 10:00:02", "messageType": "Default", "eventMessage": "noise",
+                         "processImagePath": "/usr/libexec/locationd"})]
+
+    class WithLogs(FakeIPhone):
+        def __call__(self, argv, **kwargs):
+            argv = [str(a) for a in argv]
+            if argv[0] == "idevicesyslog":
+                with tarfile.open(argv[argv.index("archive") + 1], "w") as tar:
+                    data = b"<plist/>"
+                    info = tarfile.TarInfo("Info.plist")
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+                return done()
+            if argv[0] == "/usr/bin/log":
+                return done("\n".join(lines) + "\nnot json\n")
+            if argv[:3] == ["xcrun", "simctl", "spawn"] and "log" in argv:
+                return done("\n".join(lines) + "\n")
+            return fake(argv, **kwargs)
+    runner = WithLogs()
+    now = time.time()
+    fake.crashes.append({"name": "Runner-2026-12-01.ips", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))})
+    start = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 30))
+    end = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 30))
+    summary = collect_artifacts.collect(exec_run, "L-aaaa01", "ios", start, end, "FAIL", deployed, runner, FakeMCP())
+    assert summary["crash"] and summary["error_lines"][0]["text"].endswith("Exception: boom")
+    assert (exec_run / "artifacts/L-aaaa01/device-log.txt").read_text().count("\n") == 1
+    assert (exec_run / "artifacts/L-aaaa01/Runner-2026-12-01.ips").is_file()
+    assert not [p for p in (exec_run / "artifacts/L-aaaa01").iterdir() if p.name.startswith("qa-ioslog-")]
+    monkeypatch.setattr(ios, "sim_crash_dir", lambda: tmp_path)
+    (tmp_path / "Runner-sim.ips").write_text("{}")
+    sim = collect_artifacts.collect(exec_run, "L-aaaa02", "ios", start, end, "FAIL", deployed, runner, FakeMCP(), target="simulator")
+    assert sim["crash"] and (exec_run / "artifacts/L-aaaa02/simulator-log.txt").is_file()
+
+
+def test_manual_run_on_the_iphone_records_through_coredevice(exec_run, deployed):
+    from scripts import exec_queue, manual_run
+
+    class Proc:
+        def __init__(self, argv, **kwargs):
+            self.argv = argv
+            Path(argv[argv.index("--destination") + 1]).write_bytes(b"mp4")
+
+        def send_signal(self, sig):
+            self.sig = sig
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            pass
+    from pathlib import Path
+    plan = state.load(exec_run, "plan.json", deployed)
+    run = state.load(exec_run, "run.json", deployed)
+    run["platforms"] = ["ios", "android"]
+    state.save(exec_run, "run.json", run, deployed)
+    fake = FakeIPhone()
+    devices.reserve(exec_run, "ios", None, deployed, fake)
+    queue = exec_queue.build_queue(exec_run, deployed, ["ios"])
+    for batch in queue:
+        if batch["executor"] != "exec-manual":
+            state.update_batch(exec_run, batch["id"], {"status": "done"}, deployed)
+    manual = next(b for b in queue if b["executor"] == "exec-manual")
+    exec_queue.write_order(exec_run, manual["id"], deployed)
+    answers = iter(["r", "r", "c", "p"])
+    out = []
+    result = manual_run.run(exec_run, manual["id"], deployed, prompt_fn=lambda text: next(answers), out=out.append,
+                            runner=fake, popen=Proc)
+    assert result["cases"][0]["status"] == "PASS" and len(result["cases"][0]["evidence"]) == 2
+    assert any("(iOS 27.2)" in line for line in out) and plan["cases"]
