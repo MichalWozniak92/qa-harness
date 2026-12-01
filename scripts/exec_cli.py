@@ -370,7 +370,8 @@ def register(sub) -> None:
     for name in ("check", "setup"):
         o = ops.add_parser(name); o.add_argument("run"); o.add_argument("--case", required=True)
         o.add_argument("--platform", required=True); o.add_argument("--account")
-        o.add_argument("--ui-step-at", help="time of the UI step (default: now)")
+        o.add_argument("--ui-step-at", help="start of the case or time of the UI step (default: the running batch's start, "
+                                            "at most 15 minutes back)")
     o = ops.add_parser("restore"); o.add_argument("run"); o.add_argument("--account", required=True); o.add_argument("--platform")
     s.set_defaults(handler=cmd_api)
 

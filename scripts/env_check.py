@@ -32,8 +32,9 @@ TIMEOUT = 10
 
 
 def direct_opener() -> urllib.request.OpenerDirector:
-    """An opener without proxies: neither the environment nor the macOS system proxy settings apply."""
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    """An opener without proxies (common.direct_opener)."""
+    from scripts.common import direct_opener as shared
+    return shared()
 
 
 def http_get(url: str, headers: dict | None = None, timeout: float = TIMEOUT) -> int:

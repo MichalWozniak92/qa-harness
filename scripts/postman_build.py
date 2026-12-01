@@ -193,7 +193,8 @@ def from_har(entries: list[dict], host: str, keep_headers: set[str], rules: dict
             built["url"]["variable"] = [{"key": "id", "value": ""}]
         if any(h.get("name", "").lower() == "authorization" for h in request.get("headers") or []):
             built["auth"] = {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]}
-        text = (request.get("postData") or {}).get("text")
+        from scripts.collect_artifacts import body_text
+        text = body_text(request.get("postData") or {})
         if text:
             try:
                 body = json.dumps(redact(json.loads(text), redact_keys or []), indent=2, ensure_ascii=False)

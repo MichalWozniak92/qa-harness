@@ -16,7 +16,7 @@ import urllib.request
 from typing import Callable, Iterator
 
 from scripts import keychain
-from scripts.common import HarnessError
+from scripts.common import HarnessError, direct_opener
 
 GATEWAY = "https://api.atlassian.com/ex/jira/{cloud_id}"
 READ_POSTS = {"/rest/api/3/search/jql", "/rest/api/3/search/approximate-count", "/rest/api/3/changelog/bulkfetch"}
@@ -34,7 +34,7 @@ class Response:
 def urllib_transport(method: str, url: str, headers: dict, body: bytes | None, timeout: float) -> Response:
     request = urllib.request.Request(url, data=body, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as handle:
+        with direct_opener().open(request, timeout=timeout) as handle:
             return Response(handle.status, handle.read(), dict(handle.headers))
     except urllib.error.HTTPError as exc:
         return Response(exc.code, exc.read() or b"", dict(exc.headers or {}))

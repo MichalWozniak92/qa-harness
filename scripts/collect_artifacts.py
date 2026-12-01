@@ -11,6 +11,7 @@ everything for P0 and critical-path cases and only the executor's evidence for t
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import shutil
@@ -68,8 +69,31 @@ def _app_frames(lines: list[str], app_id: str) -> list[str]:
     return frames[:30]
 
 
+BODY_TOKEN = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{16,})")
+
+
+def body_text(part: dict) -> str | None:
+    """The body of a HAR request or response as text. Proxyman exports bodies base64-encoded (`encoding: base64`, build
+    step 4 demo); binary bodies that are not UTF-8 stay None."""
+    text = part.get("text")
+    if not isinstance(text, str):
+        return None
+    if part.get("encoding") == "base64":
+        try:
+            return base64.b64decode(text, validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return None
+    return text
+
+
+def _clean(text: str) -> str:
+    return BODY_TOKEN.sub("[REDACTED]", JSON_SECRET.sub(r'\1"[REDACTED]"', text))
+
+
 def sanitize_har(path: Path) -> int:
-    """Remove credentials from an exported HAR: secret headers, query values and JSON fields named like secrets."""
+    """Remove credentials from an exported HAR: secret headers, cookies, query values, JSON fields named like secrets and
+    tokens anywhere in a body. Base64 bodies are decoded first and stored as text (a regex on base64 finds nothing, so
+    before build step 4 response bodies were stored unmasked); binary bodies keep their encoding."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     entries = (data.get("log") or {}).get("entries") or []
     for entry in entries:
@@ -84,9 +108,14 @@ def sanitize_har(path: Path) -> int:
             for item in part.get("queryString") or []:
                 if re.fullmatch(SENSITIVE_KEYS + r"[A-Za-z_]*", item.get("name", ""), re.I):
                     item["value"] = "[REDACTED]"
-            content = part.get("content") or part.get("postData") or {}
-            if isinstance(content.get("text"), str):
-                content["text"] = JSON_SECRET.sub(r'\1"[REDACTED]"', content["text"])
+            for content in (part.get("content"), part.get("postData")):
+                if not isinstance(content, dict):
+                    continue
+                text = body_text(content)
+                if text is None:
+                    continue
+                content["text"] = _clean(text)
+                content.pop("encoding", None)
         url = (entry.get("request") or {}).get("url", "")
         entry.setdefault("request", {})["url"] = re.sub(rf"([?&]{SENSITIVE_KEYS}[A-Za-z_]*=)[^&]*", r"\1[REDACTED]", url, flags=re.I)
     Path(path).write_text(json.dumps(data), encoding="utf-8")

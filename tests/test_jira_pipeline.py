@@ -185,12 +185,15 @@ def test_urllib_transport_maps_errors(monkeypatch):
 
     def raise_http(*a, **k):
         raise urllib.error.HTTPError("https://x", 403, "no", {}, None)
-    monkeypatch.setattr(jira_api.urllib.request, "urlopen", raise_http)
+    class Opener:  # the client opens URLs without the system proxy (build step 4)
+        def __init__(self, fn):
+            self.open = fn
+    monkeypatch.setattr(jira_api, "direct_opener", lambda: Opener(raise_http))
     assert jira_api.urllib_transport("GET", "https://x", {}, None, 1).status == 403
 
     def raise_url(*a, **k):
         raise urllib.error.URLError("offline")
-    monkeypatch.setattr(jira_api.urllib.request, "urlopen", raise_url)
+    monkeypatch.setattr(jira_api, "direct_opener", lambda: Opener(raise_url))
     with pytest.raises(HarnessError, match="not reachable"):
         jira_api.urllib_transport("GET", "https://x", {}, None, 1)
 
@@ -206,7 +209,7 @@ def test_urllib_transport_maps_errors(monkeypatch):
 
         def __exit__(self, *a):
             return False
-    monkeypatch.setattr(jira_api.urllib.request, "urlopen", lambda *a, **k: Handle())
+    monkeypatch.setattr(jira_api, "direct_opener", lambda: Opener(lambda *a, **k: Handle()))
     response = jira_api.urllib_transport("GET", "https://x", {}, None, 1)
     assert response.status == 200 and response.json() == {} and jira_api.Response(200, b"", {}).json() is None
 

@@ -78,7 +78,8 @@ expectation (rule 63).
      For PASS also `python3 qa.py device tree <run> --platform <platform> --case <id> --label pass` and
      `python3 qa.py device shot ... --label pass`; both go into evidence (gate 27 checks them in build step 5).
    - **State check (`ui+state`, rule 59).** Right after the UI step the order names, run `python3 qa.py api check <run>
-     --case <id> --platform <platform>`: the runner gives the observation, not you. PASS: add the printed JUnit and
+     --case <id> --platform <platform> --ui-step-at <the case's start time>`: the runner gives the observation, not you
+     (the captured requests it reads start at that time). PASS: add the printed JUnit and
      record paths to evidence. FAIL: the case is FAIL (retry it once like any agent failure). BLOCKED: keep the UI
      result and write "state check BLOCKED: <reason>" in `observed`; the merge then marks the PASS as UI only.
    - **Failure.** Before FAIL repeat the case once from a clean starting state, same device and data. Both attempts go

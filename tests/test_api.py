@@ -460,3 +460,90 @@ def test_postman_from_traffic(deployed, api_run_dir):
     with pytest.raises(HarnessError, match="exported no flows"):
         postman_build.traffic(run, deployed, FakeMCP())
     assert postman_build.template_path("/v1/a/0f8fad5b-d9cb-469f-a165-70867728950e/b") == "/v1/a/:id/b"
+
+
+def b64(data) -> str:
+    return base64.b64encode(json.dumps(data).encode()).decode()
+
+
+def test_clients_never_use_the_system_proxy(monkeypatch):
+    """Build step 4 demo: Proxyman overrides the macOS proxy, so urlopen returned its certificate
+    (CERTIFICATE_VERIFY_FAILED). The API, Jira and Postman clients open URLs without any proxy."""
+    import urllib.request
+    from scripts import common, jira_api, postman_api
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: (_ for _ in ()).throw(AssertionError("system proxy read")))
+    client = api_client.ApiClient(BASE)
+    handlers = client.opener.__self__.handlers
+    assert [h for h in handlers if isinstance(h, urllib.request.ProxyHandler)] == []  # no system proxy handler at all
+    seen = []
+
+    class Opener:
+        def open(self, request, timeout):
+            seen.append(request.full_url)
+            raise urllib.error.URLError("offline")
+    monkeypatch.setattr(jira_api, "direct_opener", lambda: Opener())
+    monkeypatch.setattr(postman_api, "direct_opener", lambda: Opener())
+    with pytest.raises(HarnessError, match="Jira is not reachable"):
+        jira_api.urllib_transport("GET", "https://jira.fixture.test/x", {}, None, 5)
+    with pytest.raises(HarnessError, match="Postman API is not reachable"):
+        postman_api.transport("GET", "https://api.postman.test/x", {}, None, 5)
+    assert seen == ["https://jira.fixture.test/x", "https://api.postman.test/x"]
+    assert [h for h in common.direct_opener().handlers if isinstance(h, urllib.request.ProxyHandler)] == []
+
+
+def test_base64_bodies_are_decoded_then_masked(tmp_path):
+    """Proxyman exports bodies base64-encoded: the regex masking saw nothing (tokens would stay) and captured() gave text."""
+    from scripts import collect_artifacts
+    token = jwt(time.time() + 600)
+    data = har({"startedDateTime": "2026-12-01T10:00:00Z",
+                "request": {"method": "POST", "url": f"{BASE}/v1/auth/refresh", "headers": [],
+                            "postData": {"mimeType": "application/json", "encoding": "base64", "text": b64({"refreshToken": "r-123"})}},
+                "response": {"status": 200, "content": {"mimeType": "application/json", "encoding": "base64",
+                                                        "text": b64({"sessionJwt": token, "note": f"Bearer {token}", "ok": True})}}},
+               {"startedDateTime": "2026-12-01T10:00:01Z", "request": {"method": "GET", "url": f"{BASE}/logo.png", "headers": []},
+                "response": {"status": 200, "content": {"mimeType": "image/png", "encoding": "base64",
+                                                        "text": base64.b64encode(b"\x89PNG\xff\xfe").decode()}}})
+    path = tmp_path / "flows.har"
+    path.write_text(json.dumps(data))
+    collect_artifacts.sanitize_har(path)
+    text = path.read_text()
+    assert token not in text and "r-123" not in text
+    entry, image = json.loads(text)["log"]["entries"]
+    body = json.loads(entry["response"]["content"]["text"])
+    assert "encoding" not in entry["response"]["content"] and body["ok"] is True and body["sessionJwt"] == "[REDACTED]"
+    assert json.loads(entry["request"]["postData"]["text"]) == {"refreshToken": "[REDACTED]"}
+    assert image["response"]["content"]["encoding"] == "base64"  # binary stays as it was
+    assert collect_artifacts.body_text({"text": "not base64!", "encoding": "base64"}) is None
+
+
+def test_captured_gives_objects_for_base64_bodies():
+    from scripts import api_pytest_plugin as plugin
+    raw = har({"startedDateTime": "2026-12-01T10:00:00Z", "request": {"method": "GET", "url": f"{BASE}/v1/me/notifications", "headers": []},
+               "response": {"status": 200, "content": {"mimeType": "application/json", "encoding": "base64",
+                                                       "text": b64({"orderUpdates": False})}}})
+    flows = plugin.flows_since("2026-12-01T09:00:00Z", HOST, FakeMCP(har=raw))
+    assert flows[0]["response"] == {"orderUpdates": False}
+    assert plugin._parse({"text": b64({"a": 1}), "encoding": "base64"}) == {"a": 1} and plugin._parse(None) is None
+
+
+def test_state_check_default_start_is_the_running_batch(deployed, api_run_dir):
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    assert api_run.default_since(api_run_dir, "android", deployed, now) == "2026-12-01T11:45:00Z"  # no batch: 15 min back
+    exec_queue.build_queue(api_run_dir, deployed)
+    state.update_batch(api_run_dir, "android-b1", {"status": "running", "started_at": "2026-12-01T11:55:00Z"}, deployed)
+    assert api_run.default_since(api_run_dir, "android", deployed, now) == "2026-12-01T11:55:00Z"
+    state.update_batch(api_run_dir, "android-b1", {"started_at": "2026-12-01T09:00:00Z"}, deployed)
+    assert api_run.default_since(api_run_dir, "android", deployed, now) == "2026-12-01T11:45:00Z"
+
+
+def test_order_notes_reach_the_markdown(exec_run, deployed):
+    from exec_fakes import FakeDevice
+    from scripts import devices
+    devices.reserve(exec_run, "android", None, deployed, FakeDevice())
+    exec_queue.build_queue(exec_run, deployed)
+    order = exec_queue.write_order(exec_run, "android-b1", deployed, notes=["The Pixel is signed in as customer B"])
+    md = (exec_run / "orders/exec-android-b1.md").read_text()
+    assert order["notes"] == ["The Pixel is signed in as customer B"]
+    assert "- Note from the superagent: The Pixel is signed in as customer B" in md
+    assert validate_orders.check(exec_run, exec_run / "orders/exec-android-b1.md", deployed) == []

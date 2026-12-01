@@ -7,6 +7,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,3 +68,10 @@ def is_relative_to(path: Path, base: Path) -> bool:
         return True
     except ValueError:
         return False
+
+
+def direct_opener() -> urllib.request.OpenerDirector:
+    """An opener without proxies: neither the environment nor the macOS system proxy applies. Proxyman overrides the
+    macOS proxy while it records, so the harness's own HTTP calls (API tests, Jira, Postman, env check) would otherwise
+    pass through it: a Proxyman certificate fails verification and credentials would sit in its session (build step 4)."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))

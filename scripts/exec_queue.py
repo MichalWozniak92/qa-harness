@@ -312,6 +312,7 @@ def render_order(order: dict) -> str:
              *([f"- Test accounts: {', '.join(order['accounts'])} (identifiers in config/test-accounts.local.json, no passwords)."]
                if order.get("accounts") else []),
              "", "## Batch", ""]
+    lines += [f"- Note from the superagent: {note}" for note in order.get("notes") or []] + ([""] if order.get("notes") else [])
     for case in order["cases"]:
         lines += [f"### {case['id']}: {case['title']}", "",
                   f"- Priority {case['priority']}{' (critical path)' if case['critical'] else ''}; run as **{case['run_as']}**"
@@ -325,8 +326,8 @@ def render_order(order: dict) -> str:
                   + (f"; state check: {case['state_check']}" if case.get("state_check") else "")]
         if case["assertion_scope"] == "ui+state":
             lines.append(f"- State check (rule 59): right after the UI step run `python3 qa.py api check {run} --case {case['id']} "
-                         f"--platform {order['platform']}` and add its JUnit and record to the evidence; a failed check is the "
-                         "case's FAIL, a BLOCKED check leaves the PASS covering the UI only.")
+                         f"--platform {order['platform']} --ui-step-at <the case's start time>` and add its JUnit and record to "
+                         "the evidence; a failed check is the case's FAIL, a BLOCKED check leaves the PASS covering the UI only.")
         for label, key in (("Setup", "setup"), ("Preconditions", "preconditions"), ("Data", "data")):
             if case.get(key):
                 lines.append(f"- {label}: {case[key]}")

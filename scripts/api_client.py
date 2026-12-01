@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
+from scripts.common import direct_opener
+
 PRODUCTION = ("prod", "production", "live")
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -58,7 +60,7 @@ class ApiClient:
             raise ApiRefused(f"{host or base_url!r} is not an allowed test host (rule 8)")
         self.base_url, self.headers, self.token = base_url.rstrip("/"), dict(headers or {}), token
         self.writes, self.run_dir, self.case, self.timeout = list(writes or []), run_dir, case, timeout
-        self.opener = opener or urllib.request.urlopen
+        self.opener = opener or direct_opener().open  # never through the system proxy Proxyman sets
 
     @classmethod
     def from_env(cls, env=None, opener=None) -> "ApiClient":

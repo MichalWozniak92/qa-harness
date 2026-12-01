@@ -24,10 +24,11 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from scripts import api_token, profile as profile_mod
-from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
+from scripts.common import ROOT, HarnessError, iso, now_utc, parse_iso, read_json, write_json_atomic
 
 KINDS = ("api", "state", "setup", "restore")
 ACCOUNTS = "config/test-accounts.local.json"
@@ -181,10 +182,25 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
     return result
 
 
+LOOKBACK = timedelta(minutes=15)
+
+
+def default_since(run_dir: Path, platform: str, root: Path = ROOT, now: datetime | None = None) -> str:
+    """Where captured traffic starts when the executor gives no `--ui-step-at`: the start of the platform's running batch,
+    but not more than 15 minutes back. "Now" found no request at all in the step 4 demo; the executor passes the case's
+    start time, which is the precise point."""
+    from scripts import state
+    now = now or now_utc()
+    run = state.load(run_dir, "run.json", root)
+    started = [parse_iso(b["started_at"]) for b in run.get("batches", [])
+               if b["platform"] == platform and b["status"] == "running" and b.get("started_at")]
+    return iso(max([now - LOOKBACK] + started))
+
+
 def check(run_dir: Path, case: str, platform: str, kind: str = "state", root: Path = ROOT, runner=subprocess.run,
           mcp_factory=None, ui_step_at: str | None = None, account: str | None = None) -> dict:
-    return run_test(run_dir, test_path(run_dir, case, kind, account), case, platform, kind, account, ui_step_at or iso(), root,
-                    runner, mcp_factory)
+    return run_test(run_dir, test_path(run_dir, case, kind, account), case, platform, kind, account,
+                    ui_step_at or default_since(run_dir, platform, root), root, runner, mcp_factory)
 
 
 def restore(run_dir: Path, account: str, platform: str | None = None, root: Path = ROOT, runner=subprocess.run,

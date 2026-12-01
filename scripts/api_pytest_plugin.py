@@ -44,7 +44,10 @@ def qa_case() -> dict:
             "run_dir": os.environ.get("QA_RUN_DIR")}
 
 
-def _parse(text):
+def _parse(part: dict | None):
+    """A HAR body as JSON when it is JSON, else as text (base64 bodies decoded, collect_artifacts.body_text)."""
+    from scripts.collect_artifacts import body_text
+    text = body_text(part or {})
     try:
         return json.loads(text) if text else None
     except ValueError:
@@ -71,8 +74,8 @@ def flows_since(since: str | None, host: str, mcp_factory=None) -> list[dict]:
         request, response = entry.get("request") or {}, entry.get("response") or {}
         flows.append({"method": request.get("method"), "path": urlsplit(request.get("url", "")).path,
                       "status": response.get("status"), "started": entry.get("startedDateTime"),
-                      "request": redact(_parse((request.get("postData") or {}).get("text")), _redact_keys()),
-                      "response": redact(_parse((response.get("content") or {}).get("text")), _redact_keys())})
+                      "request": redact(_parse(request.get("postData")), _redact_keys()),
+                      "response": redact(_parse(response.get("content")), _redact_keys())})
     return sorted(flows, key=lambda f: f["started"] or "")
 
 

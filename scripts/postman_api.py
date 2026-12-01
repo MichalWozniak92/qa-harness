@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from scripts import keychain
-from scripts.common import HarnessError, dumps, iso, write_text_atomic
+from scripts.common import HarnessError, dumps, iso, write_text_atomic, direct_opener
 
 ROOT = Path(__file__).resolve().parent.parent
 COLLECTION = "postman/collection.postman_collection.json"
@@ -31,7 +31,7 @@ API = "https://api.getpostman.com"
 def transport(method: str, url: str, headers: dict, body: bytes | None, timeout: float) -> tuple[int, dict]:
     request = urllib.request.Request(url, data=body, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as handle:
+        with direct_opener().open(request, timeout=timeout) as handle:
             return handle.status, json.loads(handle.read() or b"{}")
     except urllib.error.HTTPError as exc:
         try:
