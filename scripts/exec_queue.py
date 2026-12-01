@@ -13,6 +13,7 @@ Only qa.py state functions write run.json (rule 61).
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from scripts import automation_index, devices, execution_ledger, profile as profile_mod
@@ -44,39 +45,83 @@ def results_index(run_dir: Path, root: Path = ROOT) -> dict:
 
 # --- queue ---------------------------------------------------------------------------------------
 
-def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = None) -> list[dict]:
+def account_of(run: dict, case: dict, platform: str) -> str | None:
+    """The test account of a case on a platform: the case's own account (one account across devices) or the run's
+    account of the platform (`qa.py state account`)."""
+    return case.get("account") or (run.get("accounts") or {}).get(platform)
+
+
+def _repeat_set(repeat: list[str] | None, platforms: list[str]) -> set[tuple[str, str]]:
+    pairs = set()
+    for item in repeat or []:
+        case_id, _, platform = item.partition(":")
+        pairs |= {(case_id, platform)} if platform else {(case_id, p) for p in platforms}
+    return pairs
+
+
+def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = None,
+                repeat: list[str] | None = None) -> list[dict]:
+    """Batches for the cases without a result. Build step 4: the platforms run the same case IDs in shared groups
+    (`group`): a group starts when every batch of the earlier groups is finished (brief section 8). A case with a
+    `platform_sequence` runs on its platforms one after another, and two platforms never use the same test account in
+    one group (rule 39), so such parts move to the next group. `repeat` ("L-x" or "L-x:android") queues cases that
+    already have a result again (e.g. to add a state check); the earlier outcome stays in `previous`."""
     run, plan = _plan_and_run(run_dir, root)
     data = profile_mod.load(root)
     size = (data.get("exec") or {}).get("max_cases_per_batch", 10)
-    done = results_index(run_dir, root)
+    platforms = platforms or run["platforms"]
+    again = _repeat_set(repeat, platforms)
+    done = {k: v for k, v in results_index(run_dir, root).items() if k not in again or v.get("final")}
     queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"}]
     # Only a running batch holds its cases; cases of interrupted or finished batches without a result (returned[],
     # no result file) go back into the queue (brief section 8).
     taken = {(c, b["platform"]) for b in queue if b["status"] == "running" for c in b["cases"]}
-    for platform in platforms or run["platforms"]:
-        cases = [c for c in plan["cases"] if platform in c["platforms"] and (c["id"], platform) not in done
-                 and (c["id"], platform) not in taken]
-        number = max([b["number"] for b in queue if b["platform"] == platform] or [0])
-        agent = sorted((c for c in cases if c["executor"] == "agent"), key=lambda c: (c.get("batch") or 99, c["id"]))
-        groups: list[list[dict]] = []
-        for case in agent:
-            if groups and len(groups[-1]) < size and (groups[-1][-1].get("batch") or 99) == (case.get("batch") or 99):
-                groups[-1].append(case)
-            else:
-                groups.append([case])
-        tester = [c for c in cases if c["executor"] == "tester"]
-        for group in groups:
-            number += 1
-            queue.append({"id": f"{platform}-b{number}", "platform": platform, "number": number, "executor": f"exec-{platform}",
-                          "cases": [c["id"] for c in group], "status": "pending", "order": None, "result": None,
-                          "started_at": None, "finished_at": None, "attempts": 0})
-        if tester:
-            number += 1
-            queue.append({"id": f"{platform}-b{number}", "platform": platform, "number": number, "executor": "exec-manual",
-                          "cases": [c["id"] for c in tester][:size], "status": "pending", "order": None, "result": None,
-                          "started_at": None, "finished_at": None, "attempts": 0})
+    parts: dict[tuple, dict[str, list[dict]]] = {}
+    tester: dict[str, list[dict]] = {}
+    for case in sorted(plan["cases"], key=lambda c: (c.get("batch") or 99, c["id"])):
+        sequence = case.get("platform_sequence")
+        for step, platform in enumerate(sequence or [p for p in platforms if p in case["platforms"]]):
+            step = step if sequence else 0  # only a sequence puts a later platform into a later group
+            if platform not in platforms or platform not in case["platforms"] or (case["id"], platform) in done \
+                    or (case["id"], platform) in taken:
+                continue
+            if case["executor"] == "tester":
+                tester.setdefault(platform, []).append(case)
+                continue
+            parts.setdefault((case.get("batch") or 99, step), {}).setdefault(platform, []).append(case)
+    groups: list[dict[str, list[dict]]] = []
+    for key in sorted(parts):
+        pending = {p: list(cases) for p, cases in parts[key].items()}
+        while pending:  # accounts: a platform whose account another platform of the group uses waits for the next group
+            group, used = {}, {}
+            for platform in [p for p in platforms if p in pending]:
+                mine = {account_of(run, c, platform) for c in pending[platform]} - {None}
+                if mine & set(used):
+                    continue
+                group[platform] = pending.pop(platform)
+                used.update({a: platform for a in mine})
+            groups.append(group)
+    first_group = 1 + max([int(str(b.get("group", "g0"))[1:]) for b in queue if b.get("group")] or [0])
+    numbers = {p: max([b["number"] for b in queue if b["platform"] == p] or [0]) for p in platforms}
+    for offset, group in enumerate(groups):
+        for platform, cases in group.items():
+            for chunk in (cases[i:i + size] for i in range(0, len(cases), size)):
+                numbers[platform] += 1
+                queue.append({"id": f"{platform}-b{numbers[platform]}", "platform": platform, "number": numbers[platform],
+                              "executor": f"exec-{platform}", "group": f"g{first_group + offset}", "cases": [c["id"] for c in chunk],
+                              "status": "pending", "order": None, "result": None, "started_at": None, "finished_at": None,
+                              "attempts": 0})
+    for platform, cases in tester.items():
+        numbers[platform] += 1
+        queue.append({"id": f"{platform}-b{numbers[platform]}", "platform": platform, "number": numbers[platform],
+                      "executor": "exec-manual", "cases": [c["id"] for c in cases][:size], "status": "pending", "order": None,
+                      "result": None, "started_at": None, "finished_at": None, "attempts": 0})
     _state().set_batches(run_dir, queue, root)
     return queue
+
+
+def _group_rank(name: str | None) -> int:
+    return int(str(name)[1:]) if name else 0
 
 
 def next_batch(run: dict, platform: str | None = None) -> dict | None:
@@ -86,8 +131,20 @@ def next_batch(run: dict, platform: str | None = None) -> dict | None:
                     b["platform"] == batch["platform"] and b["executor"] != "exec-manual" and b["status"] not in FINISHED | {"interrupted", "failed"}
                     for b in run["batches"]):
                 continue  # the tester's batch starts after the last agent batch on the platform (brief section 8)
+            if batch.get("group") and any(
+                    _group_rank(b.get("group")) < _group_rank(batch["group"]) and b["status"] not in FINISHED | {"interrupted", "failed"}
+                    for b in run["batches"] if b.get("group")):
+                continue  # shared groups: the next group starts together, after the whole previous one
             return batch
     return None
+
+
+def next_group(run: dict) -> list[dict]:
+    """The batches the superagent orders together: every startable batch of the first open group."""
+    first = next_batch(run)
+    if first is None or not first.get("group"):
+        return [first] if first else []
+    return [b for b in run["batches"] if b.get("group") == first["group"] and b["status"] in {"pending", "ordered"}]
 
 
 # --- orders --------------------------------------------------------------------------------------
@@ -160,6 +217,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
     cases_by_id = {c["id"]: c for c in plan["cases"]}
     session = devices.load_session(run_dir, batch["platform"], root)
     differences = {d["id"]: d for d in automation_index.plan_differences(root, plan)}
+    sim = session.get("simulator") or {}
+    sim_ready = bool(sim.get("build") and sim.get("build_source"))  # the harness build of the commit under test (rule 12)
     cases = []
     for case_id in batch["cases"]:
         case = cases_by_id[case_id]
@@ -168,22 +227,38 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
             raise HarnessError(f"{case_id}: plan says automation {diff['plan']}, the index says {diff['index']}; the tester "
                                "re-accepts the plan first (python3 qa.py state reopen-plan, gate 4)")
         entry = automation_index.lookup(root, case_id)
+        target, agent_reason = "phone", None
+        if entry and batch["executor"] != "exec-manual" and batch["platform"] not in entry.get("platforms", []):
+            agent_reason = f"the flow is not validated on {batch['platform']} (index platforms: {', '.join(entry['platforms'])})"
+            entry = None
+        elif entry and batch["platform"] == "ios" and batch["executor"] != "exec-manual":
+            if sim_ready:
+                target = "simulator"  # Maestro runs on the simulator only; the iOS executor finishes partial cases there
+            else:
+                agent_reason = ("Maestro does not drive a physical iPhone and the simulator has no harness build of the commit "
+                                "under test (rules 12, brief section 8); the agent runs the case on the iPhone")
+                entry = None
         cases.append({
             "id": case_id, "title": case["title"], "priority": case["priority"], "automation": case["automation"],
             "automation_ref": entry["path"] if entry else case.get("automation_ref"), "prefix": entry["prefix"] if entry else [],
             "continuation_step": (entry or {}).get("continuation_step") or case.get("continuation_step"),
-            "continuation_state": (entry or {}).get("continuation_state"), "agent_reason": None,
+            "continuation_state": (entry or {}).get("continuation_state"), "agent_reason": agent_reason,
             "run_as": _run_as(case, entry), "executor": case["executor"], "setup": case.get("setup"),
             "preconditions": case.get("preconditions"), "data": case.get("data"), "steps": case["steps"],
             "expected": case["expected"], "assertion_scope": case["assertion_scope"], "state_check": case.get("state_check"),
             "basis": case["basis"], "critical": _critical(case, data), "steps_hash": execution_ledger.steps_hash(case),
-            "estimate_minutes": case.get("estimate_minutes")})
+            "estimate_minutes": case.get("estimate_minutes"), "target": target,
+            "account": account_of(run, case, batch["platform"])})
     previous = previous_result(run, batch)
     carry_over = earlier_carry_over(run_dir, run, batch)
     carry_over += [item for item in (carry or []) if item not in carry_over]
     same = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] == batch["executor"]]
     agent_batches = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] != "exec-manual"]
     proxy = session["proxy"]
+    accounts = sorted({c["account"] for c in cases if c["account"]})
+    if batch["executor"] != "exec-manual":
+        for alias in accounts:  # one account, one executor at a time (rule 39); released when the result merges
+            _state().lock_resource(run_dir, f"account:{alias}", "account", batch["executor"], root)
     order = {
         "schema_version": 1, "run_id": run["run_id"], "batch_id": batch_id, "batch": batch["number"],
         "executor": batch["executor"], "platform": batch["platform"],
@@ -198,7 +273,9 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         "proxy": {"method": proxy["method"], "target": proxy.get("target"),
                   "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target"), proxy["method"])
                   if proxy_ctl.executor_confirms(batch["platform"], proxy["method"]) else None},
-        "accounts": [], "notes": list(notes or []),
+        "accounts": accounts, "notes": list(notes or []),
+        "simulator": {"ref": sim["ref"], "name": sim["name"], "agent_device_session": sim["agent_device_session"],
+                      "build": f"{sim['build'].get('version_name')} ({sim['build'].get('version_code')})"} if sim_ready else None,
         "previous_result": previous["result"] if previous else None,
         "run_path": _run_path(run_dir, root),
     }
@@ -229,15 +306,27 @@ def render_order(order: dict) -> str:
              f"- Platform: {order['platform']}; device session: `{order['device_session']}` (device, build, proxy, settings).",
              f"- Application: `{order['app_id']}`, build {order['build']}.",
              f"- agent-device session: `{order['agent_device_session']}`" if order["agent_device_session"] else "- Device evidence: python3 qa.py manual (tester).",
+             *([f"- Simulator: {order['simulator']['name']} with the harness build {order['simulator']['build']}; agent-device "
+                f"session `{order['simulator']['agent_device_session']}`; evidence and conditions with `--target simulator`."]
+               if order.get("simulator") else []),
+             *([f"- Test accounts: {', '.join(order['accounts'])} (identifiers in config/test-accounts.local.json, no passwords)."]
+               if order.get("accounts") else []),
              "", "## Batch", ""]
     for case in order["cases"]:
         lines += [f"### {case['id']}: {case['title']}", "",
                   f"- Priority {case['priority']}{' (critical path)' if case['critical'] else ''}; run as **{case['run_as']}**"
+                  + (" on the **simulator**" if case.get("target") == "simulator" else "")
+                  + (f" (agent because {case['agent_reason']})" if case.get("agent_reason") else "")
+                  + (f"; account {case['account']}" if case.get("account") else "")
                   + (f"; flow `{case['automation_ref']}`" if case["automation_ref"] else "")
                   + (f"; continue from step {case['continuation_step']} when the screen shows: {case['continuation_state']}"
                      if case["run_as"] == "prefix+agent" else ""),
                   f"- Basis: {case['basis']}; assertion scope: {case['assertion_scope']}"
                   + (f"; state check: {case['state_check']}" if case.get("state_check") else "")]
+        if case["assertion_scope"] == "ui+state":
+            lines.append(f"- State check (rule 59): right after the UI step run `python3 qa.py api check {run} --case {case['id']} "
+                         f"--platform {order['platform']}` and add its JUnit and record to the evidence; a failed check is the "
+                         "case's FAIL, a BLOCKED check leaves the PASS covering the UI only.")
         for label, key in (("Setup", "setup"), ("Preconditions", "preconditions"), ("Data", "data")):
             if case.get(key):
                 lines.append(f"- {label}: {case[key]}")
@@ -269,6 +358,113 @@ def render_order(order: dict) -> str:
         "- `python3 qa.py device stay-awake <run> --platform " + order["platform"] + " --off`; close the agent-device session."]
     lines += ["## Cleanup", ""] + cleanup + [""]
     return "\n".join(lines).replace("<run> --platform", f"{run} --platform")
+
+
+# --- API executor orders (build step 4) ---------------------------------------------------------------
+
+API_ORDER_SECTIONS = ["Environment", "Batch", "Accounts", "Outputs", "Permissions", "Limits"]
+API_SETUP = re.compile(r"\bAPI\b")
+
+
+def api_work(case: dict) -> list[str]:
+    """What the API executor prepares for a case: the state check (rule 59), API setup (rule 49), a pure API case."""
+    kinds = []
+    if case["assertion_scope"] == "ui+state":
+        kinds.append("state")
+    if API_SETUP.search(case.get("setup") or ""):
+        kinds.append("setup")
+    if "api" in case["platforms"]:
+        kinds.append("api")
+    return kinds
+
+
+def write_api_order(run_dir: Path, root: Path = ROOT, case_ids: list[str] | None = None) -> dict:
+    """orders/exec-api-b<n>.md and .json for the background API executor: the tests to write before the front batches
+    (state checks, API setup, account restore) and the pure API cases. Only facts of the batch (rule 54)."""
+    from scripts import api_run
+    run_dir = Path(run_dir)
+    run, plan = _plan_and_run(run_dir, root)
+    data = profile_mod.load(root)
+    if not profile_mod.module_enabled(data, "api"):
+        raise HarnessError("The api module is off: state checks stay UI only (rule 59) until it is enabled")
+    environment = run.get("environment") or data.get("default_environment")
+    api = data.get("api") or {}
+    wanted = set(case_ids or [])
+    cases, accounts = [], set()
+    for case in plan["cases"]:
+        kinds = api_work(case)
+        if not kinds or (wanted and case["id"] not in wanted):
+            continue
+        front = [p for p in run["platforms"] if p in case["platforms"] and p != "api"]
+        per_platform = {p: account_of(run, case, p) for p in front}
+        accounts |= {a for a in per_platform.values() if a}
+        cases.append({"id": case["id"], "title": case["title"], "kinds": kinds, "platforms": front, "accounts": per_platform,
+                      "setup": case.get("setup"), "state_check": case.get("state_check"), "expected": case["expected"],
+                      "basis": case["basis"], "steps": case["steps"],
+                      "tests": {k: api_run.test_path(run_dir, case["id"], k).relative_to(run_dir).as_posix() for k in kinds}})
+    if not cases:
+        raise HarnessError("No case of the plan needs the API executor (no ui+state, API setup or api platform)")
+    number = 1 + sum(1 for b in run.get("batches", []) if b["executor"] == "exec-api")
+    batch_id = f"api-b{number}"
+    result_path = f"results/exec-api-b{number}.json"
+    order = {"schema_version": 1, "run_id": run["run_id"], "batch_id": batch_id, "batch": number, "executor": "exec-api",
+             "platform": "api", "environment": environment, "base_url": (api.get("base_urls") or {}).get(environment),
+             "static_headers": sorted((api.get("headers") or {}).keys()),
+             "platform_headers": {p: sorted(h.keys()) for p, h in (api.get("platform_headers") or {}).items()},
+             "openapi": api.get("openapi"), "writes": api_run.consented_writes(run), "cases": cases,
+             "restore": {a: api_run.test_path(run_dir, None, "restore", a).relative_to(run_dir).as_posix() for a in sorted(accounts)},
+             "result_path": result_path, "run_path": _run_path(run_dir, root),
+             "limits": {"minutes": 30, "tool_calls": 40 + 25 * len(cases), "cost_usd": 3.0,
+                        "context_threshold_pct": float(data.get("context_threshold_pct", 60)),
+                        "context_threshold_tokens": int(data.get("context_threshold_tokens", 150000))}}
+    stem = f"orders/exec-api-b{number}"
+    write_json_atomic(run_dir / f"{stem}.json", order)
+    write_text_atomic(run_dir / f"{stem}.md", render_api_order(order))
+    from scripts import validate_orders
+    problems = validate_orders.check(run_dir, run_dir / f"{stem}.md", root)
+    if problems:
+        raise HarnessError("API order failed validation:\n  " + "\n  ".join(problems))
+    batches = list(run.get("batches", [])) + [{"id": batch_id, "platform": "api", "number": number, "executor": "exec-api",
+                                               "cases": [c["id"] for c in cases], "status": "ordered", "order": f"{stem}.md",
+                                               "result": result_path, "started_at": None, "finished_at": None, "attempts": 0}]
+    _state().set_batches(run_dir, batches, root)
+    return order
+
+
+def render_api_order(order: dict) -> str:
+    run = order.get("run_path") or "<run>"
+    lines = [f"# Order {order['batch_id']} (exec-api)", "",
+             "Your procedure: read `.claude/skills/qa-exec-api/SKILL.md` first, then prepare this batch. The JSON twin has "
+             "the same facts for scripts.", "", "## Environment", "",
+             f"- Run folder: `{run}`; environment {order['environment']}; base URL {order['base_url']} (from the profile).",
+             f"- Static headers sent by the wrapper: {', '.join(order['static_headers']) or 'none'}; per platform: "
+             + ("; ".join(f"{p}: {', '.join(h)}" for p, h in order["platform_headers"].items()) or "none") + ".",
+             f"- OpenAPI: `{order['openapi']}`." if order.get("openapi") else "- OpenAPI: none in the profile; use the Postman "
+             "collection in `postman/` and the captured traffic for request shapes.",
+             "- The session token is borrowed from the app's traffic by `python3 qa.py api ...`; tests never read it.", "",
+             "## Batch", ""]
+    for case in order["cases"]:
+        lines += [f"### {case['id']}: {case['title']}", "",
+                  f"- Prepare: {', '.join(case['kinds'])}; platforms {', '.join(case['platforms'])}; accounts "
+                  + ", ".join(f"{p}: {a or 'run account'}" for p, a in case["accounts"].items()),
+                  f"- Basis: {case['basis']}"]
+        if case.get("state_check"):
+            lines.append(f"- State check: {case['state_check']}")
+        if "setup" in case["kinds"]:
+            lines.append(f"- Setup: {case['setup']}")
+        lines += [f"- Expected (UI): {case['expected']}",
+                  "- Tests: " + ", ".join(f"{k} `{p}`" for k, p in case["tests"].items()), ""]
+    lines += ["## Accounts", ""] + ([f"- {alias}: restore test `{path}` (the account's state before the run's first write)"
+                                    for alias, path in order["restore"].items()] or ["- None."]) + [""]
+    lines += ["## Outputs", "", f"- Result: `{order['result_path']}` (config/exec-result.schema.json, `prepared[]` for every test).",
+              "- Tests in `automation/api/` of the run folder; sanitized bodies in `payloads/real/`; no file outside the run folder.", ""]
+    writes = ", ".join(order["writes"]) or "none: GET only"
+    lines += ["## Permissions", "", f"- Write methods the tester consented to in this run: {writes}. Everything else is GET only "
+              "(rule 8: never production). No device, no Jira, testomat.io or Postman, no keychain.", ""]
+    limits = order["limits"]
+    lines += ["## Limits", "", f"- {limits['minutes']} minutes, {limits['tool_calls']} tool calls, USD {limits['cost_usd']}, context "
+              f"{limits['context_threshold_pct']:.0f}% or {limits['context_threshold_tokens']} tokens (rule 65).", ""]
+    return "\n".join(lines)
 
 
 # --- interrupted batches ---------------------------------------------------------------------------

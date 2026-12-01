@@ -315,6 +315,24 @@
                 "$ref": "#/$defs/status"
               }
             ]
+          },
+          "account": {
+            "type": "string",
+            "description": "Test account alias the case uses on every platform (config/test-accounts.local.json); default: the run's account of each platform"
+          },
+          "platform_sequence": {
+            "type": "array",
+            "minItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "ios",
+                "android",
+                "web",
+                "api"
+              ]
+            },
+            "description": "The case runs on these platforms one after another in this order (e.g. a change on one device seen on another), under one account"
           }
         },
         "if": {

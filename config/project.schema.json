@@ -516,6 +516,47 @@
         },
         "redact_keys": {
           "$ref": "#/$defs/stringList"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Static, non-secret headers every API test sends (e.g. tenant context the app sends)"
+        },
+        "platform_headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "description": "Per platform headers the app sends (e.g. its channel); also the filter that picks a platform's borrowed token"
+        },
+        "token": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Session token for API tests (decision 2026-12-01)",
+          "properties": {
+            "source": {
+              "enum": [
+                "proxyman_bearer"
+              ]
+            },
+            "lookback_minutes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "min_validity_seconds": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "openapi": {
+          "type": "string",
+          "description": "Path of the OpenAPI document in the harness folder (e.g. docs/source/openapi.json)"
         }
       }
     },

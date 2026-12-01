@@ -105,7 +105,8 @@
       "model": "sonnet",
       "retest_model": "haiku",
       "build_step": 4,
-      "summary": "Physical iPhone plus a simulator for partial automation (second executor, build step 4)."
+      "summary": "Physical iPhone plus a simulator with the harness build for cases with automation (Maestro there): automation first, then the agent through agent-device (qa-exec-mobile).",
+      "skill": "qa-exec-mobile"
     },
     "exec-android": {
       "kind": "pane",
@@ -126,7 +127,8 @@
       "model": "sonnet",
       "retest_model": "haiku",
       "build_step": 4,
-      "summary": "API tests in the interview framework, background."
+      "summary": "Background subagent: pytest tests for state checks (rule 59), API setup and account restore, pure API cases, through python3 qa.py api (qa-exec-api).",
+      "skill": "qa-exec-api"
     },
     "verifier": {
       "kind": "subagent",

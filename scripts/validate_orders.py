@@ -31,6 +31,8 @@ def check(run_dir: Path, order_md: Path, root: Path = ROOT) -> list[str]:
     if not order_md.is_file() or not twin.is_file():
         return [f"order {order_md.name} needs both the Markdown file and its JSON twin"]
     order = read_json(twin)
+    if order.get("executor") == "exec-api":
+        return _check_api(run_dir, order, order_md, root)
     problems += [f"json: {e}" for e in validate(order, read_json(Path(root) / "config/exec-order.schema.json"))[:10]]
     if problems:
         return problems
@@ -55,7 +57,7 @@ def check(run_dir: Path, order_md: Path, root: Path = ROOT) -> list[str]:
             problems.append(f"{case['id']} is not planned for {order['platform']}")
         if case["automation"] == "full" and case["run_as"] != "maestro" and not case.get("agent_reason") and case["run_as"] != "tester":
             problems.append(f"{case['id']} has full automation but runs as {case['run_as']} without a reason (gate 21)")
-        if case["automation"] == "partial" and case["run_as"] != "tester":
+        if case["automation"] == "partial" and case["run_as"] != "tester" and not (case["run_as"] == "agent" and case.get("agent_reason")):
             if not case.get("automation_ref") or not case.get("continuation_step") or not case.get("continuation_state"):
                 problems.append(f"{case['id']} is partial without prefix path, continuation step and state (gate 21)")
             elif case["run_as"] not in {"prefix+agent"} and not case.get("agent_reason"):
@@ -66,6 +68,28 @@ def check(run_dir: Path, order_md: Path, root: Path = ROOT) -> list[str]:
             problems.append(f"{case['id']} is an agent case in the tester's batch")
     for key in ("minutes", "tool_calls", "context_threshold_pct", "context_threshold_tokens"):
         if not order["limits"].get(key):
+            problems.append(f"limit {key} is missing (rule 65)")
+    return problems
+
+
+def _check_api(run_dir: Path, order: dict, order_md: Path, root: Path) -> list[str]:
+    """API executor orders (build step 4): template sections, planned cases, tests inside the run folder, limits."""
+    from scripts import exec_queue, state
+    problems = []
+    sections = re.findall(r"^## (.+)$", order_md.read_text(encoding="utf-8"), re.M)
+    if sections != exec_queue.API_ORDER_SECTIONS:
+        problems.append(f"sections must be exactly {exec_queue.API_ORDER_SECTIONS}, found {sections} (rule 54)")
+    planned = {c["id"] for c in state.load(run_dir, "plan.json", root)["cases"]}
+    for case in order.get("cases", []):
+        if case.get("id") not in planned:
+            problems.append(f"{case.get('id')} is not in plan.json")
+        for path in (case.get("tests") or {}).values():
+            if not str(path).startswith("automation/api/test_"):
+                problems.append(f"{case.get('id')}: test {path} must be automation/api/test_*.py in the run folder")
+    if not str(order.get("result_path", "")).startswith("results/exec-api-b"):
+        problems.append("result_path must be results/exec-api-b<n>.json")
+    for key in ("minutes", "tool_calls", "context_threshold_pct", "context_threshold_tokens"):
+        if not (order.get("limits") or {}).get(key):
             problems.append(f"limit {key} is missing (rule 65)")
     return problems
 

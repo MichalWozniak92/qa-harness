@@ -343,6 +343,54 @@
           "maximum": 100
         }
       }
+    },
+    "prepared": {
+      "type": "array",
+      "description": "exec-api: tests written for the front batches (state checks, API setup, account restore), build step 4",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "test",
+          "status"
+        ],
+        "properties": {
+          "case": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "state",
+              "setup",
+              "restore",
+              "api"
+            ]
+          },
+          "test": {
+            "type": "string",
+            "pattern": "^automation/api/test_[a-z0-9_]+\\.py$"
+          },
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "failed"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

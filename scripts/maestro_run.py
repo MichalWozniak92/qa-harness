@@ -50,8 +50,15 @@ def run(run_dir: Path, case_id: str, platform: str, prefix: bool = False, root: 
     if not prefix and entry["status"] != "full":
         raise HarnessError(f"{case_id} is partial: run it with --prefix and continue as the agent")
     session = devices.load_session(run_dir, platform, root)
+    udid, target = session["device"]["serial"], "phone"
     if platform == "ios" and session["device"]["kind"] == "physical":
-        raise HarnessError("Maestro does not support physical iPhones; the iOS executor uses the simulator (section 8)")
+        sim = session.get("simulator") or {}
+        if not (sim.get("build") and sim.get("build_source")):
+            raise HarnessError("Maestro does not support physical iPhones and the run's simulator has no harness build of "
+                               "the commit under test: python3 qa.py build-sim <run> --install (brief section 8, rule 12)")
+        # the simulator runs the harness build of the same commit; its result counts as evidence (rule 12)
+        udid, target = sim["udid"], "simulator"
+        session = dict(session, build=dict(sim["build"], app_id=session["build"]["app_id"]))
     label = "prefix" if prefix else "full"
     stamp = time.strftime("%H%M%S")
     junit = run_dir / "junit" / f"{case_id}-{session['run_id']}-{label}-{stamp}.xml"
@@ -60,10 +67,10 @@ def run(run_dir: Path, case_id: str, platform: str, prefix: bool = False, root: 
     debug.mkdir(parents=True, exist_ok=True)
     # One driver at a time on a device (brief section 8): end the agent-device session first; the executor opens it
     # again after the flow. Closing an unknown session is harmless.
-    runner([devices.AGENT_DEVICE, "close", "--session", devices.agent_device_session(session["run_id"], platform)],
+    runner([devices.AGENT_DEVICE, "close", "--session", devices.agent_device_session(session["run_id"], platform, target)],
            capture_output=True, text=True, timeout=60)
     flow = Path(root) / entry["path"]
-    argv = [MAESTRO, "test", "--udid", session["device"]["serial"], "--format", "junit", "--output", str(junit),
+    argv = [MAESTRO, "test", "--udid", udid, "--format", "junit", "--output", str(junit),
             "--debug-output", str(debug), "--flatten-debug-output", "--no-ansi",
             "-e", f"APP_ID={session['build']['app_id']}"]
     config = Path(root) / automation_index.SUITE / "config.yaml"
@@ -83,7 +90,7 @@ def run(run_dir: Path, case_id: str, platform: str, prefix: bool = False, root: 
               "started": started, "ended": iso(), "exit_code": code, "junit": junit.relative_to(run_dir).as_posix(),
               "debug_output": debug.relative_to(run_dir).as_posix(), "flow": entry["path"], "report": report,
               "build": session["build"].get("version_name"), "continuation_step": entry.get("continuation_step"),
-              "continuation_state": entry.get("continuation_state")}
+              "continuation_state": entry.get("continuation_state"), "target": target}
     write_json_atomic(debug / "result.json", result)
     if passed and not prefix:
         build = f"{session['build'].get('version_name')} ({session['build'].get('version_code')})"

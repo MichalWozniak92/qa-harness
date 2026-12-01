@@ -168,6 +168,17 @@ def lock_resource(run_dir: Path, resource: str, kind: str, holder: str, root: Pa
         return entry
 
 
+def assign_account(run_dir: Path, platform: str, alias: str, root: Path = ROOT) -> dict:
+    """The test account a platform uses in this run (orders carry it; API checks borrow its token)."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        if platform not in run.get("platforms", []):
+            raise HarnessError(f"{platform} is not a platform of this run")
+        run.setdefault("accounts", {})[platform] = alias
+        save(run_dir, "run.json", run, root)
+        return run["accounts"]
+
+
 def unlock_resource(run_dir: Path, resource: str, root: Path = ROOT) -> None:
     with locked(run_dir):
         run = _run(run_dir, root)
@@ -372,6 +383,12 @@ def _evidence_missing(run_dir: Path, item: dict) -> list[str]:
     return [p for p in item["evidence"] if not (Path(run_dir) / p).exists()]
 
 
+def _state_check(run_dir: Path, case_id: str, platform: str) -> dict | None:
+    """The newest state check record of a case on a platform (api_run.py, rule 59)."""
+    path = Path(run_dir) / "state-checks" / f"{case_id}-{platform}-state.json"
+    return read_json(path) if path.is_file() else None
+
+
 def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
     """Merge results/exec-<role>.json into run-results.json. Executors never edit run-results.json.
 
@@ -401,6 +418,11 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
             if result["platform"] not in cases[item["id"]]["platforms"]:
                 raise HarnessError(f"{item['id']} is not planned for {result['platform']}")
         problems = [p for p in (_retry_problem(item, retries) for item in result["cases"]) if p]
+        checks = {item["id"]: _state_check(run_dir, item["id"], result["platform"]) for item in result["cases"]
+                  if cases[item["id"]]["assertion_scope"] == "ui+state"}
+        problems += [f"{item['id']}: the state check through the API failed ({checks[item['id']]['record']}); a PASS needs the "
+                     "effect too (rule 59): report FAIL with the state check as evidence"
+                     for item in result["cases"] if item["status"] == "PASS" and (checks.get(item["id"]) or {}).get("status") == "FAIL"]
         if problems:
             raise HarnessError("Result refused:\n  " + "\n  ".join(problems))
         ledger_rows, downgraded = [], []
@@ -413,6 +435,10 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
                 index[(item["id"], result["platform"])] = scenario
             if scenario.get("final"):
                 raise HarnessError(f"{item['id']} on {result['platform']} already has a final status")
+            if scenario.get("status") and scenario.get("batch") not in (None, result["batch"]):
+                # executed again in a later batch (a repeat or a requeued case): keep the earlier outcome
+                scenario.setdefault("previous", []).append({k: scenario.get(k) for k in (
+                    "status", "subtype", "reason", "batch", "build", "executed_by", "evidence", "timing", "checked_scope") if scenario.get(k) is not None})
             status = item["status"]
             missing = _evidence_missing(run_dir, item) if status in {"PASS", "FAIL"} else []
             if status == "PASS" and missing:
@@ -432,6 +458,15 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
             if attempts:
                 scenario["timing"] = {"start": start, "end": end, "attempts": len(attempts),
                                       "minutes": round(max(0.0, (parse_iso(end) - parse_iso(start)).total_seconds() / 60), 1)}
+            if case["assertion_scope"] == "ui+state":
+                found = checks.get(item["id"])
+                if found:
+                    scenario["state_check"] = {k: found.get(k) for k in ("status", "checked_at", "record", "junit", "reason")
+                                               if found.get(k) is not None}
+                else:
+                    scenario.pop("state_check", None)
+                # rule 59: without a passed state check a PASS covers the UI only
+                scenario["checked_scope"] = "ui+state" if (found or {}).get("status") == "PASS" else "ui"
             if case["classification"] == "requirement":
                 scenario["requirement_id"] = case["basis"]
             scenario.pop("preset_source", None)  # an executed result is never a preset again
@@ -457,6 +492,8 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
         for batch in run.get("batches", []):
             if batch.get("result") == rel:
                 batch.update(status="done" if not result["returned"] else "interrupted", finished_at=iso())
+        # account locks of the executor end with its batch (rule 39); its next order takes them again
+        run["locks"] = [l for l in run["locks"] if not (l["kind"] == "account" and l["holder"] == result["executor"])]
         save(run_dir, "run.json", run, root)
         return {"merged": len(result["cases"]), "returned": result["returned"], "carry_over": result["carry_over"],
                 "ledger_rows": appended, "downgraded_no_evidence": downgraded}
@@ -561,6 +598,15 @@ def preset_results(run_dir: Path, platform: str, items: list[dict], root: Path =
                 scenario["preset_source"] = source
             else:
                 scenario.pop("preset_source", None)
+            if case["assertion_scope"] == "ui+state":
+                found = checks.get(item["id"])
+                if found:
+                    scenario["state_check"] = {k: found.get(k) for k in ("status", "checked_at", "record", "junit", "reason")
+                                               if found.get(k) is not None}
+                else:
+                    scenario.pop("state_check", None)
+                # rule 59: without a passed state check a PASS covers the UI only
+                scenario["checked_scope"] = "ui+state" if (found or {}).get("status") == "PASS" else "ui"
             if case["classification"] == "requirement":
                 scenario["requirement_id"] = case["basis"]
         save(run_dir, "run-results.json", results, root)

@@ -21,6 +21,8 @@
       "Bash(agent-device:*)",
       "Bash(python3 qa.py device:*)",
       "Bash(python3 qa.py exec maestro:*)",
+      "Bash(python3 qa.py api setup:*)",
+      "Bash(python3 qa.py api check:*)",
       "Bash(python3 qa.py collect:*)",
       "Bash(python3 qa.py image:*)",
       "Bash(python3 qa.py state record:*)",

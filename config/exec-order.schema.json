@@ -205,6 +205,19 @@
               "number",
               "null"
             ]
+          },
+          "target": {
+            "enum": [
+              "phone",
+              "simulator"
+            ],
+            "description": "iOS: where the case runs (Maestro cases on the simulator, brief section 8)"
+          },
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       }
@@ -300,6 +313,16 @@
     },
     "run_path": {
       "type": "string"
+    },
+    "simulator": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object"
+        }
+      ]
     }
   }
 }

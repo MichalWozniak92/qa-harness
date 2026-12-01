@@ -1,0 +1,129 @@
+"""api_client.py: the HTTP client of the API test framework, standard library only (decision 2026-12-01).
+
+Used inside the pytest process that api_run.py starts. Configuration arrives in environment variables set by the
+wrapper, never in the test code: `QA_API_BASE_URL`, `QA_API_HEADERS` (static, non-secret headers as JSON),
+`QA_API_TOKEN` (borrowed session token, masked in output), `QA_API_WRITES` (JSON list of "METHOD /path-prefix" the
+tester consented to in run.json), `QA_RUN_DIR`, `QA_CASE`, `QA_PLATFORM`, `QA_ACCOUNT`, `QA_UI_STEP_AT`.
+
+Safety (brief section 9, rule 8): GET by default; a write method only when its method and path prefix are in
+QA_API_WRITES; never a host that matches a production marker; every write is appended to `api-writes.jsonl` in the run
+folder with the response status, so api_run.py records it as an external write (rule 60). Response bodies saved as
+evidence are sanitized first (allowlist of keys is the test's job, redact_keys always apply).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+
+PRODUCTION = ("prod", "production", "live")
+WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+class ApiRefused(Exception):
+    """A request the harness does not allow (write without consent, production host)."""
+
+
+@dataclass
+class Response:
+    status: int
+    headers: dict
+    text: str
+    elapsed_ms: int
+
+    def json(self):
+        return json.loads(self.text) if self.text else None
+
+
+def _allowed_write(method: str, path: str, writes: list[str]) -> bool:
+    for item in writes:
+        m, _, prefix = item.partition(" ")
+        if m.upper() == method and path.split("?")[0].startswith(prefix.strip() or "/"):
+            return True
+    return False
+
+
+class ApiClient:
+    def __init__(self, base_url: str, headers: dict | None = None, token: str | None = None, writes: list[str] | None = None,
+                 run_dir: Path | None = None, case: str | None = None, timeout: float = 30, opener=None,
+                 production_markers=PRODUCTION):
+        host = urlsplit(base_url).hostname or ""
+        if not host or any(marker in host.lower() for marker in production_markers):
+            raise ApiRefused(f"{host or base_url!r} is not an allowed test host (rule 8)")
+        self.base_url, self.headers, self.token = base_url.rstrip("/"), dict(headers or {}), token
+        self.writes, self.run_dir, self.case, self.timeout = list(writes or []), run_dir, case, timeout
+        self.opener = opener or urllib.request.urlopen
+
+    @classmethod
+    def from_env(cls, env=None, opener=None) -> "ApiClient":
+        env = env if env is not None else os.environ
+        base = env.get("QA_API_BASE_URL")
+        if not base:
+            raise ApiRefused("QA_API_BASE_URL is not set: run the test through python3 qa.py api run")
+        return cls(base, json.loads(env.get("QA_API_HEADERS") or "{}"), env.get("QA_API_TOKEN") or None,
+                   json.loads(env.get("QA_API_WRITES") or "[]"), Path(env["QA_RUN_DIR"]) if env.get("QA_RUN_DIR") else None,
+                   env.get("QA_CASE"), opener=opener)
+
+    def request(self, method: str, path: str, query: dict | None = None, body=None, headers: dict | None = None) -> Response:
+        method = method.upper()
+        if not path.startswith("/"):
+            raise ApiRefused("paths start with / (the base URL comes from the profile)")
+        if method in WRITE_METHODS and not _allowed_write(method, path, self.writes):
+            raise ApiRefused(f"{method} {path} needs the tester's consent for this run (run.json consents, api_write)")
+        url = self.base_url + path + (("?" + urlencode(query)) if query else "")
+        data = None if body is None else json.dumps(body).encode()
+        merged = {"Accept": "application/json", **self.headers, **(headers or {})}
+        if data is not None:
+            merged.setdefault("Content-Type", "application/json")
+        if self.token:
+            merged["Authorization"] = f"Bearer {self.token}"
+        request = urllib.request.Request(url, data=data, method=method, headers=merged)
+        started = time.time()
+        try:
+            with self.opener(request, timeout=self.timeout) as answer:
+                status, text, got = answer.status, answer.read().decode("utf-8", "replace"), dict(answer.headers)
+        except urllib.error.HTTPError as err:
+            status, text, got = err.code, err.read().decode("utf-8", "replace"), dict(err.headers or {})
+        response = Response(status, got, text, int((time.time() - started) * 1000))
+        if method in WRITE_METHODS:
+            self._log_write(method, path, status)
+        return response
+
+    def _log_write(self, method: str, path: str, status: int) -> None:
+        if self.run_dir is None:
+            return
+        line = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "case": self.case, "method": method,
+                "path": path.split("?")[0], "status": status}
+        with (Path(self.run_dir) / "api-writes.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(line) + "\n")
+
+    def get(self, path: str, **kwargs) -> Response:
+        return self.request("GET", path, **kwargs)
+
+    def patch(self, path: str, body=None, **kwargs) -> Response:
+        return self.request("PATCH", path, body=body, **kwargs)
+
+    def post(self, path: str, body=None, **kwargs) -> Response:
+        return self.request("POST", path, body=body, **kwargs)
+
+    def put(self, path: str, body=None, **kwargs) -> Response:
+        return self.request("PUT", path, body=body, **kwargs)
+
+    def delete(self, path: str, **kwargs) -> Response:
+        return self.request("DELETE", path, **kwargs)
+
+
+def redact(value, keys: list[str]):
+    """Replace values of sensitive keys anywhere in a JSON document (redact_keys from the profile)."""
+    pattern = re.compile("|".join(re.escape(k) for k in keys), re.I) if keys else None
+    if isinstance(value, dict):
+        return {k: ("[REDACTED]" if pattern and pattern.search(k) else redact(v, keys)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact(v, keys) for v in value]
+    return value

@@ -121,11 +121,28 @@ def cmd_exec(args) -> int:
     run_dir = _run(args.run)
     op = args.op
     if op == "plan":
-        queue = exec_queue.build_queue(run_dir, ROOT, args.platform)
-        _print("\n".join(f"{b['id']} {b['executor']} {b['status']}: {', '.join(b['cases'])}" for b in queue) or "Nothing to run.")
+        queue = exec_queue.build_queue(run_dir, ROOT, args.platform, args.repeat)
+        _print("\n".join(f"{b['id']} {b['executor']} {b['status']}{' ' + b['group'] if b.get('group') else ''}: "
+                         f"{', '.join(b['cases'])}" for b in queue) or "Nothing to run.")
     elif op == "next":
-        batch = exec_queue.next_batch(state.load(run_dir, "run.json", ROOT), args.platform)
-        _print(batch or {"next": None})
+        run = state.load(run_dir, "run.json", ROOT)
+        if args.platform:
+            _print(exec_queue.next_batch(run, args.platform) or {"next": None})
+        else:
+            group = exec_queue.next_group(run)
+            _print({"next": [b["id"] for b in group], "group": group[0].get("group") if group else None})
+    elif op == "api-order":
+        order = exec_queue.write_api_order(run_dir, ROOT, args.case)
+        _print({"order": f"orders/exec-api-b{order['batch']}.md", "cases": [c["id"] for c in order["cases"]],
+                "restore": list(order["restore"]), "writes": order["writes"]})
+    elif op == "compare":
+        from scripts import platform_comparison
+        if args.classify:
+            _print(platform_comparison.classify(run_dir, args.classify[0], args.classify[1], args.note or ""))
+            return 0
+        path, rows = platform_comparison.write(run_dir, ROOT)
+        _print({"file": path.relative_to(run_dir).as_posix(), "rows": len(rows),
+                "differ": [r["case"] for r in rows if r["difference"] == "differs"]})
     elif op == "order":
         order = exec_queue.write_order(run_dir, args.batch, ROOT, args.carry, args.note)
         stem = Path(order["result_path"]).stem
@@ -301,6 +318,35 @@ def cmd_image(args) -> int:
     return 0
 
 
+def cmd_api(args) -> int:
+    from scripts import api_run, api_token, state
+    run_dir = _run(args.run)
+    if args.op == "tokens":
+        data = profile_mod.load(ROOT)
+        run = state.load(run_dir, "run.json", ROOT)
+        account = api_run.account_for(ROOT, run, args.platform, args.account)
+        try:
+            found = api_token.describe(data, run.get("environment") or data.get("default_environment"), args.platform, account)
+        except api_token.TokenUnavailable as exc:
+            _print({"tokens": [], "unblock": str(exc)})
+            return 4
+        _print({"tokens": found})
+        return 0
+    if args.op == "run" and args.dry_run:
+        result = api_run.dry_run(run_dir, Path(args.test), ROOT)
+        _print(result)
+        return 0 if result["status"] == "ready" else 1
+    if args.op == "run":
+        result = api_run.run_test(run_dir, Path(args.test), args.case, args.platform, args.kind, args.account, root=ROOT)
+    elif args.op == "restore":
+        result = api_run.restore(run_dir, args.account, args.platform, ROOT)
+    else:
+        result = api_run.check(run_dir, args.case, args.platform, "state" if args.op == "check" else "setup", ROOT,
+                               ui_step_at=args.ui_step_at, account=args.account)
+    _print(api_run.render(result))
+    return {"PASS": 0, "FAIL": 1}.get(result["status"], 4)
+
+
 def cmd_build_sim(args) -> int:
     from scripts import build_sim
     run_dir = _run(args.run) if args.run else None
@@ -314,6 +360,19 @@ def cmd_build_sim(args) -> int:
 
 
 def register(sub) -> None:
+    s = sub.add_parser("api", help="API tests with the borrowed session token: tokens, run, check (rule 59), setup, restore")
+    ops = s.add_subparsers(dest="op", required=True)
+    o = ops.add_parser("tokens"); o.add_argument("run"); o.add_argument("--platform"); o.add_argument("--account")
+    o = ops.add_parser("run"); o.add_argument("run"); o.add_argument("test"); o.add_argument("--case"); o.add_argument("--platform")
+    o.add_argument("--kind", choices=["api", "state", "setup", "restore"], default="api"); o.add_argument("--account")
+    o.add_argument("--dry-run", action="store_true", help="collect only: syntax, imports and fixtures, no request")
+    for name in ("check", "setup"):
+        o = ops.add_parser(name); o.add_argument("run"); o.add_argument("--case", required=True)
+        o.add_argument("--platform", required=True); o.add_argument("--account")
+        o.add_argument("--ui-step-at", help="time of the UI step (default: now)")
+    o = ops.add_parser("restore"); o.add_argument("run"); o.add_argument("--account", required=True); o.add_argument("--platform")
+    s.set_defaults(handler=cmd_api)
+
     s = sub.add_parser("build-sim", help="iOS simulator build of the commit under test from the app repository (gate 2)")
     s.add_argument("run", nargs="?"); s.add_argument("--commit"); s.add_argument("--install", action="store_true")
     s.add_argument("--rebuild", action="store_true")
@@ -364,7 +423,12 @@ def register(sub) -> None:
     s = sub.add_parser("exec", help="Execution queue: plan, next, order (gate 21), maestro, skip, finalize, quick-stop")
     ops = s.add_subparsers(dest="op", required=True)
     o = ops.add_parser("plan"); o.add_argument("run"); o.add_argument("--platform", action="append")
+    o.add_argument("--repeat", action="append", help="L-x or L-x:<platform>: queue a case with a result again")
     o = ops.add_parser("next"); o.add_argument("run"); o.add_argument("--platform")
+    o = ops.add_parser("api-order"); o.add_argument("run"); o.add_argument("--case", action="append")
+    o = ops.add_parser("compare"); o.add_argument("run")
+    o.add_argument("--classify", nargs=2, metavar=("CASE", "DIFFERENCE"), help="product or setup for a differing row")
+    o.add_argument("--note")
     o = ops.add_parser("order"); o.add_argument("run"); o.add_argument("batch"); o.add_argument("--carry", action="append")
     o.add_argument("--note", action="append")
     o = ops.add_parser("validate"); o.add_argument("run"); o.add_argument("order")

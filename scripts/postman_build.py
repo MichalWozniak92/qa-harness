@@ -143,6 +143,156 @@ def build(spec: dict, name: str | None = None, base_url: str | None = None) -> t
     return collection, environment
 
 
+# --- from Proxyman traffic (build step 4) ---------------------------------------------------------------
+
+ID_SEGMENT = re.compile(r"^(\d+|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{16,}|[A-Za-z0-9_-]{24,})$")
+KEEP_HEADERS = {"accept", "content-type"}
+
+
+def template_path(path: str) -> str:
+    """/v1/orders/123/items → /v1/orders/:id/items (numbers, UUIDs, long hex or opaque IDs become variables)."""
+    parts = []
+    for segment in path.split("/"):
+        parts.append(":id" if segment and ID_SEGMENT.match(segment) else segment)
+    return "/".join(parts) or "/"
+
+
+def _normalized(method: str, path: str) -> tuple[str, str]:
+    return method.upper(), re.sub(r":[A-Za-z_][A-Za-z0-9_]*", ":id", re.sub(r"\{[^}]+\}", ":id", path.split("?")[0]))
+
+
+def from_har(entries: list[dict], host: str, keep_headers: set[str], rules: dict | None = None,
+             redact_keys: list[str] | None = None) -> list[dict]:
+    """Requests of one API host from HAR entries: grouped by path template, one per method and template, bodies and
+    queries sanitized (redact_keys and data rules), the token replaced by {{token}}, only non-secret headers kept."""
+    from urllib.parse import parse_qsl, urlsplit
+    from scripts import sanitize
+    from scripts.api_client import redact
+    seen, items = set(), []
+    keep = {h.lower() for h in keep_headers} | KEEP_HEADERS
+    for entry in sorted(entries, key=lambda e: e.get("startedDateTime") or ""):
+        request = entry.get("request") or {}
+        url = urlsplit(request.get("url", ""))
+        if url.hostname != host:
+            continue
+        method, path = request.get("method", "GET").upper(), template_path(url.path)
+        if (method, path) in seen:
+            continue
+        seen.add((method, path))
+        headers = [{"key": h["name"], "value": h.get("value", "")} for h in request.get("headers") or []
+                   if h.get("name", "").lower() in keep]
+        query = [{"key": k, "value": sanitize.sanitize(v, rules)} for k, v in parse_qsl(url.query)
+                 if not re.search(sanitize.SENSITIVE_KEYS, k, re.I)]
+        segments = [seg for seg in path.strip("/").split("/") if seg]
+        built = {"method": method, "header": headers,
+                 "url": {"raw": "{{baseUrl}}" + path + ("?" + "&".join(f"{q['key']}={q['value']}" for q in query) if query else ""),
+                         "host": ["{{baseUrl}}"], "path": segments}}
+        if query:
+            built["url"]["query"] = query
+        if any(seg == ":id" for seg in segments):
+            built["url"]["variable"] = [{"key": "id", "value": ""}]
+        if any(h.get("name", "").lower() == "authorization" for h in request.get("headers") or []):
+            built["auth"] = {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]}
+        text = (request.get("postData") or {}).get("text")
+        if text:
+            try:
+                body = json.dumps(redact(json.loads(text), redact_keys or []), indent=2, ensure_ascii=False)
+            except ValueError:
+                body = text
+            built["body"] = {"mode": "raw", "raw": sanitize.sanitize(body, rules), "options": {"raw": {"language": "json"}}}
+        folder = next((seg for seg in segments if not re.fullmatch(r"v\d+", seg) and seg != ":id"), "root")
+        items.append({"folder": folder, "name": f"{method} {path}", "request": built,
+                      "seen_status": (entry.get("response") or {}).get("status")})
+    return items
+
+
+def diff(existing: dict, items: list[dict]) -> list[dict]:
+    """Requests from traffic that the collection does not have yet (method and path template)."""
+    known = set()
+
+    def walk(nodes):
+        for node in nodes or []:
+            if "request" in node:
+                req = node["request"]
+                raw = req["url"] if isinstance(req.get("url"), str) else (req.get("url") or {}).get("raw", "")
+                known.add(_normalized(req.get("method", "GET"), raw.replace("{{baseUrl}}", "")))
+            walk(node.get("item"))
+    walk(existing.get("item"))
+    return [item for item in items if _normalized(item["request"]["method"], item["request"]["url"]["raw"].replace("{{baseUrl}}", ""))
+            not in known]
+
+
+def merge(existing: dict, items: list[dict], label: str) -> dict:
+    """The collection plus a folder of accepted requests from traffic (named, so a reviewer sees where they came from)."""
+    merged = json.loads(json.dumps(existing))
+    folder = {"name": label, "item": [{"name": i["name"], "request": i["request"]} for i in items]}
+    merged.setdefault("item", []).append(folder)
+    return merged
+
+
+def traffic(run_dir: Path, root: Path, mcp_factory=None) -> dict:
+    """`qa.py postman traffic <run>`: the API host's flows of the run window, a collection from them in the run folder and
+    `postman-changes.md` with the requests the project collection lacks (sent only after the tester accepts items)."""
+    import shutil
+    import tempfile
+    from urllib.parse import urlsplit
+    from scripts import profile as profile_mod, state
+    from scripts.collect_artifacts import sanitize_har
+    from scripts.common import read_json
+    from scripts.proxy_ctl import _mcp
+    data = profile_mod.load(root)
+    run = state.load(run_dir, "run.json", root)
+    environment = run.get("environment") or data.get("default_environment")
+    api = data.get("api") or {}
+    base = (api.get("base_urls") or {}).get(environment) or next(
+        (d["check"]["url"] for d in data.get("env_dependencies", []) if (d.get("check") or {}).get("url")), "")
+    host = urlsplit(base).hostname
+    if not host:
+        raise HarnessError("No API host: set api.base_urls for the environment (or an env_dependencies check URL)")
+    folder = Path(tempfile.mkdtemp(prefix="qa-postman-"))
+    try:
+        target = folder / "flows.har"
+        with (mcp_factory or _mcp)() as client:
+            answer = client.call("export_flows", {"format": "har", "path": str(target), "host_filter": host, "since": run["created_at"]})
+        if answer.get("is_error") or not target.is_file():
+            raise HarnessError(f"Proxyman exported no flows of {host} since the run started")
+        sanitize_har(target)  # the export is unredacted (step 0 D3)
+        entries = (read_json(target).get("log") or {}).get("entries") or []
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    keep = set((api.get("headers") or {}).keys()) | {k for h in (api.get("platform_headers") or {}).values() for k in h}
+    items = from_har(entries, host, keep, data.get("data_rules"), api.get("redact_keys"))
+    project = Path(root) / "postman" / "collection.postman_collection.json"
+    existing = read_json(project) if project.is_file() else {"item": []}
+    new = diff(existing, items)
+    out = Path(run_dir) / "postman"
+    out.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(out / "traffic.items.json", dumps(items), 0o600)
+    lines = [f"# Postman changes from traffic ({run['run_id']})", "",
+             f"Host {host}, {len(entries)} flows since {run['created_at']}, {len(items)} distinct requests, {len(new)} not in "
+             "postman/collection.postman_collection.json. Accept items by name; nothing is sent before that.", "",
+             "| Request | Folder | Status seen |", "| --- | --- | --- |"]
+    lines += [f"| {i['name']} | {i['folder']} | {i.get('seen_status')} |" for i in new] or ["| none | | |"]
+    write_text_atomic(Path(run_dir) / "postman-changes.md", "\n".join(lines) + "\n", 0o600)
+    return {"host": host, "flows": len(entries), "requests": len(items), "new": [i["name"] for i in new]}
+
+
+def accept(run_dir: Path, root: Path, names: list[str]) -> dict:
+    """Merge the accepted requests into the project collection (a project file); `qa.py postman sync` sends it."""
+    from scripts.common import read_json
+    items = read_json(Path(run_dir) / "postman" / "traffic.items.json")
+    chosen = [i for i in items if i["name"] in set(names)]
+    missing = sorted(set(names) - {i["name"] for i in chosen})
+    if missing:
+        raise HarnessError("Not in this run's traffic: " + ", ".join(missing))
+    project = Path(root) / "postman" / "collection.postman_collection.json"
+    existing = read_json(project) if project.is_file() else {"info": {"name": "API", "schema": SCHEMA_URL}, "item": []}
+    chosen = diff(existing, chosen)
+    merged = merge(existing, chosen, f"From traffic {Path(run_dir).name}")
+    write_text_atomic(project, dumps(merged), 0o644)
+    return {"added": [i["name"] for i in chosen], "collection": str(project.relative_to(root))}
+
+
 RUBY = "/usr/bin/ruby"
 YAML_TO_JSON = "require 'yaml'; require 'json'; require 'date'; puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true, permitted_classes: [Date, Time]))"
 

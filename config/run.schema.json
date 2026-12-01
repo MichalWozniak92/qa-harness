@@ -637,6 +637,11 @@
               "boolean",
               "null"
             ]
+          },
+          "group": {
+            "type": "string",
+            "pattern": "^g[0-9]+$",
+            "description": "Shared group: batches of the platforms that start together (build step 4)"
           }
         }
       }
@@ -677,6 +682,13 @@
           }
         }
       ]
+    },
+    "accounts": {
+      "type": "object",
+      "description": "Test account alias per platform for this run (config/test-accounts.local.json); state-changing cases of two platforms never share an account at the same time (account locks, build step 4)",
+      "additionalProperties": {
+        "type": "string"
+      }
     }
   }
 }

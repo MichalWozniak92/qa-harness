@@ -6,7 +6,8 @@ the local adb server and its daemon.
 
 ## Session
 - Every run has its own session: `--session qa-<run_id>-<platform>` (the order names it). Open it once per batch:
-  `agent-device open <app_id> --platform android --serial <serial> --session <name> --foreground`. It returns the first
+  `agent-device open <app_id> --platform android --serial <serial> --session <name> --foreground` (iOS: `--platform ios
+  --udid <udid>`). It returns the first
   interactive snapshot with `@refs`. Resuming: continue from the current state, do not reopen a live session.
 - Before Maestro runs, `python3 qa.py exec maestro` closes your session (one driver at a time); open it again after.
 - End the batch that has cleanup with `agent-device close --session <name>`.
@@ -34,7 +35,7 @@ the local adb server and its daemon.
 - Gesture coordinates are points (pixels divided by the screen scale, usually 3) and must stay inside the viewport.
 - Recordings always go to an absolute path in the run folder (`python3 qa.py device record` does that); otherwise the
   gesture telemetry lands in the repository. The touch overlay can drift from the video: cut clips by video time.
-- Physical iPhone (build step 4): black screenshots while `logs start` is active; `logs stop` ends the app.
+- Physical iPhone: black screenshots while `logs start` is active; `logs stop` ends the app (`references/ios.md`).
 
 ## Never
 `install`, `reinstall`, `uninstall`, `settings`, `proxy`, `push`, `shutdown`, `boot`, `connect`, `auth`, `mcp`,

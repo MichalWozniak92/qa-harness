@@ -85,7 +85,13 @@
           },
           "retest_of": {"type": ["string", "null"]},
           "mock": {"type": "object"},
-          "preset_source": {"enum": ["envcheck"], "description": "Set by the script that preset the status before a batch; env check lifts only its own presets (gate 31)"}
+          "preset_source": {"enum": ["envcheck"], "description": "Set by the script that preset the status before a batch; env check lifts only its own presets (gate 31)"},
+          "state_check": {"type": "object", "additionalProperties": false, "required": ["status"],
+                          "description": "State check through the API after the UI step (rule 59, api_run.py)",
+                          "properties": {"status": {"enum": ["PASS", "FAIL", "BLOCKED"]}, "checked_at": {"type": "string"},
+                                         "record": {"type": "string"}, "junit": {"type": "string"}, "reason": {"type": "string"}}},
+          "checked_scope": {"enum": ["ui", "ui+state"], "description": "What the evidence covers: a ui+state case without a passed state check is UI only (rule 59)"},
+          "previous": {"type": "array", "items": {"type": "object"}, "description": "Earlier executions of the case on the platform in this run, oldest first"}
         }
       }
     }

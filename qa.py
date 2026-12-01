@@ -121,6 +121,8 @@ def cmd_state(args) -> int:
     elif op == "budget-limits":
         budget = state.set_budget_limits(run_dir, args.by, args.tokens, args.cost_usd, args.minutes, ROOT)
         print(json.dumps(budget))
+    elif op == "account":
+        print(json.dumps(state.assign_account(run_dir, args.platform, args.alias, ROOT)))
     return 0
 
 
@@ -248,7 +250,8 @@ PASSTHROUGH = {
     "capabilities": ("docs/capabilities.md from profile, gate 1 results and files", "scripts.capabilities"),
     "preflight": ("Gate 1: one small read per integration into docs/integrations.json", "scripts.preflight"),
     "testomat": ("testomat.io reads: pull a baseline, list upstream conflicts before publication (gate 20)", "scripts.testomat"),
-    "postman": ("Postman: build --openapi <file> (no secrets, no tests) | sync to the profile workspace (external write)", None),
+    "postman": ("Postman: build --openapi <file> | traffic <run> (from Proxyman, diff in the run) | accept <run> <name>... "
+                "| sync to the profile workspace (external write)", None),
     "eval": ("Golden tickets: run | validate | compare, pass@k and pass^k against the baseline (gate 26)", "scripts.eval_golden"),
     "judge": ("Rubric judge: score | sheet | calibrate with the tester's scores (section 14)", "scripts.judge"),
 }
@@ -273,8 +276,15 @@ def cmd_passthrough(args) -> int:
     if args.command == "postman":
         if rest[:1] == ["sync"]:
             return _module_main("scripts.postman_api", rest)
+        if rest[:1] in (["traffic"], ["accept"]) and len(rest) >= 2:
+            from scripts import postman_build
+            run_dir = run_folder.resolve_run(ROOT, rest[1])
+            result = postman_build.traffic(run_dir, ROOT) if rest[0] == "traffic" else postman_build.accept(run_dir, ROOT, rest[2:])
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
         if not rest or rest[0] != "build":
-            raise HarnessError("Use: qa.py postman build --openapi <file> [--out postman] | qa.py postman sync")
+            raise HarnessError("Use: qa.py postman build --openapi <file> [--out postman] | traffic <run> | accept <run> "
+                               "<request name>... | sync")
         if "--out" not in rest:
             rest += ["--out", str(ROOT / "postman")]
         return _module_main("scripts.postman_build", rest[1:])
@@ -367,6 +377,8 @@ def parser() -> argparse.ArgumentParser:
     o = ops.add_parser("reopen-plan"); o.add_argument("run"); o.add_argument("--by", required=True); o.add_argument("--reason", required=True)
     o = ops.add_parser("budget-limits"); o.add_argument("run"); o.add_argument("--by", required=True)
     o.add_argument("--tokens", type=int); o.add_argument("--cost-usd", type=float); o.add_argument("--minutes", type=int)
+    o = ops.add_parser("account"); o.add_argument("run"); o.add_argument("--platform", required=True)
+    o.add_argument("--alias", required=True, help="test account alias from config/test-accounts.local.json")
     s.set_defaults(handler=cmd_state)
 
     s = sub.add_parser("budget", help="Usage per role and the run budget check (gate 23); exit 3 when exceeded")

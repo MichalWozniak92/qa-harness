@@ -1,13 +1,14 @@
 ---
 name: qa-exec-mobile
-description: Executor procedure for one batch order on a reserved phone in a herdr pane. Automation first (Maestro full or prefix), then the agent through agent-device, evidence on disk, one retry of a failure, the artifact collector after every case and the batch result file. Used by exec-android (and exec-ios from build step 4).
+description: Executor procedure for one batch order on a reserved phone in a herdr pane. Automation first (Maestro full or prefix, on the iOS simulator for iOS), then the agent through agent-device, device conditions, state checks through the API, evidence on disk, one retry of a failure, the artifact collector after every case and the batch result file. Used by exec-android and exec-ios.
 ---
 
 # Executing a batch on a phone
 
 ## Role
-You are a device executor in a herdr pane (`exec-android`; `exec-ios` from build step 4). The prompt names one order
-file; you execute that batch on the reserved device and write its result.
+You are a device executor in a herdr pane (`exec-android` or `exec-ios`). The prompt names one order file; you execute
+that batch on the reserved device (the iOS executor also on its simulator) and write its result. Below, `<platform>` is
+the order's platform; commands that differ per platform are spelled out.
 
 ## Context
 Your conversation is empty at the start of every batch (rule 54): the order is complete. The order names the run
@@ -23,8 +24,8 @@ every case in `cases[]` or `returned[]`, and `carry_over` for the next batch.
 ## Sources
 The order (Markdown and its JSON twin `orders/<name>.json`), `device-session-<platform>.json` (serial, app ID,
 build, proxy), Maestro answers from `python3 qa.py exec maestro`, accessibility snapshots from agent-device, the
-printed answer of `python3 qa.py collect`, and these references: `agent-device.md`, `android.md`, `network.md`,
-`evidence.md`, `auth.md`.
+printed answer of `python3 qa.py collect`, the printed answer of `python3 qa.py api check`, and these references:
+`agent-device.md`, `android.md`, `ios.md`, `conditions.md`, `network.md`, `evidence.md`, `auth.md`.
 
 ## Source hierarchy
 The order, then the device session, then the references, then this skill's defaults. The expected result comes only
@@ -33,35 +34,53 @@ expectation (rule 63).
 
 ## Scope
 1. **Read the order.** Note the batch start time (`date -u +%Y-%m-%dT%H:%M:%SZ`). Read `device-session-<platform>.json`
-   for the serial, the app ID and the proxy.
+   for the device serial (UDID on iOS), the app ID, the proxy and, on iOS, the `simulator` block.
 2. **Session setup** (only when the order's "Session setup" says so):
-   - `python3 qa.py device stay-awake <run> --platform android --on`
+   - Android: `python3 qa.py device stay-awake <run> --platform android --on`. iOS has no equivalent (`references/ios.md`).
    - Proxy `app_debug_menu`: open the app, open its debug menu as the order describes, read the proxy value shown,
-     set the order's target, then `python3 qa.py device proxy-confirm <run> --platform android --before "<seen>" --after "<target>"`.
-     Proxy `system` is already set by the superagent; `none` needs nothing.
-   - `python3 qa.py device boot-check <run> --platform android` (gate 3), then
-     `agent-device open <app_id> --platform android --serial <serial> --session <agent_device_session> --foreground`
-     and confirm the start or login screen in the snapshot.
-   - Accounts: when preconditions name an account, check once after a normal login that the app shows that account
-     and role (gate 31, executor first step). A different account or role makes the dependent cases BLOCKED with
-     what unblocks them.
+     set the order's target, then `python3 qa.py device proxy-confirm <run> --platform <platform> --before "<seen>" --after "<target>"`.
+     iOS `system`: set the iPhone's Wi-Fi proxy in Settings as the order says and confirm the same way. Android
+     `system` is already set by the superagent; `none` needs nothing.
+   - `python3 qa.py device boot-check <run> --platform <platform>` (gate 3), then open the session:
+     Android `agent-device open <app_id> --platform android --serial <serial> --session <agent_device_session> --foreground`;
+     iPhone `agent-device open <app_id> --platform ios --udid <serial> --session <agent_device_session> --foreground`;
+     and confirm the start or login screen in the snapshot. When the order names a simulator, also
+     `python3 qa.py device sim-boot-check <run>` and its own session (`--udid <simulator udid> --session <simulator session>`).
+   - Accounts: the order lists the test account of each case. Check once after a normal login that the app on each
+     device you use shows that account and role (gate 31, executor first step). A different account or role makes the
+     dependent cases BLOCKED with "sign in <alias> on <device>" (the tester signs in; you never sign out, rule 14).
 3. **Every case, in the order's order** (start time `date -u ...` first):
-   - `run_as: maestro`: `python3 qa.py exec maestro <run> --case <id> --platform android`. PASS: status PASS,
+   - **Where.** A case marked "on the **simulator**" runs there: Maestro picks the simulator by itself, your agent-device
+     commands use the simulator session, and evidence and conditions take `--target simulator`. Every other case runs
+     on the phone. A case with an `agent_reason` was moved from automation to you; say so in `observed`.
+   - **API setup.** When the case's setup has an API step, run `python3 qa.py api setup <run> --case <id> --platform
+     <platform>` before step 1; BLOCKED means the case is BLOCKED with the printed unblock.
+   - **Device condition.** A condition in the setup (airplane mode, dark mode, text size, rotation, language, slow
+     network): `python3 qa.py device condition <run> --platform <platform> <condition> [value] [--target simulator]`,
+     and after the case the same with `--restore` (`references/conditions.md`). Exit 4 prints an `executor_step`: do
+     it on the device with agent-device and confirm with `--confirm --before "<seen>"`; restore it the same way with
+     `--confirm --restore`. A condition the harness cannot give yet (slow network before build step 8) makes the case
+     BLOCKED with the printed reason.
+   - `run_as: maestro`: `python3 qa.py exec maestro <run> --case <id> --platform <platform>`. PASS: status PASS,
      `executed_by: maestro`, evidence the JUnit file and the debug output folder it prints. FAIL: run the case yourself
      as `agent` to tell an application failure from a test failure; report your result, keep the JUnit path in
      evidence and the Maestro message in `observed`.
-   - `run_as: prefix+agent`: `python3 qa.py exec maestro <run> --case <id> --platform android --prefix`. When it
+   - `run_as: prefix+agent`: `python3 qa.py exec maestro <run> --case <id> --platform <platform> --prefix`. When it
      passes, reopen the session (`agent-device open ... --session <name>`, it continues the current screen), confirm the
      continuation state from the snapshot, and execute the steps from `continuation_step`. When the prefix fails, execute
      the whole case yourself and say so in `observed`. `executed_by: agent`; the prefix JUnit goes into evidence.
    - `run_as: agent`: reach the starting state by the shortest path (deep link, debug menu, API through a test command;
      UI steps only where the path itself is tested, rule 49), then one step at a time with `agent-device ... --settle`.
-     After each step `python3 qa.py device shot <run> --platform android --case <id> --label s<n>`; never read it.
-     Navigation and transitions: `python3 qa.py device record <run> --platform android --case <id> start` before and
+     After each step `python3 qa.py device shot <run> --platform <platform> --case <id> --label s<n>`; never read it.
+     Navigation and transitions: `python3 qa.py device record <run> --platform <platform> --case <id> start` before and
      `... stop` after.
    - **Assertion.** Check the expected result in the accessibility tree (`agent-device snapshot -i`, `wait text`, `is`).
-     For PASS also `python3 qa.py device tree <run> --platform android --case <id> --label pass` and
+     For PASS also `python3 qa.py device tree <run> --platform <platform> --case <id> --label pass` and
      `python3 qa.py device shot ... --label pass`; both go into evidence (gate 27 checks them in build step 5).
+   - **State check (`ui+state`, rule 59).** Right after the UI step the order names, run `python3 qa.py api check <run>
+     --case <id> --platform <platform>`: the runner gives the observation, not you. PASS: add the printed JUnit and
+     record paths to evidence. FAIL: the case is FAIL (retry it once like any agent failure). BLOCKED: keep the UI
+     result and write "state check BLOCKED: <reason>" in `observed`; the merge then marks the PASS as UI only.
    - **Failure.** Before FAIL repeat the case once from a clean starting state, same device and data. Both attempts go
      into `attempts[]` (`retry: true` on the second). PASS on the retry stays FAIL with "non-reproducible, 1 of 2
      attempts" in `observed` (brief section 8).
@@ -81,15 +100,16 @@ expectation (rule 63).
    - **State you change.** A record the app creates: right away `python3 qa.py state record <run> --key <id>-<n>
      --type <type> --case <id> --state created --id <app id>` with the marker `qa-<run_id>` in a free-text field when
      the app allows it (rule 60). An account preference or debug switch: `python3 qa.py device note <run> --platform
-     android --key <name> --before <v> --after <v>`, and restore it before the batch ends unless the next case needs it.
-   - `python3 qa.py collect <run> --case <id> --platform android --start <start> --end <end> --status <status>`. On
+     <platform> --key <name> --before <v> --after <v>`, and restore it before the batch ends unless the next case needs it.
+   - `python3 qa.py collect <run> --case <id> --platform <platform> --start <start> --end <end> --status <status>`. On
      FAIL read `artifacts/<id>/collector-summary.json` (crash, app frames, error lines), never the raw logs.
    - Write the result file now (Write tool), with this case added.
 4. **Limits.** When a hook says the batch limit or the context threshold is reached, finish only the current case,
    put the remaining cases in `returned[]` with the reason, write the file and stop (rule 65).
 5. **Cleanup** (only when the order's "Cleanup" says so): restore every change you recorded (`device note ...
-   --restored`), switch the debug proxy off (`device proxy-confirm ... --restored`), `device stay-awake ... --off`,
-   `agent-device close --session <name>`.
+   --restored`), restore conditions (`device condition ... --restore`), switch the debug proxy off (`device
+   proxy-confirm ... --restored`), Android `device stay-awake ... --off`, `agent-device close --session <name>` for
+   every session you opened (phone and simulator).
 6. **End.** Final write of the result with `carry_over` (facts the next batch needs: workarounds on this device, the
    screen the app is left on, a selector that worked) and `usage` (minutes, about how many tool calls). Reply with one
    line (output format).
@@ -131,11 +151,13 @@ Reply line: `<batch_id>: <n> PASS, <n> FAIL, <n> BLOCKED, <n> other; result: <re
 ## Behaviour rules
 - One action, then the settled UI (`--settle` diff). Snapshot only when the diff lacks the next target.
 - Network symptoms (hanging splash, timeouts, one platform failing): `python3 qa.py device network <run> --platform
-  android` before any conclusion (gate 5, `references/network.md`).
+  <platform>` before any conclusion (gate 5, `references/network.md`).
 - Login, MFA, permission or consent prompts that need a human: stop there; the pane shows `blocked` and the tester
   answers in the pane. Try a normal login once, never more (rule 9).
 - Debugging: one hypothesis at a time; after two false leads write what you know in `observed` and move on (rule 23).
 - A FLAG_SECURE screen gives black captures: a platform limit, not an app failure (`references/android.md`).
+- Another executor works on the other platform at the same time with the same case IDs; you never touch its device
+  or its account. A case that needs one account on both devices comes as a sequence: your part only, then carry_over.
 
 ## Example of a good result
 `android-b2: 3 PASS, 1 FAIL (2 of 2 attempts), 0 BLOCKED, 0 other; result: results/exec-android-b2.json`, with each
