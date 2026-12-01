@@ -4,9 +4,9 @@ A QA harness for Claude Code: one superagent that talks to the tester and delega
 role subagents and herdr panes, with switchable modules per project. This repository is the
 **template**; each project gets a clone in a folder of the application repository (for example `qa/`).
 
-> Status: build step 2 (discovery and task steps 1-3 without devices), proven on a first real project.
-> Executors, verification, reports and closure arrive in build steps 3-9; the "Maintenance" section is added
-> by the step that builds it.
+> Status: build step 3 (task steps 1-4 and 7: discovery, plan, execution in herdr panes with automation first on one
+> Android phone, closure), proven on a first real project. The iOS executor and API checks arrive in build step 4,
+> verification and reports in step 5; the "Maintenance" section is added by the step that builds it.
 
 ## What it is
 
@@ -59,6 +59,7 @@ flowchart TB
   PREP <--> RUN[("Run folder (0700): orders, results, proposals, evidence, run.json")]
   PANES <--> RUN
   BG <--> RUN
+  PANES -->|automation first| DEV["Phone: Maestro flow, then agent-device"]
   RUN -->|qa.py state merges| RUN
   JIRA["Jira REST API"] -->|raw JSON, no model| SYNC["jira_sync.py<br/>field filter, ADF to Markdown"]
   SYNC --> DB[(".local/db/qa.sqlite")]
@@ -85,6 +86,14 @@ flowchart TB
   subagent, skill, MCP server or pane, and `doctor` does not check it.
 - **Task flow:** scope, preparation, plan (accepted by the tester), execution (automation first), verification
   and report, maintenance, closure. The steps are recorded in `run.json`.
+- **Execution** (task step 4): the superagent plans batches of at most 10 cases per platform, writes one order per
+  batch (only the facts of the batch, its limits and the previous batch's `carry_over`), starts one executor pane per
+  platform in herdr, clears it before every batch, prompts it with the order file and waits in a script
+  (`qa.py herdr wait-any`), never reading the pane between events. The executor checks the automation index first:
+  a `full` case runs as a Maestro flow from the CLI, a `partial` case runs its Maestro prefix and the agent continues,
+  the rest is executed by the agent through agent-device. Cases assigned to the tester run in the `exec-manual` pane, a
+  script without a model, after the last agent batch. Results merge through `qa.py state`; every execution becomes an
+  (unverified until step 5) row of `ledger/executions.jsonl`.
 - **Gates** (`config/gates.json`, 31 gates) stop the flow until a condition holds; automatic gates have a
   script and a test. **Rules** (`config/qa-workflow-rules.md`, 66 rules) name their enforcement mechanism.
 - **Guards:** hooks in `.claude/hooks/` (logic in `scripts/guards.py`) refuse forks, unregistered subagents,
@@ -113,6 +122,11 @@ flowchart TB
 | `runs/` (ignored) | Private run folders (0700): orders, results, proposals, sources, evidence, state. |
 | `.local/` (ignored) | Client data and credentials: the SQLite database, review sheets, browser profile. Roles cannot read it. |
 | `.cache/` (ignored) | Builds, worktrees, hook state; roles may read it. |
+| `automation/` (project) | `maestro/` suite (flows declare covered cases in `# qa-case:` header comments) and `index.json`, built by `qa.py automation index`. |
+| `ledger/` (project) | `executions.jsonl`: one row per execution, appended only by `qa.py state`. |
+| `config/claude/pane-settings.json` | Settings added to every executor pane (`--settings`): allow and deny rules, the full sandbox block. |
+| `config/test-accounts.local.json` (project, ignored) | Test account identifiers and roles, never passwords (gate 31 account checks). |
+| `.cache/panes/`, `.cache/context/` | Current batch limits per pane for the guard hooks; status line metrics per session. |
 | `tests/` | Deterministic harness tests (no model, devices or network) with a coverage gate of 80%. |
 
 ## Requirements
@@ -171,7 +185,10 @@ flowchart TB
 
 - Developer Mode on both phones; on the Mac, Developer Tools security enabled (`DevToolsSecurity -status`).
 - The Proxyman certificate on the QA phones only, with the team's consent in each project.
-- Android debug builds trust user certificates (network security config of the app).
+- Android debug builds trust user certificates (network security config of the app), or the QA build has its own
+  proxy switch in a debug menu (profile `platforms.android.proxy_method: app_debug_menu`).
+- Keep the phone unlocked while a run is active, or use no PIN lock on a phone used only for QA: a PIN-locked phone stops
+  the reservation (gate 28) and an executor stops at the lock screen.
 
 ## Installation
 
@@ -234,7 +251,8 @@ merge is committed; any failure aborts it).
 
 ## Working with the harness
 
-Start herdr, then Claude Code in `qa/` (the superagent). Talk in Polish; every file is English.
+Start herdr (`herdr`), then Claude Code in `qa/` inside its pane (the superagent). Talk in Polish; every file is
+English. Executor panes open to the right of the superagent; keep the herdr window visible during execution.
 
 **Discovery (`/qa-init`).** Rounds of at most four questions with options. Useful commands the superagent runs:
 `python3 qa.py ingest --input <materials>` (Markdown with page markers in `docs/source/`), `python3 qa.py preflight`
@@ -246,7 +264,7 @@ critical paths, test plan), `python3 qa.py testplan render --plan docs/test-plan
 your consent, `python3 qa.py postman sync` (collection and environment without secrets to `postman.workspace_id`,
 checked by a read; the UIDs stay in `postman/remote.json`, so the next sync replaces instead of copying).
 
-**A ticket (`/qa-ticket <KEY>`), steps 1-3.**
+**A ticket (`/qa-ticket <KEY>`), steps 1-4 and 7.** An active run of the ticket is continued at its first unfinished step.
 1. Scope: the superagent proposes platforms, the plan level and a time box in agent execution minutes and waits
    for your answer before any role starts. Full is for payments, data migrations, personal data processing and
    user roles or access rights (not for OS permission prompts); it only adds a second Requirements look, with
@@ -259,7 +277,33 @@ checked by a read; the UIDs stay in `postman/remote.json`, so the next sync repl
    status, executor; options of one behaviour as variants in one case; estimates in agent minutes);
    `python3 qa.py validate testcases <run>` must pass; you accept the plan and its requirement IDs
    (`python3 qa.py state accept-plan <run> --by <you>`, which also writes `requirements/<KEY>.json`).
-Execution, verification, reports and closure follow in later build steps.
+4. Execution (herdr only; the superagent refuses it outside herdr). The superagent:
+   - checks `python3 qa.py herdr check`, rebuilds the automation index (`python3 qa.py automation index`) and asks you
+     to reopen and accept the plan again when a case's automation status changed (`automation diff`, `reopen-plan`,
+     `automation propose`, `accept-plan`);
+   - reserves the phone with its health check (`python3 qa.py device reserve <run> --platform android`, gate 28),
+     records the installed build and commit (`python3 qa.py provenance`, you state the commit when there is no CI),
+     checks the environment and accounts (`python3 qa.py envcheck <run> --apply`, gate 31) and, with your consent,
+     routes the phone through Proxyman (`python3 qa.py device proxy set`);
+   - marks cases that this run cannot execute (`python3 qa.py exec skip ... --reason`), builds the queue
+     (`python3 qa.py exec plan <run>`) and runs batch by batch: budget check, `exec order`, `herdr start` or
+     `herdr clear`, `herdr prompt`, `herdr wait-any`, `state merge`, `exec quick-stop` (gate 18), `status`;
+   - when a pane shows a question (login, MFA, permission), herdr notifies you and the superagent tells you which
+     pane needs you; answer in that pane.
+   Your cases come last in the `exec-manual` pane: for each case prepare the preconditions, do the steps on the phone,
+   then answer after `>`: `c` screenshot, `r` start or stop a recording, `o` a note, then `p` PASS, `f` FAIL (asks
+   what you saw), `b` BLOCKED (asks why and what unblocks it), `s` skip, `q` stop. A PASS without a screenshot or
+   recording becomes INCONCLUSIVE.
+7. Closure: the last agent batch restores what the executor changed (debug menu, account settings, stay-awake);
+   `python3 qa.py device release`, `python3 qa.py herdr close`, `python3 qa.py cleanup-check <run>` (gate 12; anything
+   left is listed for you). Then `/rename` and `/clear` before the next ticket.
+Verification, the report and the change list for testomat.io follow in build step 5.
+
+**Run control from any terminal.** `python3 qa.py status <KEY>` (table per platform: PASS, FAIL, BLOCKED with reasons,
+remaining cases, time against the estimate). `python3 qa.py stop <KEY> --by <you>` is the kill switch: it asks the
+executor to restore what it changed, closes the panes, restores what scripts set, deletes the run's `qa-` Proxyman rules
+and lists anything left. `python3 qa.py resume <KEY>` checks the real state after an interruption (devices, panes,
+partial results, created records, external writes) and lists what to clean first and what to repeat.
 
 **Modes available now.** `review` (`python3 qa.py start <KEY> --mode review`, Requirements only, accept entries with
 `python3 qa.py state accept-requirements <run> --by <you>`), `static` (`--mode static`, the static analysis role on
@@ -275,7 +319,10 @@ first). Other named queries: `python3 qa.py stats --list`. Counts outside the sy
 `python3 qa.py jira count "<JQL>"` (approximate).
 
 **Places where the harness waits for you:** data policy and every interview round, keychain entries, workspace
-trust, promotions with `--by`, the enrichment budget and the 10-record sample, plan and requirement acceptance,
+trust, promotions with `--by`, the enrichment budget and the 10-record sample, plan and requirement acceptance (also
+again after an automation status change), the stated build commit, the device proxy consent, a budget overrun
+(`qa.py state budget-limits`), a failed critical case (gate 18), questions in a pane (login, MFA, unlock), your
+`exec-manual` cases, leftovers after cleanup,
 rubric calibration scores, golden-ticket `expected.json`, every write to Jira, testomat.io or Postman.
 
 ## Configuration
@@ -294,7 +341,13 @@ rubric calibration scores, golden-ticket `expected.json`, every write to Jira, t
 | `jira_sync_window_months`, `db_max_staleness_hours`, `stats_max_rows` | Sync window (24), staleness before a counting query syncs first (4 h), row cap (50). |
 | `enrich_issue_types`, `enrich_batch_size`, `enrich_backfill_limit`, `enrich_budget_usd` | Enrichment scope and budget (the budget comes from the pilot measurement). |
 | `critical_paths`, `env_dependencies`, `test_commands`, `user_roles`, `process_map` | From discovery and the interview. |
-| `run_budget`, `scenario_limit`, `batch_limits`, `context_threshold_pct` | Task limits (rules 44, 56, 65). `run_budget` is the lite budget (a full run gets 1.5x): tokens count input, cache writes and output (cache reads only through the list-price cost), minutes count the time the run's sessions worked. |
+| `exec` | `max_cases_per_batch` (10), `agent_failure_retries` (1), `wait_poll_seconds`, pane start, `/clear` and cleanup timeouts. |
+| `platforms.<p>.proxy_method`, `platforms.<p>.debug` | `system` (device proxy) or `app_debug_menu` (the app's own proxy switch; `debug.open` and `debug.proxy_setting` tell the executor how). |
+| `device_health` | Gate 28 thresholds: battery (30%), free space, OS versions, developer mode, unlocked screen. |
+| `env_dependencies[].areas`, `.check.headers` | Cases a failing service blocks (all when empty); static, non-secret headers of an `http_get` check. |
+| `provenance_sources` | CI or distribution sources for the installed build's commit (GitHub Actions through `gh`); without them you state it. |
+| `artifact_keep_on_pass` | `critical` (default), `none` or `all`: which artifacts stay after a validated PASS. |
+| `run_budget`, `scenario_limit`, `batch_limits`, `context_threshold_pct`, `context_threshold_tokens` | Task limits (rules 44, 56, 65); a pane batch ends at 60% of the window or 150,000 tokens, whichever comes first. `run_budget` is the lite budget (a full run gets 1.5x): tokens count input, cache writes and output (cache reads only through the list-price cost), minutes count the time the run's sessions worked. |
 | `figma_export`, `figma_links`, `miro_links`, `lucid_links` | Design and board sources (`figma_export: manual` by default). |
 | `retention_days`, `allowed_remote_pattern`, `artifact_language`, `eval_k` | Retention, remote check, artifact language, eval repetitions. |
 
@@ -319,6 +372,11 @@ flowchart LR
 - Tables: `jira_issues`, `jira_links`, `enrichment` (with the FTS index `issues_fts`), `testcases`, `executions`,
   `run_results`, `defect_links`, `sync_state`. The database is rebuilt from Jira with `python3 qa.py sync --full`.
 - Conversation memory exists only in the superagent; roles get an order file and inputs (rule 54).
+- Execution data: `automation/index.json` (automation status per case), `device-session-<platform>.json` (reserved device,
+  build, every changed setting before and after), `results/exec-*.json` (executor results, merged into
+  `run-results.json`), `ledger/executions.jsonl` (indexed into the `executions` table by `qa.py ledger sync`) and
+  `artifacts/<case>/collector-summary.json` (logs, crash frames and Proxyman flows of the case window stay on disk; roles
+  read only the summary, and images reach a model only through `qa.py image prep`).
 
 ## Troubleshooting
 
@@ -336,6 +394,21 @@ flowchart LR
 - **Stale or broken database.** `python3 qa.py sync --full` rebuilds it from Jira.
 - **Enrichment rejected records.** The report lists them (area outside `config/areas.json`, summary over 25 words,
   steps without a description); they return in the next run.
+- **A pane is `blocked`.** It waits for you (login, MFA, permission, workspace trust at the first start): answer in that
+  pane; the superagent does not prompt a blocked pane.
+- **Executor says adb or agent-device cannot connect.** The command ran inside the sandbox: `python3 qa.py ...` and
+  `agent-device ...` must run bare, without pipes or redirects (the guard refuses decorated forms).
+- **Phone not visible or `unauthorized`.** Reconnect the cable, unlock the phone and confirm the USB debugging prompt;
+  `python3 qa.py device health` prints the fix (gate 28).
+- **No traffic in Proxyman.** Some apps ignore the system proxy: use `proxy_method: app_debug_menu`; if the app resets
+  that switch on restart, the executor turns it on again after every launch (a Maestro flow launches the app).
+- **`envcheck` shows `intercepted`.** A debugging proxy on the Mac intercepts the service host: turn off its SSL
+  Proxying for that host and run `qa.py envcheck <run> --apply` again (it lifts its own BLOCKED presets).
+- **A batch result is refused at merge.** The message names the field; an agent FAIL needs its one retry. The
+  superagent asks you before touching an executor's file.
+- **Run stopped or the session broke.** `python3 qa.py resume <KEY>` first; `python3 qa.py stop <KEY>` from a second
+  terminal when the superagent does not answer. Proxyman rules named `qa-<run_id>-...` left after an interrupted run are
+  deleted by `stop` or listed by `python3 qa.py cleanup-check <KEY>`.
 - **`qa.py upgrade` aborted.** The tests or `doctor` failed after the merge; nothing was committed. Fix the template
   and upgrade again.
 
@@ -345,6 +418,8 @@ flowchart LR
   them in output. Never paste tokens into the chat.
 - The client's AI policy is confirmed before anything is read; documents and tickets are sanitized per
   `docs/data-rules.md` (secrets always, personal data per the interview).
+- Device identifiers stay in the private run folder; output shows `dev-<hash>` references. Test accounts are listed by
+  identifier and role in `config/test-accounts.local.json` (ignored), never with passwords.
 - `.local/` (database, review sheets) and `source/raw/` are denied to every role. The database keeps only the sync
   window and is deleted by `/qa-init --close` together with client materials and the registry.
 - The harness repository of a project lives only in the company organization (`allowed_remote_pattern`); the

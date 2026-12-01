@@ -544,9 +544,10 @@ def preset_results(run_dir: Path, platform: str, items: list[dict], root: Path =
             scenario = index.get((item["id"], platform))
             if scenario and scenario.get("status") in EXECUTED:
                 raise HarnessError(f"{item['id']} on {platform} already has an executed result")
-            scenario = scenario or {"id": item["id"], "platform": platform}
-            if scenario not in results["scenarios"]:
+            if scenario is None:
+                scenario = {"id": item["id"], "platform": platform}
                 results["scenarios"].append(scenario)
+                index[(item["id"], platform)] = scenario
             scenario.update({"title": case["title"], "classification": case["classification"], "status": item["status"],
                              "status_source": "executor", "final": False, "data_mode": "Live",
                              "assertion_scope": case["assertion_scope"], "evidence": [], "executed_by":
@@ -554,6 +555,8 @@ def preset_results(run_dir: Path, platform: str, items: list[dict], root: Path =
                              "expected": case["expected"], "reason": item["reason"] + (f" Unblock: {item['unblock']}" if item.get("unblock") else "")})
             if item.get("subtype"):
                 scenario["subtype"] = item["subtype"]
+            else:
+                scenario.pop("subtype", None)  # a status change must not keep the previous status's subtype
             if source:
                 scenario["preset_source"] = source
             else:

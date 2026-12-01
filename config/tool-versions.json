@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "checked_at": "2026-12-01",
-  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not); claude-code 2.1.333 recorded after its self-update in build step 3 (step 0 review open for the tester)",
+  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not); claude-code 2.1.333 recorded after its self-update in build step 3 (step 0 review open for the tester); build step 3 end (2026-12-01): qa.py update --check found agent-device 0.21.42, testomatio-reporter 2.25.0, coverage 7.17.5, jq 1.8.2, ffmpeg 9.1 (publish date unknown) and node 26 (major); none installed, they wait for the tester's consent",
   "stable_rule": "Release without alpha, beta, rc, nightly, canary or preview tags, published at least 7 days before the check. Security fixes are exempt.",
   "update_policy_values": {
     "auto_stable": "qa.py update --apply may install the newest stable release between tasks, one tool at a time, after harness tests, doctor and smoke.",
@@ -18,7 +18,8 @@
       "required_by": [
         "core"
       ],
-      "latest_source": "npm:@anthropic-ai/claude-code"
+      "latest_source": "npm:@anthropic-ai/claude-code",
+      "notes": "Updated itself from 2.1.332 to 2.1.333 during build step 3 (2026-11-30); the step 3 demo ran on 2.1.332. After a change the step 0 assumption checks are reviewed (policy self_updating)."
     },
     "herdr": {
       "pinned": "0.9.5",

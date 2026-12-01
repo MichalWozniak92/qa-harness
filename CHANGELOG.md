@@ -4,6 +4,14 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.3.0 (2026-12-01, build step 3: herdr and one executor with automation first, proven on a first real project)
+
+- Task steps 4 and 7 in `/qa-ticket`: execution in herdr panes and closure; the executor procedure `qa-exec-mobile`
+  and the `exec-android` pane definition; the `provenance` role for ambiguous build matches.
+- Everything of 0.2.2-0.2.8 below, plus: run minutes count working intervals only (an idle pane counted 558 minutes);
+  README for execution, run control, configuration and troubleshooting; decision log with the step 3 checks (X1-X18)
+  and the open items after step 3. Upgrading a deployment from 0.2.x is a major change (`--allow-major`).
+
 ## 0.2.8 (2026-12-01, build step 3 in progress)
 
 - Claude Code updated itself to 2.1.333; the pin in `config/tool-versions.json` records it (policy `self_updating`), so
