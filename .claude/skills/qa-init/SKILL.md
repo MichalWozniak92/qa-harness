@@ -48,7 +48,9 @@ Rounds of at most 4 questions, each with 2-4 options and your recommendation fir
    contract, earlier test artifacts, Maestro suite, API docs, environments, test accounts as identifiers only,
    devices); record each missing kind in `materials.checklist` as a limitation. Convert files with
    `python3 qa.py ingest --input <path> [--hierarchy <file>]`; Miro and Lucid: one MCP read per link, a digest
-   written to `<discovery run>/source-digests/<slug>.md`, promoted to `docs/source/`.
+   written to `<discovery run>/source-digests/<slug>.md`, promoted to `docs/source/`. When the server is not available
+   (not authenticated, or the organization has not approved the connector), ask the tester to export the board as PDF
+   and ingest it like any document; record the limitation (decision 2026-12-01).
 6. **Integrations (gate 1)**: `python3 qa.py preflight`; after one Miro or Lucid read record it with
    `python3 qa.py preflight --record lucid=ok`. A provenance source without access gets plan B: the tester states
    the build or commit (`stated_by_tester`).

@@ -48,6 +48,9 @@ For expected results only the requirements registry (rule 58).
    - `python3 qa.py preflight --sync` (gate 1): record failures as limitations, do not stop unless Jira fails.
    - `python3 qa.py jira fetch <run>`: `source/ticket.md` plus the raw JSON size saving in `run.json`.
    - `python3 qa.py enrich` for changed defects (budget `enrich_budget_usd`; skip when not set).
+   - Boards: a Miro or Lucid link in the ticket is read once through its read-only MCP server; when the server is not
+     available (no authentication, or the organization has not approved the connector) ask the tester for a PDF export
+     into `docs/source/` (`python3 qa.py ingest`) and name it in the Requirements order.
    - Designs: when the ticket links Figma frames (or `docs/figma-map.json` maps its screens) and the design
      module is on, ask the tester to export the linked frames as PNG into `<run>/design/figma/` and wait; name the
      files in the Requirements and Planner orders. Only when the tester declines is "no design" a limitation (the
