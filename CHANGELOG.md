@@ -4,6 +4,14 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.3.1 (2026-12-01, build step 3 closure)
+
+- Tool updates with the tester's consent: agent-device 0.21.42, node 26.14.0, ffmpeg 9.1, jq 1.8.2, testomatio-reporter
+  2.25.0, coverage 7.17.5 (`requirements-dev.txt`).
+- Selector order for automation and executors (decision 2026-12-01): id first (Flutter Semantics identifier), then the
+  accessibility label, then structure relative to an element with an id, the visible text last; elements without an id
+  are listed as `# qa-selector-gap:` in the flow header.
+
 ## 0.3.0 (2026-12-01, build step 3: herdr and one executor with automation first, proven on a first real project)
 
 - Task steps 4 and 7 in `/qa-ticket`: execution in herdr panes and closure; the executor procedure `qa-exec-mobile`

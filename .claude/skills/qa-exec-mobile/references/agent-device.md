@@ -18,7 +18,10 @@ the local adb server and its daemon.
 - Act with `press|click|fill|longpress <target> --settle` or `scroll <dir> --settle`, `back --settle`: the command waits
   for a quiet UI and prints the diff. Continue from the diff; run `snapshot -i` only when the diff lacks the next target
   or did not settle. `--level digest` keeps answers short.
-- Targets: refs exactly as printed (`@e12`, `@e12~s4`), then `id=`, `label=`, `role=` selectors, then visible text.
+- Targets: refs exactly as printed (`@e12`, `@e12~s4`); when you write a selector, the order is `id=` (the element
+  id, in Flutter the Semantics identifier), then `label=` (accessibility label), then a selector relative to an element
+  with an id, the visible text last (decision 2026-12-01). An element you reach without an id goes into `carry_over`
+  as a testability gap.
   Quote selectors with spaces: `press 'label="Clear all"'`. Coordinates only when the snapshot has no semantic
   target; note that as a testability gap in `observed`.
 - Verify with `wait text "..."`, `wait <selector>`, `wait absent <selector>`, `is <predicate> <selector>` or `get`.

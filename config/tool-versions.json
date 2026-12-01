@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "checked_at": "2026-12-01",
-  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not); claude-code 2.1.333 recorded after its self-update in build step 3 (step 0 review open for the tester); build step 3 end (2026-12-01): qa.py update --check found agent-device 0.21.42, testomatio-reporter 2.25.0, coverage 7.17.5, jq 1.8.2, ffmpeg 9.1 (publish date unknown) and node 26 (major); none installed, they wait for the tester's consent",
+  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not); claude-code 2.1.333 recorded after its self-update in build step 3 (step 0 review open for the tester); build step 3 end (2026-12-01): qa.py update --check found agent-device 0.21.42, testomatio-reporter 2.25.0, coverage 7.17.5, jq 1.8.2, ffmpeg 9.1 (publish date unknown) and node 26 (major); all installed on 2026-12-01 with the tester's consent (node 26.14.0, the newest Homebrew formula)",
   "stable_rule": "Release without alpha, beta, rc, nightly, canary or preview tags, published at least 7 days before the check. Security fixes are exempt.",
   "update_policy_values": {
     "auto_stable": "qa.py update --apply may install the newest stable release between tasks, one tool at a time, after harness tests, doctor and smoke.",
@@ -34,10 +34,10 @@
       "latest_source": "brew:herdr"
     },
     "agent-device": {
-      "pinned": "0.21.41",
-      "installed": "0.21.41 (~/.local/bin/agent-device)",
+      "pinned": "0.21.42",
+      "installed": "0.21.42 (~/.local/bin/agent-device)",
       "version_command": "agent-device --version",
-      "install": "npm i -g --prefix \"$HOME/.local\" agent-device@0.21.41 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM)",
+      "install": "npm i -g --prefix \"$HOME/.local\" agent-device@0.21.42 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM)",
       "update_policy": "major_needs_consent",
       "required_by": [
         "mobile-ios",
@@ -138,14 +138,16 @@
       "latest_source": "none"
     },
     "node": {
-      "pinned": "24.13.0",
-      "installed": "24.13.0",
+      "pinned": "26.14.0",
+      "installed": "26.14.0 (/opt/homebrew/bin/node; 24.13.0 stays in /usr/local/bin behind it in PATH)",
       "version_command": "node --version",
       "update_policy": "major_needs_consent",
       "required_by": [
         "core"
       ],
-      "latest_source": "node-dist"
+      "latest_source": "node-dist",
+      "install": "brew install node",
+      "notes": "Updated 2026-12-01 with the tester's consent through Homebrew, which installs only the newest formula: 26.14.0 was 1 day old (exception to the 7-day stable rule, as gh in step 2). agent-device and check-tests 0.22.2 smoke-tested on it."
     },
     "python": {
       "pinned": "3.14.0",
@@ -159,8 +161,8 @@
       "latest_source": "none"
     },
     "ffmpeg": {
-      "pinned": "9.0.1",
-      "installed": "9.0.1",
+      "pinned": "9.1",
+      "installed": "9.1",
       "version_command": "ffmpeg -version",
       "update_policy": "auto_stable",
       "required_by": [
@@ -203,14 +205,15 @@
       "latest_source": "github:cli/cli"
     },
     "jq": {
-      "pinned": "1.7.1",
-      "installed": "1.7.1 (jq-1.7.1-apple, /usr/bin/jq)",
+      "pinned": "1.8.2",
+      "installed": "1.8.2 (/opt/homebrew/bin/jq; Apple's 1.7.1 stays in /usr/bin behind it in PATH)",
       "version_command": "jq --version",
       "update_policy": "notify_only",
       "required_by": [
         "core"
       ],
-      "latest_source": "github:jqlang/jq"
+      "latest_source": "github:jqlang/jq",
+      "install": "brew install jq"
     },
     "proxyman": {
       "pinned": "26.6.1",
@@ -236,14 +239,14 @@
     },
     "testomatio-reporter": {
       "package": "@testomatio/reporter",
-      "pinned": "2.24.0",
+      "pinned": "2.25.0",
       "installed": "not installed",
-      "version_command": "npm view @testomatio/reporter@2.24.0 version",
+      "version_command": "npm view @testomatio/reporter@2.25.0 version",
       "update_policy": "major_needs_consent",
       "required_by": [
         "automation"
       ],
-      "notes": "JUnit import. Latest 2.25.0 is younger than 7 days.",
+      "notes": "JUnit import.",
       "latest_source": "npm:@testomatio/reporter",
       "local_check": "skip"
     },
@@ -321,8 +324,8 @@
     },
     "coverage": {
       "package": "coverage",
-      "pinned": "7.17.3",
-      "installed": "7.17.3 (.venv)",
+      "pinned": "7.17.5",
+      "installed": "7.17.5 (.venv)",
       "version_command": ".venv/bin/python -m coverage --version",
       "update_policy": "auto_stable",
       "required_by": [

@@ -122,7 +122,7 @@ flowchart TB
 | `runs/` (ignored) | Private run folders (0700): orders, results, proposals, sources, evidence, state. |
 | `.local/` (ignored) | Client data and credentials: the SQLite database, review sheets, browser profile. Roles cannot read it. |
 | `.cache/` (ignored) | Builds, worktrees, hook state; roles may read it. |
-| `automation/` (project) | `maestro/` suite (flows declare covered cases in `# qa-case:` header comments) and `index.json`, built by `qa.py automation index`. |
+| `automation/` (project) | `maestro/` suite (flows declare covered cases in `# qa-case:` header comments, elements without an id in `# qa-selector-gap:`) and `index.json`, built by `qa.py automation index`. Selector order: id (Flutter Semantics identifier), accessibility label, structure relative to an element with an id, visible text last. |
 | `ledger/` (project) | `executions.jsonl`: one row per execution, appended only by `qa.py state`. |
 | `config/claude/pane-settings.json` | Settings added to every executor pane (`--settings`): allow and deny rules, the full sandbox block. |
 | `config/test-accounts.local.json` (project, ignored) | Test account identifiers and roles, never passwords (gate 31 account checks). |
@@ -150,7 +150,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | claude-code | 2.1.333 | core | `claude --version` |
 | herdr | 0.9.5 | core | brew install herdr && herdr integration install claude |
-| agent-device | 0.21.41 | mobile-ios, mobile-android | npm i -g --prefix "$HOME/.local" agent-device@0.21.41 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM) |
+| agent-device | 0.21.42 | mobile-ios, mobile-android | npm i -g --prefix "$HOME/.local" agent-device@0.21.42 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM) |
 | maestro | 2.12.1 | mobile-ios, mobile-android, automation | MAESTRO_VERSION=2.12.1 bash <(curl -fsSL https://get.maestro.mobile.dev) |
 | xcode | 27.2 (27B52) | mobile-ios | `xcodebuild -version` |
 | xcode-command-line-tools | 27.2.0.0.1792721180 | mobile-ios | `pkgutil --pkg-info=com.apple.pkg.CLTools_Executables` |
@@ -159,23 +159,23 @@ flowchart TB
 | android-platform-tools | 36.0.0 | mobile-android | `adb version` |
 | android-emulator | 37.2.12.0 | mobile-android, automation | `$ANDROID_HOME/emulator/emulator -version` |
 | java | 26.0.2 | mobile-ios, mobile-android | `java -version` |
-| node | 24.13.0 | core | `node --version` |
+| node | 26.14.0 | core | brew install node |
 | python | 3.14.0 | core | `python3 --version` |
-| ffmpeg | 9.0.1 | core | `ffmpeg -version` |
+| ffmpeg | 9.1 | core | `ffmpeg -version` |
 | poppler | 26.11.0 | discovery | brew install poppler |
 | ruby-system | 2.6.10 | postman | `/usr/bin/ruby -v` |
 | gh | 2.106.0 | core | `gh --version` |
-| jq | 1.7.1 | core | `jq --version` |
+| jq | 1.8.2 | core | brew install jq |
 | proxyman | 26.6.1 | proxy | `defaults read /Applications/Proxyman.app/Contents/Info.plist CFBundleShortVersionString` |
 | check-tests | 0.22.2 | core | `npx check-tests@0.22.2 --version` |
-| testomatio-reporter | 2.24.0 | automation | `npm view @testomatio/reporter@2.24.0 version` |
+| testomatio-reporter | 2.25.0 | automation | `npm view @testomatio/reporter@2.25.0 version` |
 | testomatio-mcp | 3.2.0 | core | `npm view @testomatio/mcp@3.2.0 version` |
 | playwright | 1.65.1 | web | `npx playwright --version` |
 | miro-mcp | remote | miro | remote MCP https://mcp.miro.com/ |
 | lucid-mcp | remote | lucid | remote MCP https://mcp.lucid.app/mcp/readonly |
 | pytest | 9.2.0 | core | `.venv/bin/python -m pytest --version` |
 | pytest-cov | 7.1.0 | core | `.venv/bin/python -m pip show pytest-cov` |
-| coverage | 7.17.3 | core | `.venv/bin/python -m coverage --version` |
+| coverage | 7.17.5 | core | `.venv/bin/python -m coverage --version` |
 <!-- requirements:end -->
 
 `doctor` checks the same list for the enabled modules; a test keeps README, `doctor` and
