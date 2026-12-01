@@ -116,12 +116,16 @@ def resume(run_dir: Path, root: Path = ROOT, herdr=None, runner=subprocess.run) 
     run = state.load(run_dir, "run.json", root)
     herdr = herdr or herdr_ctl.Herdr()
     actions, facts = [], []
+    sessions = _sessions(run_dir, root)
     connected = {d["ref"] for d in android.list_devices(runner) if d["state"] == "device"} if any(
-        s["platform"] == "android" for s in _sessions(run_dir, root)) else set()
-    for session in _sessions(run_dir, root):
+        s["platform"] == "android" for s in sessions) else set()
+    if any(s["platform"] == "ios" for s in sessions):
+        from scripts import ios
+        connected |= {d["ref"] for d in ios.list_physical(runner) if d["connected"]}
+    for session in sessions:
         ref = session["device"]["ref"]
         if session["released_at"] is None:
-            if session["platform"] == "android" and ref not in connected:
+            if ref not in connected:
                 actions.append(f"reconnect the {session['platform']} device {ref} (gate 28) before anything else")
             pending = [s["key"] for s in session["settings"] if not s["restored"]]
             if session["proxy"]["status"] in {"set", "restore_pending"}:
