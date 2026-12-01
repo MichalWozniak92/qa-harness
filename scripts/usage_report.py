@@ -6,7 +6,8 @@ and claude -p runs report total_cost_usd, which harness scripts append to <run>/
 Plan B when no transcript is found: the budget runs on elapsed time only.
 
 What counts (decision 2026-11-29): tokens are input, cache writes and output (cache reads are reported apart and
-weigh in through the list-price cost); minutes are the time the run's sessions worked (union of their spans). The
+weigh in through the list-price cost); minutes are the time the run's sessions worked (union of their working
+intervals; a pause over 10 minutes between messages is not work, build step 3). The
 profile's run_budget is the lite budget; a full run gets 1.5 times each limit (run_folder.FULL_BUDGET_FACTOR).
 """
 from __future__ import annotations
@@ -88,9 +89,25 @@ def transcript_usage(path: Path, table: dict) -> dict:
     totals["tokens"] = totals["input"] + totals["output"] + totals["cache_write"]
     if times:
         totals["span"] = (min(times), max(times))
-    if len(times) > 1:
-        totals["minutes"] = (parse_iso(max(times)) - parse_iso(min(times))).total_seconds() / 60
+        totals["intervals"] = work_intervals(times)
+        totals["minutes"] = sum((parse_iso(b) - parse_iso(a)).total_seconds() for a, b in totals["intervals"]) / 60
     return totals
+
+
+IDLE_GAP_MINUTES = 10  # build step 3: a pane that waited overnight counted 558 minutes of "work"
+
+
+def work_intervals(times: list[str], gap_minutes: float = IDLE_GAP_MINUTES) -> list[tuple[str, str]]:
+    """Message times grouped into working intervals; a pause longer than gap_minutes ends an interval."""
+    ordered = sorted(times, key=parse_iso)
+    intervals, start, last = [], ordered[0], ordered[0]
+    for moment in ordered[1:]:
+        if (parse_iso(moment) - parse_iso(last)).total_seconds() > gap_minutes * 60:
+            intervals.append((start, last))
+            start = moment
+        last = moment
+    intervals.append((start, last))
+    return intervals
 
 
 def active_minutes(spans: list[tuple[str, str]]) -> float:
@@ -173,14 +190,15 @@ def collect(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> dict
             continue
         found += 1
         usage = transcript_usage(path, table)
-        if usage.get("span"):
-            spans.append(usage["span"])  # subagents run inside their main session's time
+        spans.extend(usage.get("intervals") or [])
         _add(roles, session["role"], usage, session["session_id"])
         sub_dir = path.parent / session["session_id"] / "subagents"
         for sub in sorted(sub_dir.glob("agent-*.jsonl")) if sub_dir.is_dir() else []:
             meta_path = sub.with_suffix(".meta.json")
             meta = read_json(meta_path) if meta_path.is_file() else {}
-            _add(roles, meta.get("agentType", "subagent"), transcript_usage(sub, table), sub.stem)
+            sub_usage = transcript_usage(sub, table)
+            spans.extend(sub_usage.get("intervals") or [])  # a background role works while its main session waits
+            _add(roles, meta.get("agentType", "subagent"), sub_usage, sub.stem)
     print_log = run_dir / "usage-print.jsonl"
     if print_log.is_file():
         for line in print_log.read_text(encoding="utf-8").splitlines():

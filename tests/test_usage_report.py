@@ -37,6 +37,7 @@ def test_collect_per_role_with_subagents_print_runs_and_budget(run_dir, deployed
     write_transcript(main, [assistant("s0", "<synthetic>", {"input_tokens": 0, "output_tokens": 0}),  # Claude Code's own
                             assistant("m1", "claude-opus-5-5", usage, "2026-11-26T10:00:00Z"),
                             assistant("m1", "claude-opus-5-5", usage, "2026-11-26T10:00:01Z"),  # streamed duplicate
+                            *[assistant("m1", "claude-opus-5-5", usage, f"2026-11-26T10:{m:02d}:00Z") for m in (8, 16, 24)],
                             assistant("m2", "claude-unknown", usage, "2026-11-26T10:30:00Z")])
     sub = projects / "-slug" / "s-main" / "subagents" / "agent-a1.jsonl"
     write_transcript(sub, [assistant("x1", "claude-sonnet-5-5", {"input_tokens": 5, "output_tokens": 5})])
@@ -96,3 +97,11 @@ def test_unregistered_superagent_session_is_found_by_its_run_id(run_dir, deploye
     assert report["roles"]["superagent"]["sessions"] == ["s-found"] and report["roles"]["requirements"]["tokens"] == 2
     state.add_session(run_dir, "superagent", "s-found", "main", root=deployed)  # registered and found: counted once
     assert usage_report.collect(run_dir, deployed, projects)["roles"]["superagent"]["tokens"] == 110
+
+
+def test_idle_pauses_are_not_work():
+    from scripts import usage_report
+    times = ["2026-11-30T22:05:00Z", "2026-11-30T22:07:00Z", "2026-12-01T07:23:00Z", "2026-12-01T07:24:30Z"]
+    intervals = usage_report.work_intervals(times)
+    assert intervals == [("2026-11-30T22:05:00Z", "2026-11-30T22:07:00Z"), ("2026-12-01T07:23:00Z", "2026-12-01T07:24:30Z")]
+    assert usage_report.active_minutes(intervals) == 3.5
