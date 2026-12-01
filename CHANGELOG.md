@@ -4,6 +4,10 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.3.2 (2026-12-01, build step 3 closure)
+
+- Decision log: run budget guidance for a lite task through closure (USD 25, 2M tokens, 180 minutes; full 1.5x).
+
 ## 0.3.1 (2026-12-01, build step 3 closure)
 
 - Tool updates with the tester's consent: agent-device 0.21.42, node 26.14.0, ffmpeg 9.1, jq 1.8.2, testomatio-reporter
