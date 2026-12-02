@@ -134,7 +134,10 @@ For expected results only the requirements registry (rule 58).
    - The tester's batch (exec-manual) runs after the last agent batch of the platform: `python3 qa.py exec order` for it,
      then `python3 qa.py herdr start-manual <run> --batch <id>`; tell the tester in Polish what the pane needs (the
      command prints the keys: evidence first, then the verdict; TalkBack or other device settings the tester switches
-     himself); wait with `wait-any` (event `done` when the script finished), then merge `results/exec-manual-<p>-b<n>.json`.
+     themselves). A tester's case with an API setup is marked in the order: the tester turns the app's debug proxy on,
+     opens a screen that calls the API and presses `a` in the pane (it runs `python3 qa.py api setup` for that case and
+     prints PASS or BLOCKED with what unblocks it); the write consents of the run apply as for the API executor. Wait
+     with `wait-any` (event `done` when the script finished), then merge `results/exec-manual-<p>-b<n>.json`.
    - Interruptions: `python3 qa.py stop <run>` is the kill switch (also from a second terminal); after a broken session
      `python3 qa.py resume <run>` lists what to check and clean first, and only then what to repeat (rule 60).
    - Several platforms: `python3 qa.py exec compare <run>` writes `platform-comparison.tsv`; classify each differing row

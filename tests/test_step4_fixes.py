@@ -333,3 +333,70 @@ def test_postman_traffic_skips_the_proxy_tunnel_and_requests_without_a_path():
                entry("PATCH", body={"orderUpdates": True}, started="2026-12-01T10:00:04Z")]
     items = postman_build.from_har(entries, HOST, set())
     assert [i["request"]["method"] for i in items] == ["PATCH"]
+
+
+# --- 8. the tester's cases run their API setup from the exec-manual pane ------------------------------------
+
+def test_the_tester_runs_the_api_setup_with_a_key(exec_run, deployed, monkeypatch):
+    from exec_fakes import FakeDevice
+    from scripts import collect_artifacts, devices, exec_queue, manual_run
+    from test_collect_and_manual import Proc
+    plan = state.load(exec_run, "plan.json", deployed)
+    for case in plan["cases"]:
+        if case["id"] == "L-aaaa04":
+            case["setup"] = "API executor: PATCH /v1/me/notifications with all three switches on"
+    state.save(exec_run, "plan.json", plan, deployed)
+    fake = FakeDevice()
+    monkeypatch.setattr(collect_artifacts.time, "time", lambda: fake.epoch)
+    devices.reserve(exec_run, "android", None, deployed, fake)
+    exec_queue.build_queue(exec_run, deployed)
+    for batch in ("android-b1", "android-b2"):
+        state.update_batch(exec_run, batch, {"status": "done"}, deployed)
+    order = exec_queue.write_order(exec_run, "android-b3", deployed)
+    assert order["cases"][0]["api_setup"]
+    md = (exec_run / "orders/exec-manual-android-b3.md").read_text()
+    assert "press `a` in the exec-manual pane" in md and "turn the proxy on" in md
+    outcomes = iter([{"status": "BLOCKED", "reason": "no valid session token", "unblock": "open the app with the proxy on",
+                      "record": "state-checks/L-aaaa04-android-setup.json"},
+                     {"status": "PASS", "record": "state-checks/L-aaaa04-android-setup.json"}])
+    calls = []
+
+    def api_setup(run_dir, case_id, platform, root, runner):
+        calls.append((case_id, platform))
+        return next(outcomes)
+    answers = iter(["a", "a", "c", "p"])
+    out = []
+    result = manual_run.run(exec_run, "android-b3", deployed, prompt_fn=lambda text: next(answers), out=out.append,
+                            runner=fake, popen=Proc, api_setup=api_setup)
+    assert calls == [("L-aaaa04", "android")] * 2
+    assert any("API setup BLOCKED: no valid session token; unblock: open the app with the proxy on" in line for line in out)
+    assert any(line.startswith("API setup PASS") for line in out) and any("press a before step 1" in line for line in out)
+    case = result["cases"][0]
+    assert case["status"] == "PASS" and "API setup BLOCKED" in case["observed"] and "API setup PASS" in case["observed"]
+
+
+def test_the_api_key_on_a_case_without_api_setup(exec_run, deployed, monkeypatch):
+    from exec_fakes import FakeDevice
+    from scripts import collect_artifacts, devices, exec_queue, manual_run
+    from scripts.common import HarnessError
+    from test_collect_and_manual import Proc
+    fake = FakeDevice()
+    monkeypatch.setattr(collect_artifacts.time, "time", lambda: fake.epoch)
+    devices.reserve(exec_run, "android", None, deployed, fake)
+    exec_queue.build_queue(exec_run, deployed)
+    for batch in ("android-b1", "android-b2"):
+        state.update_batch(exec_run, batch, {"status": "done"}, deployed)
+    exec_queue.write_order(exec_run, "android-b3", deployed)
+    answers = iter(["a", "s", "not today"])
+    out = []
+    manual_run.run(exec_run, "android-b3", deployed, prompt_fn=lambda text: next(answers), out=out.append, runner=fake,
+                   popen=Proc, api_setup=lambda *a: (_ for _ in ()).throw(HarnessError("never called")))
+    assert "This case has no API setup." in out
+
+
+def test_the_api_key_reports_a_refused_setup(exec_run, deployed, monkeypatch):
+    from scripts import manual_run
+    from scripts.common import HarnessError
+    monkeypatch.setattr(api_run, "check", lambda *a, **k: (_ for _ in ()).throw(HarnessError("The api module is off")))
+    with pytest.raises(HarnessError, match="api module is off"):
+        manual_run._api_setup(exec_run, "L-aaaa04", "android", deployed, None)

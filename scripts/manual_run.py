@@ -5,6 +5,7 @@ For every case it shows preconditions, setup, the steps and the expected result,
   p  PASS        f  FAIL (asks for the observation)      b  BLOCKED (asks for the reason and what unblocks it)
   s  skip (NOT_RUN skipped_by_tester, asks why)          o  add an observation
   c  capture a screenshot from the reserved device       r  start or stop a recording on the device
+  a  run the case's API setup (python3 qa.py api setup; the token comes from the app's traffic, so the proxy is on)
   q  stop here (remaining cases go back to the superagent)
 Evidence lands in the run folder with the case ID in the name. A PASS without evidence becomes INCONCLUSIVE with
 subtype no_evidence (rule 2). The result `results/exec-manual-<platform>-b<n>.json` is written after every case.
@@ -19,7 +20,9 @@ from scripts import android, devices, exec_queue, ios
 from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
 from scripts.jsonschema_lite import validate
 
-HELP = "[p]ass [f]ail [b]locked [s]kip [o]bservation [c]apture [r]ecord [q]uit"
+HELP = "[p]ass [f]ail [b]locked [s]kip [o]bservation [c]apture [r]ecord [a]pi setup [q]uit"
+API_UNBLOCK = ("turn the app's debug proxy on, open a screen that calls the API, then press a again; or set the start state "
+               "in the app and note it with o")
 
 
 class Recorder:
@@ -77,8 +80,14 @@ def _ask(prompt_fn, text: str) -> str:
     return (prompt_fn(text) or "").strip()
 
 
+def _api_setup(run_dir: Path, case_id: str, platform: str, root: Path, runner) -> dict:
+    """The same as `python3 qa.py api setup <run> --case <id> --platform <p>` (the tester's cases, step 4 demo)."""
+    from scripts import api_run
+    return api_run.check(run_dir, case_id, platform, "setup", root, runner)
+
+
 def run(run_dir: Path, batch_id: str, root: Path = ROOT, prompt_fn=input, out=print, runner=subprocess.run,
-        popen=subprocess.Popen) -> dict:
+        popen=subprocess.Popen, api_setup=None) -> dict:
     run_dir = Path(run_dir)
     from scripts import state
     run = state.load(run_dir, "run.json", root)
@@ -116,6 +125,8 @@ def run(run_dir: Path, batch_id: str, root: Path = ROOT, prompt_fn=input, out=pr
         for number, step in enumerate(case["steps"], 1):
             out(f"  {number}. {step}")
         out(f"Expected: {case['expected']}")
+        if case.get("api_setup"):
+            out("API setup: press a before step 1 (the app's debug proxy on and a screen that calls the API open first).")
         out("Pass/Fail: PASS when the expected result is visible; FAIL otherwise. " + HELP)
         start, evidence, notes, shots = iso(), [], [], 0
         recorder = Recorder(adb, run_dir, order["run_id"], case["id"], popen) if adb else \
@@ -139,6 +150,20 @@ def run(run_dir: Path, batch_id: str, root: Path = ROOT, prompt_fn=input, out=pr
                         out(f"saved {evidence[-1]}")
             elif answer == "o":
                 notes.append(_ask(prompt_fn, "observation: "))
+            elif answer == "a":
+                if not case.get("api_setup"):
+                    out("This case has no API setup.")
+                    continue
+                try:
+                    setup = (api_setup or _api_setup)(run_dir, case["id"], order["platform"], root, runner)
+                except HarnessError as exc:
+                    setup = {"status": "BLOCKED", "reason": str(exc), "unblock": API_UNBLOCK}
+                line = f"API setup {setup['status']}"
+                if setup["status"] == "PASS":
+                    out(f"{line} ({setup.get('record')}).")
+                else:
+                    out(f"{line}: {setup.get('reason') or 'see the record'}; unblock: {setup.get('unblock') or API_UNBLOCK}")
+                notes.append(f"{line} ({setup.get('record') or 'no record'}).")
             elif answer == "p":
                 status = "PASS"
             elif answer == "f":

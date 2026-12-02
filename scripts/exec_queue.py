@@ -376,7 +376,7 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
             "expected": case["expected"], "assertion_scope": case["assertion_scope"], "state_check": case.get("state_check"),
             "basis": case["basis"], "critical": _critical(case, data), "steps_hash": execution_ledger.steps_hash(case),
             "estimate_minutes": case.get("estimate_minutes"), "target": target,
-            "account": account_of(run, case, batch["platform"])})
+            "account": account_of(run, case, batch["platform"]), "api_setup": "setup" in api_work(case)})
     is_cleanup = batch.get("kind") == "cleanup"
     items = cleanup_items(run_dir, run, session, batch["platform"], root) if is_cleanup else None
     previous = previous_result(run, batch)
@@ -481,6 +481,13 @@ def render_order(order: dict) -> str:
         for label, key in (("Setup", "setup"), ("Preconditions", "preconditions"), ("Data", "data")):
             if case.get(key):
                 lines.append(f"- {label}: {case[key]}")
+        if case.get("api_setup") and order["executor"] == "exec-manual":
+            proxy = order.get("proxy") or {}
+            lines.append("- API setup: press `a` in the exec-manual pane before step 1 (it runs `python3 qa.py api setup` for "
+                         "this case). It borrows the session token from the app's traffic: first turn the proxy on ("
+                         + (proxy.get("instructions") or f"{proxy.get('method')}, set by the superagent")
+                         + ") and open a screen that calls the API. BLOCKED: do that and press `a` again; or set the start "
+                         "state in the app and note it with `o`.")
         lines += ["- Steps:"] + [f"  {n}. {step}" for n, step in enumerate(case["steps"], 1)]
         lines += [f"- Expected: {case['expected']}", ""]
     lines += ["## Carry over", ""] + ([f"- {item}" for item in order["carry_over"]] or ["- None."]) + [""]

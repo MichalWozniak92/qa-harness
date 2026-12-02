@@ -327,7 +327,8 @@ checked by a read; the UIDs stay in `postman/remote.json`, so the next sync repl
      difference as `product` or `setup`; with traffic captured, lists the requests the Postman collection lacks
      (`python3 qa.py postman traffic <run>`, `postman-changes.md`); you accept items by name before anything is sent.
    Your cases come last in the `exec-manual` pane: for each case prepare the preconditions, do the steps on the phone,
-   then answer after `>`: `c` screenshot, `r` start or stop a recording, `o` a note, then `p` PASS, `f` FAIL (asks
+   then answer after `>`: `c` screenshot, `r` start or stop a recording, `o` a note, `a` the case's API setup (when
+   the order marks one: turn the app's debug proxy on and open a screen that calls the API first), then `p` PASS, `f` FAIL (asks
    what you saw), `b` BLOCKED (asks why and what unblocks it), `s` skip, `q` stop. A PASS without a screenshot or
    recording becomes INCONCLUSIVE.
 7. Closure: the last agent batch restores what the executor changed (debug menu, account settings, account switches,

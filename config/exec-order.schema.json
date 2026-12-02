@@ -217,6 +217,10 @@
               "string",
               "null"
             ]
+          },
+          "api_setup": {
+            "type": "boolean",
+            "description": "The case's setup has an API step: executors run python3 qa.py api setup; the tester presses a in the exec-manual pane"
           }
         }
       }
