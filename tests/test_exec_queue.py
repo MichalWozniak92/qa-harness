@@ -85,10 +85,12 @@ def test_queue_orders_and_validation(exec_run, deployed, reserved):
     assert validate_orders.check(exec_run, exec_run / "orders/exec-android-b1.md", deployed) == []
     run = state.load(exec_run, "run.json", deployed)
     assert run["batches"][0]["status"] == "ordered" and run["batches"][0]["result"] == "results/exec-android-b1.json"
-    assert exec_queue.write_order(exec_run, "android-b2", deployed)["session_setup"]  # b1 has not finished yet
+    assert exec_queue.write_order(exec_run, "android-b2", deployed)["session_setup"]  # nothing set up yet
     state.update_batch(exec_run, "android-b1", {"status": "done"}, deployed)
+    write_json(exec_run / "logs/baseline-boot-android.json", {"checked_at": iso(), "status": "ok"})  # b1's session setup
+    devices.note(exec_run, "android", "stay_on_while_plugged_in", "0", "2", by="script", root=deployed)
     last = exec_queue.write_order(exec_run, "android-b2", deployed)
-    assert last["cleanup"] and not last["session_setup"]
+    assert last["cleanup"] and not last["session_setup"] and last["setup_targets"] == []
     with pytest.raises(HarnessError, match="not in the queue"):
         exec_queue.write_order(exec_run, "android-b9", deployed)
 

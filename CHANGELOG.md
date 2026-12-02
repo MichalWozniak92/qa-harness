@@ -43,6 +43,9 @@ needs the tester's consent (`--allow-major`).
   now records its batch) instead of staying `open` until `herdr close`.
 - `exec plan --repeat` requests are kept in `run.json` (`repeats[]`: case, platform, requested_at, by) until a newer
   result of the case on the platform merges; a rebuild without the flag keeps them; `--drop-repeat` withdraws one.
+- Session setup is decided per target (phone, simulator) from the device session's records (baseline boot since the
+  reservation, stay-awake on, the executor's proxy set): orders name `setup_targets`; the first iPhone batch after
+  simulator batches gets its setup, and a target whose setup a cleanup undid gets it again.
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

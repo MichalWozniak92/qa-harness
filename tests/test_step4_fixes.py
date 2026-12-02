@@ -187,3 +187,51 @@ def test_a_result_older_than_the_request_does_not_clear_it(exec_run, deployed):
     assert holder["repeats"][0]["cleared_at"] is None
     state._clear_repeats(holder, [dict(item, attempts=[])], "android", {"started_at": "2026-12-02T10:05:00Z"}, "results/y.json")
     assert holder["repeats"][0]["cleared_by"] == "results/y.json"
+
+
+# --- 4. session setup per target -------------------------------------------------------------------------
+
+def test_session_setup_is_decided_per_target(tmp_path):
+    from scripts import exec_queue
+    run = tmp_path
+    (run / "logs").mkdir()
+    session = {"reserved_at": "2026-12-01T10:00:00Z", "settings": [],
+               "proxy": {"method": "app_debug_menu", "status": "set"}}
+    write_json(run / "logs/baseline-boot-ios-sim.json", {"checked_at": "2026-12-01T10:05:00Z", "status": "ok"})
+    assert exec_queue.setup_targets(run, session, "ios", {"simulator"}) == []
+    assert exec_queue.setup_targets(run, session, "ios", {"simulator", "phone"}) == ["phone"]  # sim batches came first
+    write_json(run / "logs/baseline-boot-ios.json", {"checked_at": "2026-12-01T10:30:00Z", "status": "ok"})
+    assert exec_queue.setup_targets(run, session, "ios", {"phone"}) == []  # a fresh pane on a set-up phone: none
+    assert exec_queue.setup_targets(run, dict(session, proxy={"method": "app_debug_menu", "status": "restored"}), "ios",
+                                    {"phone"}) == ["phone"]
+    assert exec_queue.setup_targets(run, dict(session, reserved_at="2026-12-01T11:00:00Z"), "ios", {"phone"}) == ["phone"]
+    write_json(run / "logs/baseline-boot-android.json", {"checked_at": "2026-12-01T10:30:00Z", "status": "ok"})
+    android = dict(session, proxy={"method": "system", "status": "set"})
+    assert exec_queue.setup_targets(run, android, "android", {"phone"}) == ["phone"]  # stay-awake is off
+    awake = dict(android, settings=[{"key": "stay_on_while_plugged_in", "restored": False}])
+    assert exec_queue.setup_targets(run, awake, "android", {"phone"}) == []
+    base = {"batch_id": "ios-b4", "executor": "exec-ios", "platform": "ios", "device_session": "device-session-ios.json",
+            "app_id": "app", "build": "1 (1)", "agent_device_session": "s", "cases": [], "carry_over": [], "result_path": "results/x.json",
+            "limits": {"minutes": 1, "tool_calls": 1, "cost_usd": 1, "context_threshold_pct": 60, "context_threshold_tokens": 1},
+            "cleanup": False, "proxy": {"method": "app_debug_menu", "instructions": "open the debug menu"}}
+    phone = exec_queue.render_order(dict(base, session_setup=True, setup_targets=["phone"]))
+    assert "device boot-check" in phone and "sim-boot-check" not in phone and "stay-awake" in phone
+    sim = exec_queue.render_order(dict(base, session_setup=True, setup_targets=["simulator"]))
+    assert "sim-boot-check" in sim and "device boot-check" not in sim
+    legacy = exec_queue.render_order(dict(base, session_setup=True))  # an order written before setup_targets
+    assert "device boot-check" in legacy
+    assert "every target of this batch is set up" in exec_queue.render_order(dict(base, session_setup=False, setup_targets=[]))
+
+
+def test_a_later_batch_on_a_target_that_lost_its_setup_gets_it_again(exec_run, deployed):
+    from exec_fakes import FakeDevice
+    from scripts import devices, exec_queue
+    from scripts.common import iso
+    devices.reserve(exec_run, "android", None, deployed, FakeDevice())
+    exec_queue.build_queue(exec_run, deployed)
+    write_json(exec_run / "logs/baseline-boot-android.json", {"checked_at": iso(), "status": "ok"})
+    devices.note(exec_run, "android", "stay_on_while_plugged_in", "0", "2", by="script", root=deployed)
+    assert not exec_queue.write_order(exec_run, "android-b1", deployed)["session_setup"]
+    devices.note(exec_run, "android", "stay_on_while_plugged_in", None, None, restored=True, root=deployed)  # a cleanup ran
+    order = exec_queue.write_order(exec_run, "android-b1", deployed)
+    assert order["session_setup"] and order["setup_targets"] == ["phone"]

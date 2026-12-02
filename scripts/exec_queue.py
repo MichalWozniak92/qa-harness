@@ -195,6 +195,26 @@ def queue_cleanup(run_dir: Path, platform: str, root: Path = ROOT, note: str | N
     return batch
 
 
+def setup_targets(run_dir: Path, session: dict, platform: str, targets: set[str]) -> list[str]:
+    """Targets of a batch (phone, simulator) that the run has not set up yet, from the device session's own records: the
+    baseline boot of the target since the reservation, stay-awake on (Android phone) and the executor's proxy set (phone).
+    Decided per target, not per platform: iOS batches on the simulator left the first iPhone batch without its setup in
+    the step 4 demo; a fresh pane on a set-up target gets none."""
+    from scripts import proxy_ctl
+    needed = []
+    for target in sorted(targets):
+        boot = Path(run_dir) / "logs" / f"baseline-boot-{platform}{'-sim' if target == 'simulator' else ''}.json"
+        booted = boot.is_file() and (read_json(boot).get("checked_at") or "") >= (session.get("reserved_at") or "")
+        awake = target != "phone" or platform != "android" or any(
+            s["key"] == "stay_on_while_plugged_in" and not s["restored"] for s in session.get("settings", []))
+        proxy = session.get("proxy") or {}
+        proxied = target != "phone" or not proxy_ctl.executor_confirms(platform, proxy.get("method", "none")) \
+            or proxy.get("status") == "set"
+        if not (booted and awake and proxied):
+            needed.append(target)
+    return needed
+
+
 def device_account(run: dict, session: dict, platform: str) -> str | None:
     """The account the phone shows now: the last account switch not switched back, else the run's account."""
     switched = [s for s in devices.account_switches(session) if s.get("target", "phone") == "phone"]
@@ -366,7 +386,6 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
     else:
         carry_over = earlier_carry_over(run_dir, run, batch)
     carry_over += [item for item in (carry or []) if item not in carry_over]
-    same = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] == batch["executor"]]
     agent_batches = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] != "exec-manual"]
     proxy = session["proxy"]
     accounts = sorted({c["account"] for c in cases if c["account"]})
@@ -374,6 +393,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         accounts = sorted({a["before"] for a in items["accounts"] if a.get("before") and a["before"] != "unknown"}
                           | {r["account"] for r in items["api_restores"]})
         notes = ([batch["note"]] if batch.get("note") else []) + list(notes or [])
+    targets = {c["target"] for c in cases} or {"phone"}
+    needed = [] if batch["executor"] == "exec-manual" or is_cleanup else setup_targets(run_dir, session, batch["platform"], targets)
     if batch["executor"] != "exec-manual":
         for alias in accounts:  # one account, one executor at a time (rule 39); released when the result merges
             _state().lock_resource(run_dir, f"account:{alias}", "account", batch["executor"], root)
@@ -386,8 +407,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         "build": f"{session['build'].get('version_name')} ({session['build'].get('version_code')})",
         "cases": cases, "limits": _limits(run, data, batch, cases, device_account(run, session, batch["platform"])),
         "carry_over": carry_over,
-        "session_setup": is_cleanup or (batch["executor"] != "exec-manual" and not any(
-            b["status"] == "done" for b in same if b["number"] < batch["number"])),
+        "session_setup": is_cleanup or bool(needed),
+        "setup_targets": needed,
         "cleanup": is_cleanup or (batch["executor"] != "exec-manual" and bool(agent_batches) and agent_batches[-1]["id"] == batch_id),
         "proxy": {"method": proxy["method"], "target": proxy.get("target"),
                   "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target"), proxy["method"])
@@ -484,12 +505,17 @@ def render_order(order: dict) -> str:
         lines += ["## Session setup", ""] + _cleanup_setup(order) + [""]
         lines += ["## Cleanup", ""] + _cleanup_steps(order) + [""]
         return "\n".join(lines).replace("<run> --platform", f"{run} --platform").replace("<run> --account", f"{run} --account")
-    setup = ["- Not this batch."] if not order["session_setup"] else [
-        "- Keep the screen awake: `python3 qa.py device stay-awake <run> --platform " + order["platform"] + " --on`.",
-        f"- Proxy ({proxy.get('method')}): " + (proxy.get("instructions") or "set by the superagent before the batch; check it with "
-                                                 "python3 qa.py device network <run>."),
-        "- Baseline boot (gate 3): `python3 qa.py device boot-check <run> --platform " + order["platform"] + "`, then confirm "
-        "the start or login screen in the accessibility tree."]
+    targets = order.get("setup_targets", ["phone"]) if order["session_setup"] else []
+    setup = ["- Not this batch: every target of this batch is set up in this run."] if not targets else []
+    if "phone" in targets:
+        setup += ["- Keep the screen awake: `python3 qa.py device stay-awake <run> --platform " + order["platform"] + " --on`.",
+                  f"- Proxy ({proxy.get('method')}): " + (proxy.get("instructions") or "set by the superagent before the batch; "
+                                                           "check it with python3 qa.py device network <run>."),
+                  "- Baseline boot (gate 3) on the phone: `python3 qa.py device boot-check <run> --platform " + order["platform"]
+                  + "`, then confirm the start or login screen in the accessibility tree."]
+    if "simulator" in targets:
+        setup += ["- Baseline boot (gate 3) on the simulator: `python3 qa.py device sim-boot-check <run>`, then open its "
+                  "agent-device session and confirm the start or login screen."]
     lines += ["## Session setup", ""] + setup + [""]
     cleanup = ["- Not this batch: leave the app open on a neutral screen."] if not order["cleanup"] else [
         "- Restore every setting you changed (account preferences, debug menu, proxy) and confirm it "

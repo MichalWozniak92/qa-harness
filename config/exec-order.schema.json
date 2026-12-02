@@ -427,6 +427,16 @@
           }
         }
       }
+    },
+    "setup_targets": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "phone",
+          "simulator"
+        ]
+      },
+      "description": "Targets of the batch that are not set up yet in this run (stay-awake, proxy, baseline boot); the session setup covers only these"
     }
   },
   "allOf": [

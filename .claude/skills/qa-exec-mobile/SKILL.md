@@ -35,7 +35,8 @@ expectation (rule 63).
 ## Scope
 1. **Read the order.** Note the batch start time (`date -u +%Y-%m-%dT%H:%M:%SZ`). Read `device-session-<platform>.json`
    for the device serial (UDID on iOS), the app ID, the proxy and, on iOS, the `simulator` block.
-2. **Session setup** (only when the order's "Session setup" says so):
+2. **Session setup** (only when the order's "Session setup" says so, and only for the targets it names: phone,
+   simulator or both; a target already set up in this run is left out, also in a fresh pane):
    - Android: `python3 qa.py device stay-awake <run> --platform android --on`. iOS has no equivalent (`references/ios.md`).
    - Proxy `app_debug_menu`: open the app, open its debug menu as the order describes, read the proxy value shown,
      set the order's target, then `python3 qa.py device proxy-confirm <run> --platform <platform> --before "<seen>" --after "<target>"`.
