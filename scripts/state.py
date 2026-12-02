@@ -401,8 +401,8 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
     result = read_json(source)
     check(result, "config/exec-result.schema.json", source.name, root)
     from scripts import account_mask
-    masked, count = account_mask.mask_text(json.dumps(result), account_mask.load(root))
-    if count:  # identifiers never reach run-results.json (decision 2026-12-02)
+    masked, count = account_mask.mask_secrets(json.dumps(result), account_mask.load(root))
+    if count:  # identifiers and one-time codes never reach run-results.json or later orders (decision 2026-12-02)
         result = json.loads(masked)
         write_json_atomic(source, result)
     data = profile_mod.load(root, require_project=False)

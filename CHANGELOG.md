@@ -29,6 +29,10 @@ needs the tester's consent (`--allow-major`).
   limits (`exec.cleanup_limits`, 15 minutes and 60 tool calls); agent batches get +30 tool calls per account switch
   (`exec.account_switch_tool_calls`); executor panes may run `qa.py api restore` (accounts of the run only). Order
   Permissions allow a sign-out only to switch the test account.
+- One-time codes: a 6-8 digit number next to a code word is refused in files roles write and becomes `[code]` in merged
+  results, orders and `qa.py mask-accounts`; `device note` values get aliases instead of identifiers; API restore
+  records and JUnit files are kept per account (`api-<platform>-restore-<alias>.json`); a cleanup order carries only
+  the last result's carry_over.
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

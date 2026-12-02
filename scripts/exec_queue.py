@@ -352,7 +352,11 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
     is_cleanup = batch.get("kind") == "cleanup"
     items = cleanup_items(run_dir, run, session, batch["platform"], root) if is_cleanup else None
     previous = previous_result(run, batch)
-    carry_over = earlier_carry_over(run_dir, run, batch)
+    if is_cleanup:  # the device state now: only the last result's carry_over, not the tips of every earlier batch
+        last = Path(run_dir) / previous["result"] if previous else None
+        carry_over = list(read_json(last).get("carry_over", [])) if last and last.is_file() else []
+    else:
+        carry_over = earlier_carry_over(run_dir, run, batch)
     carry_over += [item for item in (carry or []) if item not in carry_over]
     same = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] == batch["executor"]]
     agent_batches = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] != "exec-manual"]
@@ -390,10 +394,10 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         order.update(kind="cleanup", cleanup_items=items)
     from scripts import account_mask
     known = account_mask.load(root)  # identifiers never reach an order (decision 2026-12-02)
-    order = json.loads(account_mask.mask_text(json.dumps(order), known)[0])
+    order = json.loads(account_mask.mask_secrets(json.dumps(order), known)[0])
     stem = f"orders/{Path(order['result_path']).stem}"
     write_json_atomic(run_dir / f"{stem}.json", order)
-    write_text_atomic(run_dir / f"{stem}.md", account_mask.mask_text(render_order(order), known)[0])
+    write_text_atomic(run_dir / f"{stem}.md", account_mask.mask_secrets(render_order(order), known)[0])
     from scripts import validate_orders
     problems = validate_orders.check(run_dir, run_dir / f"{stem}.md", root)
     if problems:

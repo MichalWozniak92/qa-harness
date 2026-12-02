@@ -45,7 +45,8 @@ def _schema(root: Path, data, schema: str, label: str) -> list[str]:
 
 
 def _account_identifiers(path: Path, relpath: str, root: Path) -> list[str]:
-    """A file a role writes in a run folder never holds a test account identifier (decision 2026-12-02)."""
+    """A file a role writes in a run folder never holds a test account identifier or a one-time code (decision
+    2026-12-02)."""
     from scripts import account_mask
     if not any(p.startswith("task-") or p == "discovery" for p in relpath.split("/")[:-1]) \
             or path.suffix.lower() not in account_mask.TEXT_SUFFIXES:
@@ -54,11 +55,17 @@ def _account_identifiers(path: Path, relpath: str, root: Path) -> list[str]:
         text = path.read_text(encoding="utf-8")
     except (UnicodeDecodeError, OSError):
         return []
+    problems = []
     aliases = account_mask.contains(text, account_mask.load(root))
-    if not aliases:
-        return []
-    return [f"{path.name} contains the identifier of test account {', '.join(aliases)}: write the alias instead. "
-            "Identifiers and one-time codes never go into results, observations, notes or carry_over (decision 2026-12-02)."]
+    if aliases:
+        problems.append(f"{path.name} contains the identifier of test account {', '.join(aliases)}: write the alias instead.")
+    if account_mask.mask_codes(text)[1]:
+        problems.append(f"{path.name} contains what looks like a one-time code (6-8 digits next to a code word): write "
+                        "\"the code\" instead of its digits.")
+    if problems:
+        problems.append("Identifiers and one-time codes never go into results, observations, notes or carry_over "
+                        "(decision 2026-12-02).")
+    return problems
 
 
 def validate(path: str | Path, root: Path = ROOT) -> list[str]:

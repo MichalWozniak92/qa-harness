@@ -7,7 +7,9 @@ reach the device screen, the app logs and the API traffic. Every harness writer 
   identifier are returned so the screenshot of the same moment is masked there (`device shot`, `device tree`);
 - a PNG screenshot: those rectangles are painted black (standard library only, 8 and 16 bit, grey, RGB, RGBA).
 A result file with an identifier is refused by the post-write validator (validate_written.py). One-time code values
-are never captured: the account switch happens before the first case starts, without screenshots or trees.
+are never captured: the account switch happens before the first case starts, without screenshots or trees. A code an
+executor writes into a result anyway (a 6-8 digit number next to "code", "OTP" or "digits") is refused when written,
+replaced by `[code]` when a result merges or an order is built, and by `qa.py mask-accounts` in older runs.
 """
 from __future__ import annotations
 
@@ -24,6 +26,8 @@ ACCOUNTS = "config/test-accounts.local.json"
 TEXT_SUFFIXES = {".txt", ".log", ".har", ".json", ".jsonl", ".xml", ".md", ".ips", ".yaml", ".yml", ".csv", ".tsv", ".html"}
 NODE_SKIP = {"ref", "type", "kind", "role"}
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+CODE_NUMBER = re.compile(r"(?<![\w.,:/+~-])\d{6,8}(?!\w|[.,:/-]\d)")
+CODE_WORD = re.compile(r"(?i)\b(?:one[- ]time|otp|passcode|verification|code|kod|digits?)\b")
 
 
 def load(root: Path = ROOT) -> list[dict]:
@@ -56,22 +60,44 @@ def mask_text(text: str, accounts: list[dict]) -> tuple[str, int]:
     return pattern.subn(lambda m: f"[account:{forms[m.group(0).lower()]}]", text)
 
 
+def mask_codes(text: str) -> tuple[str, int]:
+    """Replace what looks like a one-time code with [code]: a standalone number of 6-8 digits with a code word ("code",
+    "OTP", "digits", ...) within 40 characters of the same sentence."""
+    parts, last, count = [], 0, 0
+    for match in CODE_NUMBER.finditer(text):
+        before = re.split(r"[\n.;]", text[max(0, match.start() - 40):match.start()])[-1]
+        after = re.split(r"[\n;]|\.(?!\d)", text[match.end():match.end() + 40])[0]
+        if CODE_WORD.search(before) or CODE_WORD.search(after):
+            parts.append(text[last:match.start()] + "[code]")
+            last, count = match.end(), count + 1
+    parts.append(text[last:])
+    return "".join(parts), count
+
+
+def mask_secrets(text: str, accounts: list[dict]) -> tuple[str, int]:
+    """Identifiers and one-time codes: for files roles write (results, orders), never for logs."""
+    text, first = mask_text(text, accounts)
+    text, second = mask_codes(text)
+    return text, first + second
+
+
 def contains(text: str, accounts: list[dict]) -> list[str]:
     """Aliases whose identifier appears in the text (for validators: the alias, never the identifier)."""
     pattern, forms = _pattern(accounts)
     return sorted({forms[m.group(0).lower()] for m in pattern.finditer(text)}) if pattern else []
 
 
-def mask_file(path: Path, accounts: list[dict]) -> int:
-    """Mask one text file in place; binary files are left alone. Returns the number of replacements."""
+def mask_file(path: Path, accounts: list[dict], codes: bool = False) -> int:
+    """Mask one text file in place (one-time codes too for files roles write); binary files are left alone. Returns the
+    number of replacements."""
     path = Path(path)
-    if not accounts or path.suffix.lower() not in TEXT_SUFFIXES or not path.is_file():
+    if not (accounts or codes) or path.suffix.lower() not in TEXT_SUFFIXES or not path.is_file():
         return 0
     try:
         text = path.read_text(encoding="utf-8")
     except (UnicodeDecodeError, OSError):
         return 0
-    masked, count = mask_text(text, accounts)
+    masked, count = mask_secrets(text, accounts) if codes else mask_text(text, accounts)
     if count:
         path.write_text(masked, encoding="utf-8")
     return count
@@ -267,8 +293,6 @@ def mask_run(run_dir: Path, root: Path = ROOT) -> dict:
     accounts = load(root)
     summary = {"accounts": len(accounts), "screenshots_masked": [], "files": 0, "replacements": 0,
                "state_files": [], "screenshots_unchecked": [], "recordings_unchecked": []}
-    if not accounts:
-        return summary
     trees = {p.stem: p for p in (run_dir / "a11y").glob("*.json")}
     for png in sorted((run_dir / "screenshots").glob("*.png")):
         if png.stem not in trees:
@@ -279,17 +303,18 @@ def mask_run(run_dir: Path, root: Path = ROOT) -> dict:
             summary["screenshots_masked"].append(png.name)
     summary["recordings_unchecked"] = sorted(p.name for p in run_dir.rglob("*.mp4"))
     skip = {run_dir / "run.json", run_dir / "plan.json", run_dir / "run-results.json"}
+    written = {run_dir / "results", run_dir / "orders"}  # files roles write: one-time codes too
     for path in sorted(run_dir.rglob("*")):
         if path in skip:
             continue
-        n = mask_file(path, accounts)
+        n = mask_file(path, accounts, codes=path.parent in written)
         if n:
             summary["files"] += 1
             summary["replacements"] += n
     with state.locked(run_dir):
         results = run_dir / "run-results.json"
         if results.is_file():
-            text, n = mask_text(json.dumps(state.load(run_dir, "run-results.json", root)), accounts)
+            text, n = mask_secrets(json.dumps(state.load(run_dir, "run-results.json", root)), accounts)
             if n:
                 state.save(run_dir, "run-results.json", json.loads(text), root)
                 summary["state_files"].append("run-results.json")

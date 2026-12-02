@@ -51,7 +51,7 @@ with the printed reason. Then switch the proxy off and confirm it.
 
 ## Identifiers and codes
 
-The identifier and the one-time code never go into results, observations, notes or carry_over: write the alias. The
-harness masks identifiers as `[account:<alias>]` in screenshots (from the snapshot of the same moment), trees, logs,
-HAR files and Maestro output; a screenshot that cannot be checked or masked is not kept; a result or note that holds an
-identifier is refused when you write it.
+The identifier and the one-time code never go into results, observations, notes, carry_over or `device note` values:
+write the alias and "the code". The harness masks identifiers as `[account:<alias>]` in screenshots (from the snapshot
+of the same moment), trees, logs, HAR files and Maestro output; a screenshot that cannot be checked or masked is not
+kept; a result or note that holds an identifier or a 6-8 digit number next to a code word is refused when you write it.

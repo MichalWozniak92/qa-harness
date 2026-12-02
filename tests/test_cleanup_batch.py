@@ -227,3 +227,32 @@ def test_api_restore_only_for_accounts_of_the_run(cleanup_run, deployed):
         api_run.restore(cleanup_run, "stranger", "android", deployed)
     pane = read_json(deployed / "config/claude/pane-settings.json")
     assert "Bash(python3 qa.py api restore:*)" in pane["permissions"]["allow"]
+
+
+def test_cleanup_order_carries_only_the_last_result(cleanup_run, deployed):
+    run = cleanup_run
+    batches = [b for b in state.load(run, "run.json", deployed)["batches"] if b["executor"] == "exec-android"]
+    for number, batch in enumerate(batches, 1):
+        path = f"results/exec-android-b{batch['number']}.json"
+        write_json(run / path, {"carry_over": [f"tip of batch {number}", "the code 482913 was typed"]})
+        state.update_batch(run, batch["id"], {"status": "done", "result": path}, deployed)
+    batch = exec_queue.queue_cleanup(run, "android", deployed)
+    order = exec_queue.write_order(run, batch["id"], deployed, carry=["from the superagent"])
+    assert order["carry_over"] == [f"tip of batch {len(batches)}", "the code [code] was typed", "from the superagent"]
+
+
+def test_restore_records_are_kept_per_account(cleanup_run, deployed):
+    import time
+    from test_api import API_PROFILE, FakeMCP, FakePytest, _prepare, entry, har, jwt
+    run = cleanup_run
+    data = json.loads((deployed / "config/project.json").read_text())
+    set_profile(deployed, api=API_PROFILE, modules=sorted(set(data["modules"]) | {"api"}))
+    mcp = FakeMCP(har=har(entry(token=jwt(time.time() + 600), channel="app-android")))
+    for alias in (A, B):
+        _prepare(run, f"test_restore_{api_run.slug(alias)}.py")
+    first = api_run.restore(run, A, "android", deployed, FakePytest(), mcp)
+    devices.note(run, "android", "account", B, A, root=deployed)  # B becomes an account of the run (before the switch)
+    second = api_run.restore(run, B, "android", deployed, FakePytest(), mcp)
+    assert first["record"] == "state-checks/api-android-restore-customer_a.json"
+    assert second["record"] == "state-checks/api-android-restore-customer_b.json"
+    assert (run / first["record"]).is_file() and (run / second["record"]).is_file() and first["junit"] != second["junit"]

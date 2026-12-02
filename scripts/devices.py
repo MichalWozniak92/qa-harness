@@ -10,6 +10,7 @@ Build step 4 adds iOS: the physical iPhone through CoreDevice and, for cases wit
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -369,10 +370,24 @@ def _adb(session: dict, runner) -> android.Adb:
     return android.Adb(session["device"]["serial"], runner)
 
 
+def _without_secrets(value: str | None, root: Path) -> str | None:
+    from scripts import account_mask
+    if not value:
+        return value
+    accounts = account_mask.load(root)
+    exact = next((a["alias"] for a in accounts if value.strip().lower() == a["identifier"].lower()), None)
+    if exact:
+        return exact
+    masked = account_mask.mask_secrets(value, accounts)[0]
+    return re.sub(r"\[account:([^\]]+)\]", r"\1", masked)  # the alias itself is no secret
+
+
 def note(run_dir: Path, platform: str, key: str, before: str | None, after: str | None, by: str = "executor",
          restored: bool = False, text: str = "", root: Path = ROOT, target: str = "phone") -> dict:
     """Record a setting the run changed (debug menu switch, OS setting, device condition) or its restoration (rule 14).
-    On iOS `target` tells the phone from the simulator of the same session."""
+    On iOS `target` tells the phone from the simulator of the same session. Values are free text: a test account
+    identifier becomes its alias, also inside a longer value, and a one-time code becomes [code] (decision 2026-12-02)."""
+    before, after, text = (_without_secrets(v, root) for v in (before, after, text))
     session = load_session(run_dir, platform, root)
     entry = next((s for s in session["settings"] if s["key"] == key and not s["restored"]
                   and s.get("target", "phone") == target), None)

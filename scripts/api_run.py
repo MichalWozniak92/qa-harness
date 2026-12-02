@@ -124,7 +124,8 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
     test = Path(test) if Path(test).is_absolute() else run_dir / test
     if not test.resolve().is_relative_to((run_dir / "automation" / "api").resolve()):
         raise HarnessError("API tests run from automation/api/ of the run folder (moved to the project only through the change list)")
-    label = f"{case or 'api'}-{platform or 'api'}-{kind}"
+    per_account = f"-{slug(account_alias)}" if kind == "restore" and account_alias else ""  # two accounts never share a record
+    label = f"{case or 'api'}-{platform or 'api'}-{kind}{per_account}"
     out = run_dir / "state-checks" / f"{label}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     result = {"case": case, "platform": platform, "kind": kind, "test": test.relative_to(run_dir).as_posix(),
@@ -147,7 +148,7 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
     headers = dict(api.get("headers") or {})
     headers.update((api.get("platform_headers") or {}).get(platform or "", {}))
     writes = consented_writes(run)
-    junit = run_dir / "junit" / f"{case or 'api'}-{run['run_id']}-api-{kind}-{platform or 'api'}.xml"
+    junit = run_dir / "junit" / f"{case or 'api'}-{run['run_id']}-api-{kind}{per_account}-{platform or 'api'}.xml"
     junit.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, PYTHONPATH=str(root), QA_API_BASE_URL=api["base_urls"][environment], QA_API_HEADERS=json.dumps(headers),
                QA_API_TOKEN=borrowed["token"], QA_API_WRITES=json.dumps(writes), QA_RUN_DIR=str(run_dir), QA_CASE=case or "",

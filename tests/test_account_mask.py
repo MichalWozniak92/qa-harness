@@ -315,3 +315,32 @@ def test_collector_masks_logs_flows_and_its_summary(exec_run, deployed, monkeypa
     assert IDENTIFIER not in json.dumps(summary) and any("[account:B]" in line["text"] for line in summary["error_lines"])
     assert any("identifiers masked" in note for note in summary["notes"])
     assert not any(IDENTIFIER in p.read_text(errors="ignore") for p in folder.rglob("*") if p.is_file())
+
+
+def test_one_time_codes_are_masked_and_refused(exec_run, deployed):
+    text = "Sign-in code entry: agent-device type 133277-style digits lost the first digits; button at (994, 1969)"
+    assert account_mask.mask_codes(text) == (text.replace("133277", "[code]"), 1)
+    for kept in ["session @e11~s741478 after the code", "run 20261127T130236Z-5d65 code", "phone +48123456789 code",
+                 "Proxy 192.168.31.102:9090 code", "tap at 123456", "version 1234567.8 code", "code box. Then 123456 is the order"]:
+        assert account_mask.mask_codes(kept) == (kept, 0), kept
+    assert account_mask.mask_secrets(f"{IDENTIFIER} got the OTP 482913", ACCOUNTS) == ("[account:B] got the OTP [code]", 2)
+    note = exec_run / "results/exec-android-b1.json"
+    note.write_text(json.dumps({"carry_over": ["the code 482913 arrived late"]}))
+    errors = validate_written.validate(note, deployed)
+    assert errors and "one-time code" in errors[0] and "482913" not in " ".join(errors)
+    log = exec_run / "artifacts/L-aaaa01/logcat.txt"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("verification code 482913 sent\n")
+    account_mask.mask_run(exec_run, deployed)
+    assert "[code]" in note.read_text() and "482913" in log.read_text()  # logs keep their numbers
+
+
+def test_device_note_values_never_hold_identifiers_or_codes(exec_run, deployed):
+    _accounts(deployed)
+    devices.reserve(exec_run, "android", None, deployed, FakeDevice())
+    entry = devices.note(exec_run, "android", "account", IDENTIFIER.upper(), "qa+a@example.com", root=deployed)
+    assert (entry["before"], entry["after"]) == ("B", "A")
+    other = devices.note(exec_run, "android", "profile", f"signed in as {IDENTIFIER}", "code 482913 typed",
+                         text=f"mail to {IDENTIFIER}", root=deployed)
+    assert (other["before"], other["after"], other["note"]) == ("signed in as B", "code [code] typed", "mail to B")
+    assert IDENTIFIER not in (exec_run / "device-session-android.json").read_text()

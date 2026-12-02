@@ -488,8 +488,9 @@ flowchart LR
   identifier and role in `config/test-accounts.local.json` (ignored), never with passwords. Executors get one entry
   through `python3 qa.py device account` (the guard closes the file to them); identifiers are masked as
   `[account:<alias>]` in screenshots, trees, logs, HAR files and Maestro output, results holding one are refused, and
-  `python3 qa.py mask-accounts <run>` masks a run made before 0.4.0. Recordings and Maestro's own screenshots are not
-  masked.
+  `python3 qa.py mask-accounts <run>` masks a run made before 0.4.0. One-time codes (6-8 digits next to a code word) are
+  refused in files roles write and replaced by `[code]` in merged results and orders. Recordings and Maestro's own
+  screenshots are not masked.
 - `.local/` (database, review sheets) and `source/raw/` are denied to every role. The database keeps only the sync
   window and is deleted by `/qa-init --close` together with client materials and the registry.
 - The harness repository of a project lives only in the company organization (`allowed_remote_pattern`); the
