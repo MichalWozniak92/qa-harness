@@ -352,3 +352,9 @@ class FakeIPhone(FakeDevice):
         if args[:3] == ["spawn", SIM, "log"]:
             return done('{"eventMessage":"start","timestamp":"2026-12-01 10:00:01.000000+0100"}\n')
         raise AssertionError(f"unexpected simctl {args}")
+
+
+def herdr_client(fake, **env):
+    """A herdr_ctl.Herdr that talks to a FakeHerdr from inside a herdr pane."""
+    from scripts import herdr_ctl
+    return herdr_ctl.Herdr(runner=fake, env={"HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p1", **env})

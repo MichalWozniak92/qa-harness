@@ -137,7 +137,7 @@ def resume(run_dir: Path, root: Path = ROOT, herdr=None, runner=subprocess.run) 
         alive = pane["kind"] == "script" or herdr_ctl.agent_info(herdr, pane["role"])["agent_status"] != "missing"
         facts.append(f"pane {pane['role']}: {'alive' if alive else 'lost'}")
         if not alive:
-            state.update_pane(run_dir, pane["role"], {"status": "lost", "closed_at": iso()}, root)
+            state.update_pane(run_dir, pane["role"], {"status": "lost", "closed_at": iso()}, root, pane["pane_id"])
             actions.append(f"start {pane['role']} again (python3 qa.py herdr start)")
     for batch in run.get("batches", []):
         result = run_dir / batch["result"] if batch.get("result") else None

@@ -74,7 +74,7 @@ def api_run_dir(exec_run, deployed):
 
 # --- 2 and 10. herdr: limits only for a running batch; a finished script pane is closed --------------------
 
-from test_herdr_ctl import ordered, herdr as herdr_of  # noqa: E402,F401  (fixture and helper)
+from exec_fakes import herdr_client as herdr_of  # noqa: E402
 
 
 def test_an_idle_pane_of_a_finished_batch_is_never_limited(ordered, deployed):
@@ -414,3 +414,17 @@ def test_sign_in_procedure_asks_for_a_fresh_code():
     steps = exec_queue._cleanup_steps({"platform": "android", "proxy": {}, "cleanup_items": {
         "settings": [], "accounts": [{"before": "customer A", "after": "customer B"}], "api_restores": []}})
     assert any("request a new code first" in s and "references/auth.md step 3" in s for s in steps)
+
+
+# --- noticed after the fix list: panes are updated by pane_id when it is known --------------------------------
+
+def test_a_pane_update_with_its_pane_id_touches_only_that_pane(ordered, deployed):
+    from exec_fakes import FakeHerdr
+    from scripts import herdr_ctl
+    h = herdr_of(FakeHerdr())
+    first = herdr_ctl.start_script(ordered, "exec-manual", "python3 qa.py manual x --batch android-b3", deployed, h, batch="android-b3")
+    second = herdr_ctl.start_script(ordered, "exec-manual", "python3 qa.py manual x --batch android-b3", deployed, h, batch="android-b3")
+    panes = {p["pane_id"]: p["status"] for p in state.load(ordered, "run.json", deployed)["panes"]}
+    assert panes == {first["pane_id"]: "lost", second["pane_id"]: "open"}  # one open pane per role (add_pane)
+    assert state.update_pane(ordered, "exec-manual", {"blocked_since": None}, deployed, pane_id=first["pane_id"]) is None
+    assert state.update_pane(ordered, "exec-manual", {"status": "closed"}, deployed, pane_id=second["pane_id"])["status"] == "closed"

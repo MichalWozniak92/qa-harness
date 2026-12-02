@@ -251,7 +251,7 @@ def close(run_dir: Path, roles: list[str] | None = None, root: Path = ROOT, herd
     closed = []
     for pane in _open_panes(run, roles):
         herdr.call("pane", "close", pane["pane_id"], ok_errors=("pane_not_found", "not_found"))
-        _state().update_pane(Path(run_dir), pane["role"], {"status": "closed", "closed_at": iso()}, root)
+        _state().update_pane(Path(run_dir), pane["role"], {"status": "closed", "closed_at": iso()}, root, pane["pane_id"])
         closed.append(pane["role"])
     return closed
 
@@ -373,7 +373,7 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
         if status == "blocked" and _reported_blocked(run, pane["role"]):
             continue  # already reported; the tester answers in the pane while the other panes work
         if status != "blocked" and _reported_blocked(run, pane["role"]):
-            _state().update_pane(run_dir, pane["role"], {"blocked_since": None}, root)
+            _state().update_pane(run_dir, pane["role"], {"blocked_since": None}, root, pane["pane_id"])
         if status == "blocked" or (status in SETTLED and pane_cache(root, pane["role"]).is_file()
                                    and _batch_running(run, read_json(pane_cache(root, pane["role"]))["batch_id"])):
             return _settled_event(run_dir, root, pane["role"], status)
@@ -397,7 +397,7 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
                 name, body = event.get("event"), event.get("data") or {}
                 pane = by_pane.get(body.get("pane_id"))
                 if name in {"pane.exited", "pane.closed"} and pane:
-                    _state().update_pane(run_dir, pane["role"], {"status": "closed", "closed_at": iso()}, root)
+                    _state().update_pane(run_dir, pane["role"], {"status": "closed", "closed_at": iso()}, root, pane["pane_id"])
                     return {"event": "exited", "role": pane["role"], "pane_id": pane["pane_id"]}
                 if name == "pane.agent_status_changed" and pane:
                     status = body.get("agent_status")
@@ -405,7 +405,7 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
                         continue
                     if pane["role"] in blocked and status != "blocked":
                         blocked.discard(pane["role"])
-                        _state().update_pane(run_dir, pane["role"], {"blocked_since": None}, root)
+                        _state().update_pane(run_dir, pane["role"], {"blocked_since": None}, root, pane["pane_id"])
                     if status in SETTLED | {"blocked"}:
                         return _settled_event(run_dir, root, pane["role"], status)
                 if name == "poll":
@@ -415,7 +415,7 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
                             continue
                         if agent["role"] in blocked and status != "blocked":
                             blocked.discard(agent["role"])
-                            _state().update_pane(run_dir, agent["role"], {"blocked_since": None}, root)
+                            _state().update_pane(run_dir, agent["role"], {"blocked_since": None}, root, agent["pane_id"])
                         if status == "blocked" or (status in SETTLED and _cache_running(run_dir, root, agent["role"])):
                             return _settled_event(run_dir, root, agent["role"], status)
             finished = _script_done(run_dir, run, scripts_, root, herdr)
@@ -447,7 +447,8 @@ def _script_done(run_dir: Path, run: dict, panes: list[dict], root: Path = ROOT,
             if batch["status"] in {"ordered", "running"} or pane.get("batch") == batch["id"]:
                 if herdr is not None:
                     herdr.call("pane", "close", pane["pane_id"], ok_errors=("pane_not_found", "not_found"))
-                _state().update_pane(Path(run_dir), pane["role"], {"status": "closed", "closed_at": iso()}, root)
+                _state().update_pane(Path(run_dir), pane["role"], {"status": "closed", "closed_at": iso()}, root,
+                                     pane["pane_id"])
                 if batch["status"] in {"ordered", "running"}:
                     return {"event": "done", "role": pane["role"], "status": "script finished", "result": batch["result"],
                             "result_exists": result.is_file()}

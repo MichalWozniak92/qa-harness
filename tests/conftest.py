@@ -150,6 +150,17 @@ def write_flows(root: Path) -> None:
 
 
 @pytest.fixture
+def ordered(exec_run, deployed):
+    """exec_run with the Android phone reserved, the queue built and the order of android-b1 written."""
+    from exec_fakes import FakeDevice
+    from scripts import devices, exec_queue
+    devices.reserve(exec_run, "android", None, deployed, FakeDevice())
+    exec_queue.build_queue(exec_run, deployed)
+    exec_queue.write_order(exec_run, "android-b1", deployed)
+    return exec_run
+
+
+@pytest.fixture
 def exec_run(deployed):
     """A run with an accepted four-case plan, a Maestro suite and its index (no device reserved yet)."""
     from scripts import automation_index, run_folder, state

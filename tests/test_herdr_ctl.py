@@ -9,21 +9,9 @@ import time
 import pytest
 
 from conftest import write_json
-from exec_fakes import FakeDevice, FakeHerdr
-from scripts import devices, exec_queue, herdr_ctl, state
+from exec_fakes import FakeHerdr, herdr_client as herdr
+from scripts import exec_queue, herdr_ctl, state
 from scripts.common import HarnessError, iso
-
-
-@pytest.fixture
-def ordered(exec_run, deployed):
-    devices.reserve(exec_run, "android", None, deployed, FakeDevice())
-    exec_queue.build_queue(exec_run, deployed)
-    exec_queue.write_order(exec_run, "android-b1", deployed)
-    return exec_run
-
-
-def herdr(fake, **env):
-    return herdr_ctl.Herdr(runner=fake, env={"HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p1", **env})
 
 
 def test_check_and_start_arguments():

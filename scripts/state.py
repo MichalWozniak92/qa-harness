@@ -591,10 +591,13 @@ def add_pane(run_dir: Path, entry: dict, root: Path = ROOT) -> None:
         save(run_dir, "run.json", run, root)
 
 
-def update_pane(run_dir: Path, role: str, fields: dict, root: Path = ROOT) -> dict | None:
+def update_pane(run_dir: Path, role: str, fields: dict, root: Path = ROOT, pane_id: str | None = None) -> dict | None:
+    """Update the open pane of a role; with `pane_id` exactly that pane (two exec-manual script panes can be open at
+    once, one per platform, and the last open one of the role is not always the one meant)."""
     with locked(run_dir):
         run = _run(run_dir, root)
-        pane = next((p for p in reversed(run.get("panes", [])) if p["role"] == role and p["status"] == "open"), None)
+        pane = next((p for p in reversed(run.get("panes", [])) if p["role"] == role and p["status"] == "open"
+                     and (pane_id is None or p["pane_id"] == pane_id)), None)
         if pane is None:
             return None
         pane.update(fields)
