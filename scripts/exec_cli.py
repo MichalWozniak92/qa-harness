@@ -385,7 +385,8 @@ def register(sub) -> None:
         o.add_argument("--platform", required=True); o.add_argument("--account")
         o.add_argument("--ui-step-at", help="start of the case or time of the UI step (default: the running batch's start, "
                                             "at most 15 minutes back)")
-    o = ops.add_parser("restore"); o.add_argument("run"); o.add_argument("--account", required=True); o.add_argument("--platform")
+    o = ops.add_parser("restore"); o.add_argument("run"); o.add_argument("--account", required=True)
+    o.add_argument("--platform", help="default: the platform whose run account it is (run.json accounts)")
     s.set_defaults(handler=cmd_api)
 
     s = sub.add_parser("build-sim", help="iOS simulator build of the commit under test from the app repository (gate 2)")

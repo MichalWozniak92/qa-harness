@@ -46,6 +46,8 @@ needs the tester's consent (`--allow-major`).
 - Session setup is decided per target (phone, simulator) from the device session's records (baseline boot since the
   reservation, stay-awake on, the executor's proxy set): orders name `setup_targets`; the first iPhone batch after
   simulator batches gets its setup, and a target whose setup a cleanup undid gets it again.
+- `api restore` (and `api run`) without `--platform` take the platform whose run account the alias is; with none or
+  several they refuse and name `--platform` (the request went without its platform headers and got HTTP 400).
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

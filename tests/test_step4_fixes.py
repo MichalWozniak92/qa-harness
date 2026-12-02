@@ -235,3 +235,26 @@ def test_a_later_batch_on_a_target_that_lost_its_setup_gets_it_again(exec_run, d
     devices.note(exec_run, "android", "stay_on_while_plugged_in", None, None, restored=True, root=deployed)  # a cleanup ran
     order = exec_queue.write_order(exec_run, "android-b1", deployed)
     assert order["session_setup"] and order["setup_targets"] == ["phone"]
+
+
+# --- 5. api restore without --platform -------------------------------------------------------------------
+
+def test_restore_takes_the_platform_of_the_run_account(deployed, api_run_dir):
+    from scripts.common import HarnessError
+    run = api_run_dir
+    state.assign_account(run, "android", "customer A", deployed)
+    _prepare(run, "test_restore_customer_a.py")
+    mcp = FakeMCP(har=har(entry(token=jwt(time.time() + 600), channel="app-android")))
+    fake = FakePytest()
+    result = api_run.restore(run, "customer A", None, deployed, fake, mcp)
+    assert result["platform"] == "android" and result["status"] == "PASS"
+    assert json.loads(fake.env["QA_API_HEADERS"])["X-Tenant-Channel"] == "app-android"
+    run_json = state.load(run, "run.json", deployed)
+    with pytest.raises(HarnessError, match="run account of no platform; give --platform"):
+        api_run.resolve_platform(run_json, {"api": API_PROFILE}, "customer B", None)
+    with pytest.raises(HarnessError, match="run account of android, ios; give --platform"):
+        api_run.resolve_platform({"accounts": {"android": "customer A", "ios": "customer A"}}, {"api": API_PROFILE}, "customer A", None)
+    with pytest.raises(HarnessError, match="no account or platform was given"):
+        api_run.resolve_platform(run_json, {"api": API_PROFILE}, None, None)
+    assert api_run.resolve_platform(run_json, {"api": {}}, None, None) is None  # no platform headers: nothing to add
+    assert api_run.resolve_platform(run_json, {"api": API_PROFILE}, "customer B", "ios") == "ios"

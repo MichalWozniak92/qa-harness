@@ -58,6 +58,19 @@ def account_for(root: Path, run: dict, platform: str | None, alias: str | None) 
     return match
 
 
+def resolve_platform(run: dict, data: dict, alias: str | None, platform: str | None) -> str | None:
+    """The platform of a request: the given one, else the platform whose run account is the alias. The platform headers
+    (`api.platform_headers`) go only with a platform; without them the gateway answered 400 in the step 4 demo."""
+    if platform or not (data.get("api") or {}).get("platform_headers"):
+        return platform
+    matches = sorted(p for p, a in (run.get("accounts") or {}).items() if alias and a == alias)
+    if len(matches) == 1:
+        return matches[0]
+    where = (f"{alias!r} is the run account of {', '.join(matches)}" if matches else
+             f"{alias!r} is the run account of no platform" if alias else "no account or platform was given")
+    raise HarnessError(f"The request needs the headers of its platform: {where}; give --platform <platform>")
+
+
 def consented_writes(run: dict) -> list[str]:
     writes = []
     for consent in run.get("consents", []):
@@ -126,6 +139,7 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
     if not test.resolve().is_relative_to((run_dir / "automation" / "api").resolve()):
         raise HarnessError("API tests run from automation/api/ of the run folder (moved to the project only through the change list)")
     per_account = f"-{slug(account_alias)}" if kind == "restore" and account_alias else ""  # two accounts never share a record
+    platform = resolve_platform(run, data, account_alias, platform)
     label = f"{case or 'api'}-{platform or 'api'}-{kind}{per_account}"
     out = run_dir / "state-checks" / f"{label}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
