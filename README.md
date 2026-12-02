@@ -161,7 +161,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | claude-code | 2.1.333 | core | `claude --version` |
 | herdr | 0.9.5 | core | brew install herdr && herdr integration install claude |
-| agent-device | 0.21.42 | mobile-ios, mobile-android | npm i -g --prefix "$HOME/.local" agent-device@0.21.42 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM) |
+| agent-device | 0.21.43 | mobile-ios, mobile-android | npm i -g --prefix "$HOME/.local" agent-device@0.21.43 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM) |
 | maestro | 2.12.1 | mobile-ios, mobile-android, automation | MAESTRO_VERSION=2.12.1 bash <(curl -fsSL https://get.maestro.mobile.dev) |
 | xcode | 27.2 (27B52) | mobile-ios | `xcodebuild -version` |
 | xcode-command-line-tools | 27.2.0.0.1792721180 | mobile-ios | `pkgutil --pkg-info=com.apple.pkg.CLTools_Executables` |
@@ -180,7 +180,7 @@ flowchart TB
 | proxyman | 26.6.1 | proxy | `defaults read /Applications/Proxyman.app/Contents/Info.plist CFBundleShortVersionString` |
 | check-tests | 0.22.2 | core | `npx check-tests@0.22.2 --version` |
 | testomatio-reporter | 2.25.0 | automation | `npm view @testomatio/reporter@2.25.0 version` |
-| testomatio-mcp | 3.2.0 | core | `npm view @testomatio/mcp@3.2.0 version` |
+| testomatio-mcp | 3.3.0 | core | `npm view @testomatio/mcp@3.3.0 version` |
 | playwright | 1.65.1 | web | `npx playwright --version` |
 | miro-mcp | remote | miro | remote MCP https://mcp.miro.com/ |
 | lucid-mcp | remote | lucid | remote MCP https://mcp.lucid.app/mcp/readonly |

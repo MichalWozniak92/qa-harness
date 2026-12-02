@@ -17,7 +17,7 @@ from scripts import keychain
 from scripts.common import HarnessError
 from scripts.mcp_stdio import StdioClient
 
-MCP_PACKAGE = "@testomatio/mcp@3.2.0"
+MCP_PACKAGE = "@testomatio/mcp@3.3.0"
 CHECK_TESTS = "check-tests@0.22.2"
 TEST_ID = re.compile(r"^id:\s*(@T[0-9a-f]{8})\s*$", re.M)
 

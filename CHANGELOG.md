@@ -4,6 +4,11 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.4.1 (2026-12-02, tool updates)
+
+- agent-device 0.21.43 (from 0.21.42) and testomatio-mcp 3.3.0 (from 3.2.0), installed with the tester's consent after
+  the step 4 review; the newer 0.21.44, 0.21.45 and 3.4.0 are younger than 7 days (stable rule).
+
 ## 0.4.0 (2026-12-02, build step 4: second executor and the API in parallel)
 
 - iOS devices: the physical iPhone through CoreDevice and libimobiledevice (`scripts/ios.py`), health (gate 28),
