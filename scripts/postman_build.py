@@ -238,6 +238,7 @@ def traffic(run_dir: Path, root: Path, mcp_factory=None) -> dict:
     import tempfile
     from urllib.parse import urlsplit
     from scripts import profile as profile_mod, state
+    from scripts import account_mask
     from scripts.collect_artifacts import sanitize_har
     from scripts.common import read_json
     from scripts.proxy_ctl import _mcp
@@ -258,6 +259,7 @@ def traffic(run_dir: Path, root: Path, mcp_factory=None) -> dict:
         if answer.get("is_error") or not target.is_file():
             raise HarnessError(f"Proxyman exported no flows of {host} since the run started")
         sanitize_har(target)  # the export is unredacted (step 0 D3)
+        account_mask.mask_file(target, account_mask.load(root))  # test account identifiers (decision 2026-12-02)
         entries = (read_json(target).get("log") or {}).get("entries") or []
     finally:
         shutil.rmtree(folder, ignore_errors=True)

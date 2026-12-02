@@ -9,6 +9,7 @@
       "Bash(security:*)",
       "Read(./.local/**)",
       "Read(**/source/raw/**)",
+      "Read(./config/test-accounts.local.json)",
       "Bash(python3 qa.py herdr:*)",
       "Bash(python3 qa.py stop:*)",
       "Bash(python3 qa.py device proxy set:*)",

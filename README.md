@@ -207,9 +207,11 @@ the decision log follow.
   session (iOS has no scriptable stay-awake).
 - iPhone: paired and trusted with the Mac, connected by cable, Developer Mode on, the AgentDeviceRunner signed with your
   team (`AGENT_DEVICE_IOS_TEAM_ID`, `AGENT_DEVICE_IOS_BUNDLE_ID`, step 0 C2). `python3 qa.py device health` checks it.
-- Test accounts: one per phone when both platforms change the same kind of account data, signed in by you before the run
-  (the agent never signs in or out with MFA, rule 9). The simulator needs its own sign-in once after the harness installs
-  its build: on Xcode 27 the simulator window is in `Xcode.app/Contents/Applications/DeviceHub.app` (there is no
+- Test accounts: one per phone when both platforms change the same kind of account data. Executors switch accounts
+  themselves (decision 2026-12-02): one sign-in with the identifier from `python3 qa.py device account`, a one-time code
+  read from the newest message of the test mailbox app on the same device, the account before the run signed back in at
+  cleanup. Keep that mailbox app signed in on each test device; a password or any other MFA stays yours (rule 9). The
+  simulator needs its own sign-in once after the harness installs its build: on Xcode 27 the simulator window is in `Xcode.app/Contents/Applications/DeviceHub.app` (there is no
   Simulator.app).
 
 ## Installation
@@ -466,6 +468,12 @@ flowchart LR
   `python3 qa.py device condition <run> --platform ios airplane off --confirm --restore`.
 - **`account:<alias> is locked by exec-<p>`.** Two platforms would use one test account at once; the queue normally
   avoids it. Wait for the other platform's batch to merge, or assign a different account to the platform.
+- **"Screenshot not kept: the screen could not be checked for test account identifiers".** The project has test
+  accounts and the screenshot needs a snapshot of the same moment to mask them: open the agent-device session of that
+  device (`agent-device open ... --session <name>`) and take it again.
+- **BLOCKED "sign in <alias> on <device>".** The executor's one sign-in failed (wrong account in the mailbox app, a
+  password or another MFA). Sign in yourself and resume; `python3 qa.py device release` lists an account that was not
+  switched back.
 
 ## Security and data
 
@@ -474,7 +482,11 @@ flowchart LR
 - The client's AI policy is confirmed before anything is read; documents and tickets are sanitized per
   `docs/data-rules.md` (secrets always, personal data per the interview).
 - Device identifiers stay in the private run folder; output shows `dev-<hash>` references. Test accounts are listed by
-  identifier and role in `config/test-accounts.local.json` (ignored), never with passwords.
+  identifier and role in `config/test-accounts.local.json` (ignored), never with passwords. Executors get one entry
+  through `python3 qa.py device account` (the guard closes the file to them); identifiers are masked as
+  `[account:<alias>]` in screenshots, trees, logs, HAR files and Maestro output, results holding one are refused, and
+  `python3 qa.py mask-accounts <run>` masks a run made before 0.4.0. Recordings and Maestro's own screenshots are not
+  masked.
 - `.local/` (database, review sheets) and `source/raw/` are denied to every role. The database keeps only the sync
   window and is deleted by `/qa-init --close` together with client materials and the registry.
 - The harness repository of a project lives only in the company organization (`allowed_remote_pattern`); the

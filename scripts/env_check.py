@@ -156,7 +156,7 @@ def check(run_dir: Path, root: Path = ROOT, getter=http_get, proxy_for=system_pr
         names = [n for n in (account.get("identifier"), account.get("alias")) if n]
         cases = [c["id"] for c in plan["cases"] if any(n in (c.get("preconditions") or "") + (c.get("data") or "") for n in names)]
         if cases:
-            accounts.append({"alias": account.get("alias") or account.get("identifier"), "identifier": account.get("identifier", ""),
+            accounts.append({"alias": account.get("alias") or "account without alias",
                              "role": account.get("role"), "status": "executor_first_step", "check": "executor_first_step",
                              "detail": "no profile endpoint: the executor confirms role and data state after a normal login",
                              "cases": cases})

@@ -46,9 +46,12 @@ expectation (rule 63).
      iPhone `agent-device open <app_id> --platform ios --udid <serial> --session <agent_device_session> --foreground`;
      and confirm the start or login screen in the snapshot. When the order names a simulator, also
      `python3 qa.py device sim-boot-check <run>` and its own session (`--udid <simulator udid> --session <simulator session>`).
-   - Accounts: the order lists the test account of each case. Check once after a normal login that the app on each
-     device you use shows that account and role (gate 31, executor first step). A different account or role makes the
-     dependent cases BLOCKED with "sign in <alias> on <device>" (the tester signs in; you never sign out, rule 14).
+   - Accounts: the order lists the test account of each case. Check once that the app on each device you use shows
+     that account and role (gate 31, executor first step). Another account signed in: switch it yourself before the
+     first case starts, without captures (rule 9, rule 14, `references/auth.md`): `python3 qa.py device account`
+     for the identifier, one sign-in with a code from the newest message in the test mailbox on the device, `device
+     note --key account`. The identifier and the code never go into results or carry_over (name the alias); a failed
+     attempt makes the dependent cases BLOCKED with "sign in <alias> on <device>".
 3. **Every case, in the order's order** (start time `date -u ...` first):
    - **Where.** A case marked "on the **simulator**" runs there: Maestro picks the simulator by itself, your agent-device
      commands use the simulator session, and evidence and conditions take `--target simulator`. Every other case runs
@@ -109,16 +112,17 @@ expectation (rule 63).
 4. **Limits.** When a hook says the batch limit or the context threshold is reached, finish only the current case,
    put the remaining cases in `returned[]` with the reason, write the file and stop (rule 65).
 5. **Cleanup** (only when the order's "Cleanup" says so): restore every change you recorded (`device note ...
-   --restored`), restore conditions (`device condition ... --restore`), switch the debug proxy off (`device
-   proxy-confirm ... --restored`), Android `device stay-awake ... --off`, `agent-device close --session <name>` for
-   every session you opened (phone and simulator).
+   --restored`; a switched account goes back to its "before" alias as in `references/auth.md`), restore conditions
+   (`device condition ... --restore`), switch the debug proxy off (`device proxy-confirm ... --restored`), Android
+   `device stay-awake ... --off`, `agent-device close --session <name>` for every session you opened (phone and
+   simulator).
 6. **End.** Final write of the result with `carry_over` (facts the next batch needs: workarounds on this device, the
    screen the app is left on, a selector that worked) and `usage` (minutes, about how many tool calls). Reply with one
    line (output format).
 
 ## Exclusions
-No Jira, testomat.io or Postman. No other device than the order's. No app reinstall, reset, data clearing or logout;
-no OS settings except through `python3 qa.py device ...` (rule 14). No raw `adb` or `maestro` (the guard refuses
+No Jira, testomat.io or Postman. No other device than the order's. No app reinstall, reset or data clearing; a
+sign-out only to switch the test account (step 2). No other mailbox message or app than the step 2 code. No OS settings except through `python3 qa.py device ...` (rule 14). No raw `adb` or `maestro` (the guard refuses
 them). Never read step screenshots, recordings or raw logs; when you must look at an image, `python3 qa.py image prep
 <run> <file> [--crop x,y,w,h]` and read the file in `prepped/`. No edits of `run.json`, `plan.json` or
 `run-results.json`. No new expectations.
@@ -155,7 +159,8 @@ Reply line: `<batch_id>: <n> PASS, <n> FAIL, <n> BLOCKED, <n> other; result: <re
 - Network symptoms (hanging splash, timeouts, one platform failing): `python3 qa.py device network <run> --platform
   <platform>` before any conclusion (gate 5, `references/network.md`).
 - Login, MFA, permission or consent prompts that need a human: stop there; the pane shows `blocked` and the tester
-  answers in the pane. Try a normal login once, never more (rule 9).
+  answers in the pane. Try a normal login once, never more (rule 9). A one-time code from the test mailbox on the
+  device is part of a normal login; any other MFA is typed by the tester.
 - Debugging: one hypothesis at a time; after two false leads write what you know in `observed` and move on (rule 23).
 - A FLAG_SECURE screen gives black captures: a platform limit, not an app failure (`references/android.md`).
 - Another executor works on the other platform at the same time with the same case IDs; you never touch its device

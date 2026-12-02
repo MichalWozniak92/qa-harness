@@ -15,6 +15,14 @@ needs the tester's consent (`--allow-major`).
   worktree, with ignored environment files from the working copy or the committed template, cached per commit and
   recorded in `build-provenance.json`.
 - iOS proxy: the iPhone's Wi-Fi proxy and the application's debug menu proxy are confirmed by the executor.
+- Executors switch test accounts themselves (decision 2026-12-02, rules 9 and 14): `qa.py device account` gives one
+  account of the run (the registry file is closed to executors by the guard and the pane deny rules), one sign-in with a
+  one-time code from the test mailbox on the device, `device note --key account`, the account before the run signed back
+  in at cleanup.
+- `account_mask.py`: test account identifiers become `[account:<alias>]` in collected logs, HAR files, Maestro output,
+  trees, merged results and the Postman traffic; screenshots get the nodes that show one painted black from a snapshot
+  of the same moment (a screenshot that cannot be checked or masked is not kept); a run file written with an identifier
+  is refused; `env-check.json` keeps aliases only; `qa.py mask-accounts <run>` masks an older run.
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

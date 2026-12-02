@@ -125,7 +125,7 @@ def run(run_dir: Path, batch_id: str, root: Path = ROOT, prompt_fn=input, out=pr
             answer = _ask(prompt_fn, "> ").lower()[:1]
             if answer == "c":
                 shots += 1
-                path = devices.shot(run_dir, order["platform"], case["id"], f"manual-{shots}", root, runner)
+                path = devices.shot(run_dir, order["platform"], case["id"], f"manual-{shots}", root, runner, mask="best_effort")
                 evidence.append(path.relative_to(run_dir).as_posix())
                 out(f"saved {evidence[-1]}")
             elif answer == "r":

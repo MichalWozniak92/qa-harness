@@ -55,6 +55,7 @@ def _parse(part: dict | None):
 
 
 def flows_since(since: str | None, host: str, mcp_factory=None) -> list[dict]:
+    from scripts import account_mask
     from scripts.collect_artifacts import sanitize_har
     from scripts.proxy_ctl import _mcp
     start = since or (datetime.now(timezone.utc) - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -66,6 +67,7 @@ def flows_since(since: str | None, host: str, mcp_factory=None) -> list[dict]:
         if answer.get("is_error") or not target.is_file():
             return []
         sanitize_har(target)
+        account_mask.mask_file(target, account_mask.load())  # identifiers never reach a test
         har = json.loads(target.read_text(encoding="utf-8"))
     finally:
         shutil.rmtree(folder, ignore_errors=True)

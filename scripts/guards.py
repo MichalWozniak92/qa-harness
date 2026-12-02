@@ -143,6 +143,16 @@ def is_sensitive(relpath: str | None, raw: str) -> str | None:
     return None
 
 
+ACCOUNTS_FILE = "config/test-accounts.local.json"
+ACCOUNTS_REASON = ("Executors read one test account with python3 qa.py device account <run> --platform <platform> --alias "
+                   "<alias>, never the registry file (decision 2026-12-02).")
+
+
+def reads_accounts(role: str) -> bool:
+    """Executors (herdr panes, exec-* subagents) get one account through the harness, never the whole registry."""
+    return role.startswith("pane:") or role.startswith("subagent:exec-")
+
+
 def is_state_file(relpath: str | None) -> bool:
     if relpath is None:
         return False
@@ -178,11 +188,16 @@ def _in_run_folder(relpath: str) -> bool:
 
 
 def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None, role: str = "superagent") -> Decision | None:
+    if reads_accounts(role) and tool in READ_TOOLS and any(
+            isinstance(v, str) and "test-accounts" in v for v in tool_input.values()):
+        return deny(ACCOUNTS_REASON)
     for raw in _paths(tool, tool_input):
         relpath = rel(root, raw, cwd)
         reason = is_sensitive(relpath, raw)
         if reason:
             return deny(reason)
+        if relpath == ACCOUNTS_FILE and reads_accounts(role):
+            return deny(ACCOUNTS_REASON)
         if tool == "Read" and relpath and IMAGE.search(relpath) and _in_run_folder(relpath):
             if role == "superagent":
                 return deny("The superagent never views screenshots or recordings; it reads result files and summaries "
@@ -240,6 +255,8 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
     if "--fork-session" in command:
         return deny("Session forks copy the conversation and are disabled (rule 54).")
     harness = is_harness_invocation(command)
+    if not harness and reads_accounts(role) and "test-accounts" in command:
+        return deny(ACCOUNTS_REASON)
     if not harness:
         for match in re.finditer(r"[^\s'\"]+", command):
             reason = is_sensitive(rel(root, match.group(0), None), match.group(0))

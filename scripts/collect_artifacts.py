@@ -294,6 +294,11 @@ def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, st
                              "(python3 qa.py device proxy-confirm); its traffic was not captured")
     elif proxy["status"] in {"set", "restore_pending"}:
         flows = export_flows(folder, start, end, _hosts(data), mcp_factory)
+    from scripts import account_mask
+    accounts = account_mask.load(root)
+    masked = account_mask.mask_folder(folder, accounts)  # logs, HAR and Maestro output (decision 2026-12-02)
+    if masked["files"]:
+        notes.append(f"test account identifiers masked in {masked['files']} file(s)")
     summary = {"schema_version": 1, "run_id": session["run_id"], "case_id": case_id, "platform": platform, "status": status,
                "window": {"start": start, "end": end}, "crash": crash, "anr": None, "app_frames": frames,
                "error_lines": error_lines, "files": _evidence_files(run_dir, case_id), "flows": flows, "kept": "pending",
@@ -301,6 +306,8 @@ def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, st
     errors = validate(summary, read_json(Path(root) / SCHEMA))
     if errors:
         raise HarnessError("collector summary is invalid: " + "; ".join(errors[:5]))
+    if accounts:
+        summary = json.loads(account_mask.mask_text(json.dumps(summary), accounts)[0])
     write_json_atomic(folder / "collector-summary.json", summary)
     return summary
 

@@ -393,6 +393,30 @@ def note(run_dir: Path, platform: str, key: str, before: str | None, after: str 
     return entry
 
 
+def account(run_dir: Path, platform: str, alias: str, root: Path = ROOT) -> dict:
+    """One entry of config/test-accounts.local.json for the executor that signs in (decision 2026-12-02): only an alias
+    the run uses (run account of a platform, a case's account in plan.json) or the account recorded as signed in before
+    the run on this platform (device note --key account). Executors never read the registry file itself."""
+    _require_known(platform)
+    run_dir = Path(run_dir)
+    run = read_json(run_dir / "run.json")
+    plan = read_json(run_dir / "plan.json") if (run_dir / "plan.json").is_file() else {}
+    allowed = set((run.get("accounts") or {}).values()) | {c["account"] for c in plan.get("cases", []) if c.get("account")}
+    session_file = run_dir / f"device-session-{platform}.json"
+    if session_file.is_file():
+        allowed |= {s["before"] for s in read_json(session_file).get("settings", []) if s.get("key") == "account" and s.get("before")}
+    if alias not in allowed:
+        raise HarnessError(f"{alias!r} is not an account of this run ({', '.join(sorted(allowed)) or 'none set'}); "
+                           "the superagent sets it with python3 qa.py state account")
+    path = Path(root) / "config/test-accounts.local.json"
+    data = read_json(path) if path.is_file() else {}
+    entries = data.get("accounts", []) if isinstance(data, dict) else data
+    entry = next((a for a in entries if isinstance(a, dict) and a.get("alias") == alias), None)
+    if entry is None or not entry.get("identifier"):
+        raise HarnessError(f"{alias!r} has no identifier in config/test-accounts.local.json; the tester adds it")
+    return {k: entry.get(k) for k in ("alias", "identifier", "role", "environment", "notes") if entry.get(k) is not None}
+
+
 def stay_awake(run_dir: Path, platform: str, on: bool, root: Path = ROOT, runner=subprocess.run) -> dict:
     """Keep the screen on while plugged in during the run and restore the previous value (brief section 11). iOS has no
     scriptable equivalent: Auto-Lock is set by the tester (gate 28 stops a locked iPhone), so nothing changes there."""
@@ -485,30 +509,57 @@ def _case_name(run_id: str, case: str, label: str) -> str:
     return f"{case}-{run_id}-{label}"
 
 
-def shot(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT, runner=subprocess.run,
-         target: str = "phone") -> Path:
-    _require_known(platform)
-    session = load_session(run_dir, platform, root)
-    path = Path(run_dir) / "screenshots" / (_case_name(session["run_id"], case, label) + ".png")
-    if platform == "ios":
-        udid, simulator = target_udid(session, target)
-        return ios.screenshot(runner, udid, path, simulator)
-    return android.screencap(_adb(session, runner), path)
-
-
-def tree(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT, runner=subprocess.run,
-         target: str = "phone") -> Path:
-    """Accessibility tree next to a Pass screenshot (brief section 8, gate 27): a11y/<case>-<run>-<label>.json."""
-    session = load_session(run_dir, platform, root)
+def _snapshot(session: dict, platform: str, target: str, runner) -> dict:
     name = agent_device_session(session["run_id"], platform, target)
     proc = runner([AGENT_DEVICE, "snapshot", "--json", "--force-full", "--session", name], capture_output=True, text=True, timeout=90)
     if proc.returncode != 0:
         raise HarnessError(f"agent-device snapshot failed: {(proc.stderr or proc.stdout).strip()[:300]} "
                            f"(open the app first: agent-device open <app> --session {name})")
     try:
-        data = json.loads(proc.stdout)
+        return json.loads(proc.stdout)
     except json.JSONDecodeError:
         raise HarnessError("agent-device snapshot did not return JSON") from None
+
+
+def shot(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT, runner=subprocess.run,
+         target: str = "phone", mask: str = "required") -> Path:
+    """Screenshot of the phone or the simulator. When the project has test accounts, a snapshot of the same moment
+    finds the nodes that show an account identifier and they are painted black (decision 2026-12-02). A screenshot that
+    cannot be checked (`mask="required"`: no agent-device session) or masked is not kept."""
+    from scripts import account_mask
+    _require_known(platform)
+    session = load_session(run_dir, platform, root)
+    path = Path(run_dir) / "screenshots" / (_case_name(session["run_id"], case, label) + ".png")
+    if platform == "ios":
+        udid, simulator = target_udid(session, target)
+        path = ios.screenshot(runner, udid, path, simulator)
+    else:
+        path = android.screencap(_adb(session, runner), path)
+    accounts = account_mask.load(root)
+    if not accounts:
+        return path
+    try:
+        rects, viewport = account_mask.identifier_rects(_snapshot(session, platform, target, runner), accounts)
+    except HarnessError as exc:
+        if mask != "required":
+            return path
+        Path(path).unlink(missing_ok=True)
+        raise HarnessError(f"Screenshot not kept: the screen could not be checked for test account identifiers ({exc})") from None
+    try:
+        account_mask.mask_screenshot(path, rects, viewport)
+    except HarnessError as exc:
+        Path(path).unlink(missing_ok=True)
+        raise HarnessError(f"Screenshot not kept: it shows a test account identifier and could not be masked ({exc})") from None
+    return path
+
+
+def tree(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT, runner=subprocess.run,
+         target: str = "phone") -> Path:
+    """Accessibility tree next to a Pass screenshot (brief section 8, gate 27): a11y/<case>-<run>-<label>.json, with
+    test account identifiers replaced by [account:<alias>] (decision 2026-12-02)."""
+    from scripts import account_mask
+    session = load_session(run_dir, platform, root)
+    data, _, _, _ = account_mask.mask_tree(_snapshot(session, platform, target, runner), account_mask.load(root))
     path = Path(run_dir) / "a11y" / (_case_name(session["run_id"], case, label) + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
     write_json_atomic(path, {"captured_at": iso(), "case_id": case, "label": label, "target": target, "tree": data})

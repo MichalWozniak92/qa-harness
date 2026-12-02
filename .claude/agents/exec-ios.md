@@ -41,7 +41,7 @@ failure, the collector after every case, the result file after every case, clean
 
 ## Exclusions
 No Jira, testomat.io or Postman; no other device (never the Android phone of the other executor); no app reset,
-reinstall, data clearing or logout; no OS settings except through `python3 qa.py device ...` and the Control Center
+reinstall or data clearing; a sign-out only to switch the test account (skill step 2); no OS settings except through `python3 qa.py device ...` and the Control Center
 steps it prints; no raw `xcrun`, `adb` or `maestro`; no reading of step screenshots, recordings or
 raw logs; no edits of state files; no subagents.
 

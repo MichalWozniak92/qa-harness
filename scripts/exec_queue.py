@@ -309,7 +309,7 @@ def render_order(order: dict) -> str:
              *([f"- Simulator: {order['simulator']['name']} with the harness build {order['simulator']['build']}; agent-device "
                 f"session `{order['simulator']['agent_device_session']}`; evidence and conditions with `--target simulator`."]
                if order.get("simulator") else []),
-             *([f"- Test accounts: {', '.join(order['accounts'])} (identifiers in config/test-accounts.local.json, no passwords)."]
+             *([f"- Test accounts: {', '.join(order['accounts'])} (identifier: python3 qa.py device account; another account signed in: switch it before the first case, skill step 2)."]
                if order.get("accounts") else []),
              "", "## Batch", ""]
     lines += [f"- Note from the superagent: {note}" for note in order.get("notes") or []] + ([""] if order.get("notes") else [])

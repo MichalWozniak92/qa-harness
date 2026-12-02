@@ -95,7 +95,8 @@ For expected results only the requirements registry (rule 58).
    - Accounts (rule 39): `python3 qa.py state account <run> --platform <p> --alias "<alias>"` for every platform. Two
      platforms that change state run on different accounts in parallel; a case with one account on two devices
      (`platform_sequence`) is queued in a later group under an account lock. When a platform's device is not signed in
-     with its account, ask the tester to sign in (one question for all devices).
+     with its account, the executor switches it at the start of its batch (one sign-in, code from the test mailbox on the
+     device, `references/auth.md` of qa-exec-mobile); only its BLOCKED "sign in <alias> on <device>" comes to the tester.
    - API (module `api`, rule 59): when the plan has `ui+state` cases or API setup, collect the write consents first
      (one question: method, path, environment, accounts; `python3 qa.py state consent <run> --action api-write:<METHOD>
      --scope "<METHOD> /path ... on <env> for <accounts>" --by <tester>`), then `python3 qa.py exec api-order <run>` and

@@ -96,6 +96,8 @@ def cmd_device(args) -> int:
     elif op == "record":
         path = devices.record(run_dir, platform, args.case, args.action, ROOT, target_device=target)
         _print(str(path.relative_to(run_dir)) if path else "no recording file")
+    elif op == "account":
+        _print(devices.account(run_dir, platform, args.alias, ROOT))
     elif op == "note":
         _print(devices.note(run_dir, platform, args.key, args.before, args.after, args.by, args.restored, args.text or "", ROOT,
                             target))
@@ -309,6 +311,12 @@ def cmd_manual(args) -> int:
     return 0
 
 
+def cmd_mask_accounts(args) -> int:
+    from scripts import account_mask
+    _print(account_mask.mask_run(_run(args.run), ROOT))
+    return 0
+
+
 def cmd_image(args) -> int:
     from scripts import image_prep
     run_dir = _run(args.run)
@@ -386,7 +394,7 @@ def register(sub) -> None:
     o = ops.add_parser("health"); o.add_argument("--device"); o.add_argument("--no-repair", action="store_true")
     o = ops.add_parser("proxy"); o.add_argument("action", choices=["set", "restore", "status"]); o.add_argument("run")
     o.add_argument("--platform", required=True); o.add_argument("--force", action="store_true")
-    for name in ("reserve", "release", "stay-awake", "boot-check", "sim-boot-check", "shot", "tree", "record", "note",
+    for name in ("reserve", "release", "stay-awake", "boot-check", "sim-boot-check", "shot", "tree", "record", "note", "account",
                  "proxy-confirm", "network", "condition"):
         o = ops.add_parser(name); o.add_argument("run"); o.add_argument("--platform", required=name != "sim-boot-check",
                                                                         default="ios")
@@ -420,6 +428,8 @@ def register(sub) -> None:
             o.add_argument("--restored", action="store_true"); o.add_argument("--text")
         elif name == "proxy-confirm":
             o.add_argument("--before"); o.add_argument("--after"); o.add_argument("--restored", action="store_true")
+        elif name == "account":
+            o.add_argument("--alias", required=True)
     s.set_defaults(handler=cmd_device)
 
     s = sub.add_parser("exec", help="Execution queue: plan, next, order (gate 21), maestro, skip, finalize, quick-stop")
@@ -496,6 +506,11 @@ def register(sub) -> None:
 
     s = sub.add_parser("manual", help="exec-manual pane script: guides the tester through their cases (no model)")
     s.add_argument("run"); s.add_argument("--batch", required=True); s.set_defaults(handler=cmd_manual)
+
+    s = sub.add_parser("mask-accounts", help="Mask test account identifiers in a run folder made before build 0.4.0 "
+                                             "(screenshots from their trees, text files, run-results.json)")
+    s.add_argument("run")
+    s.set_defaults(handler=cmd_mask_accounts)
 
     s = sub.add_parser("image", help="image prep <run> <file> [--crop x,y,w,h]: shrink and crop before a model views it")
     s.add_argument("op", choices=["prep"]); s.add_argument("run"); s.add_argument("file")

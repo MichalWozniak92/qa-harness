@@ -66,6 +66,7 @@
       "Bash(python3 qa.py herdr:*)",
       "Bash(python3 qa.py collect:*)",
       "Bash(python3 qa.py image:*)",
+      "Bash(python3 qa.py mask-accounts:*)",
       "Bash(python3 qa.py envcheck:*)",
       "Bash(python3 qa.py provenance:*)",
       "Bash(python3 qa.py automation:*)",

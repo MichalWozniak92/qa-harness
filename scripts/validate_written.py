@@ -44,6 +44,23 @@ def _schema(root: Path, data, schema: str, label: str) -> list[str]:
     return [f"{label}: {e}" for e in schema_validate(data, schema_data)][:15]
 
 
+def _account_identifiers(path: Path, relpath: str, root: Path) -> list[str]:
+    """A file a role writes in a run folder never holds a test account identifier (decision 2026-12-02)."""
+    from scripts import account_mask
+    if not any(p.startswith("task-") or p == "discovery" for p in relpath.split("/")[:-1]) \
+            or path.suffix.lower() not in account_mask.TEXT_SUFFIXES:
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        return []
+    aliases = account_mask.contains(text, account_mask.load(root))
+    if not aliases:
+        return []
+    return [f"{path.name} contains the identifier of test account {', '.join(aliases)}: write the alias instead. "
+            "Identifiers and one-time codes never go into results, observations, notes or carry_over (decision 2026-12-02)."]
+
+
 def validate(path: str | Path, root: Path = ROOT) -> list[str]:
     path = Path(path)
     root = Path(root)
@@ -54,6 +71,9 @@ def validate(path: str | Path, root: Path = ROOT) -> list[str]:
     except ValueError:
         return []
     posix = "/" + relpath
+    leaks = _account_identifiers(path, relpath, root)
+    if leaks:
+        return leaks
     for pattern, script in LATER:
         if pattern.search(relpath) or pattern.search(posix):
             target = root / script
