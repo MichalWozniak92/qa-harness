@@ -23,6 +23,12 @@ needs the tester's consent (`--allow-major`).
   trees, merged results and the Postman traffic; screenshots get the nodes that show one painted black from a snapshot
   of the same moment (a screenshot that cannot be checked or masked is not kept); a run file written with an identifier
   is refused; `env-check.json` keeps aliases only; `qa.py mask-accounts <run>` masks an older run.
+- Cleanup-only executor batch (`qa.py exec cleanup <run> --platform <p>`): no cases, an order built from the run's
+  records (unrestored settings, the account to sign back in, API restores still owed with `--platform`), a result with
+  `kind: cleanup` and `restored[]`/`leftovers[]` that changes no case status; `exec finalize` writes leftovers. Own
+  limits (`exec.cleanup_limits`, 15 minutes and 60 tool calls); agent batches get +30 tool calls per account switch
+  (`exec.account_switch_tool_calls`); executor panes may run `qa.py api restore` (accounts of the run only). Order
+  Permissions allow a sign-out only to switch the test account.
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

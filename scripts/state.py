@@ -414,6 +414,8 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
         plan = load(run_dir, "plan.json", root)
         if plan["status"] != "accepted":
             raise HarnessError("Results merge only into a run with an accepted plan (gate 4)")
+        if result.get("kind") == "cleanup":
+            return _merge_cleanup(run_dir, run, source, result, root)
         cases = {c["id"]: c for c in plan["cases"]}
         results = load(run_dir, "run-results.json", root)
         index = {(s["id"], s["platform"]): s for s in results["scenarios"]}
@@ -502,6 +504,25 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
         save(run_dir, "run.json", run, root)
         return {"merged": len(result["cases"]), "returned": result["returned"], "carry_over": result["carry_over"],
                 "ledger_rows": appended, "downgraded_no_evidence": downgraded}
+
+
+def _merge_cleanup(run_dir: Path, run: dict, source: Path, result: dict, root: Path) -> dict:
+    """A cleanup-only batch (decision 2026-12-02): the batch is done, no case status or ledger row changes; restored
+    entries are already in the device session (device note, condition, proxy-confirm) for device release, leftovers
+    are listed on the batch. Called inside the state lock."""
+    rel = source.relative_to(run_dir).as_posix()
+    batch = next((b for b in run.get("batches", []) if b.get("result") == rel), None)
+    if batch is None or batch.get("kind") != "cleanup":
+        raise HarnessError("A cleanup result belongs to a cleanup batch (python3 qa.py exec cleanup)")
+    block = result["cleanup"]
+    left = [item["key"] for item in block["leftovers"]]
+    note = f"cleanup: {len(block['restored'])} restored, {len(left)} left for the tester" + (f" ({', '.join(left)})" if left else "")
+    batch.update(status="done", finished_at=iso(), note=note)
+    _record_merge(run, source, "run.json", run_dir, note)
+    run["locks"] = [l for l in run["locks"] if not (l["kind"] == "account" and l["holder"] == result["executor"])]
+    save(run_dir, "run.json", run, root)
+    return {"merged": 0, "kind": "cleanup", "restored": len(block["restored"]), "leftovers": block["leftovers"],
+            "returned": [], "carry_over": result["carry_over"], "ledger_rows": 0, "downgraded_no_evidence": []}
 
 
 # --- execution queue, panes and stop (build step 3) ----------------------------------------------

@@ -654,6 +654,12 @@
             "type": "string",
             "pattern": "^g[0-9]+$",
             "description": "Shared group: batches of the platforms that start together (build step 4)"
+          },
+          "kind": {
+            "enum": [
+              "cleanup"
+            ],
+            "description": "cleanup: a cleanup-only batch without cases (qa.py exec cleanup, decision 2026-12-02)"
           }
         }
       }

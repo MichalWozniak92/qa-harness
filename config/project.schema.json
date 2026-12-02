@@ -1148,6 +1148,31 @@
           "type": "integer",
           "minimum": 10000,
           "maximum": 1800000
+        },
+        "cleanup_limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Limits of a cleanup-only batch (defaults: 15 minutes, 60 tool calls)",
+          "properties": {
+            "minutes": {
+              "type": "number",
+              "minimum": 1
+            },
+            "tool_calls": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "cost_usd": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "account_switch_tool_calls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "Extra tool calls per test account switch in an agent batch (the switch and the switch back in cleanup); default 30"
         }
       }
     }

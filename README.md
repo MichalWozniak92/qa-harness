@@ -329,8 +329,11 @@ checked by a read; the UIDs stay in `postman/remote.json`, so the next sync repl
    then answer after `>`: `c` screenshot, `r` start or stop a recording, `o` a note, then `p` PASS, `f` FAIL (asks
    what you saw), `b` BLOCKED (asks why and what unblocks it), `s` skip, `q` stop. A PASS without a screenshot or
    recording becomes INCONCLUSIVE.
-7. Closure: the last agent batch restores what the executor changed (debug menu, account settings, conditions,
-   stay-awake); `python3 qa.py api restore <run> --account "<alias>"` puts back account data the API setup changed;
+7. Closure: the last agent batch restores what the executor changed (debug menu, account settings, account switches,
+   conditions, stay-awake). When its cleanup did not finish, `python3 qa.py exec cleanup <run> --platform <p>` queues a
+   cleanup-only batch (no cases) whose order lists what the run's records still show as open; the executor runs it like
+   any batch. `python3 qa.py api restore <run> --account "<alias>" --platform <p>` puts back account data the API setup
+   changed;
    `python3 qa.py device release` (also restores conditions and shuts down a simulator the run booted),
    `python3 qa.py herdr close`, `python3 qa.py cleanup-check <run>` (gate 12; anything left is listed for you). Then
    `/rename` and `/clear` before the next ticket.

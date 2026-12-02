@@ -393,18 +393,33 @@ def note(run_dir: Path, platform: str, key: str, before: str | None, after: str 
     return entry
 
 
+def run_aliases(run_dir: Path, platforms: list[str] | None = None) -> set[str]:
+    """Test account aliases of a run: the run's account of each platform, the accounts of the plan's cases, and the
+    account recorded as signed in before the run on the given platforms (device note --key account)."""
+    run_dir = Path(run_dir)
+    run = read_json(run_dir / "run.json")
+    plan = read_json(run_dir / "plan.json") if (run_dir / "plan.json").is_file() else {}
+    allowed = set((run.get("accounts") or {}).values()) | {c["account"] for c in plan.get("cases", []) if c.get("account")}
+    for platform in platforms if platforms is not None else run.get("platforms", []):
+        session_file = run_dir / f"device-session-{platform}.json"
+        if session_file.is_file():
+            allowed |= {s["before"] for s in read_json(session_file).get("settings", [])
+                        if s.get("key") == "account" and s.get("before") and s["before"] != "unknown"}
+    return allowed
+
+
+def account_switches(session: dict) -> list[dict]:
+    """Account notes of the device session that are not switched back yet (phone and simulator)."""
+    return [s for s in session.get("settings", []) if s.get("key") == "account" and not s.get("restored")]
+
+
 def account(run_dir: Path, platform: str, alias: str, root: Path = ROOT) -> dict:
     """One entry of config/test-accounts.local.json for the executor that signs in (decision 2026-12-02): only an alias
     the run uses (run account of a platform, a case's account in plan.json) or the account recorded as signed in before
     the run on this platform (device note --key account). Executors never read the registry file itself."""
     _require_known(platform)
     run_dir = Path(run_dir)
-    run = read_json(run_dir / "run.json")
-    plan = read_json(run_dir / "plan.json") if (run_dir / "plan.json").is_file() else {}
-    allowed = set((run.get("accounts") or {}).values()) | {c["account"] for c in plan.get("cases", []) if c.get("account")}
-    session_file = run_dir / f"device-session-{platform}.json"
-    if session_file.is_file():
-        allowed |= {s["before"] for s in read_json(session_file).get("settings", []) if s.get("key") == "account" and s.get("before")}
+    allowed = run_aliases(run_dir, [platform])
     if alias not in allowed:
         raise HarnessError(f"{alias!r} is not an account of this run ({', '.join(sorted(allowed)) or 'none set'}); "
                            "the superagent sets it with python3 qa.py state account")

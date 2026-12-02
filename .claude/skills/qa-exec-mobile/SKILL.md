@@ -115,7 +115,10 @@ expectation (rule 63).
    --restored`; a switched account goes back to its "before" alias as in `references/auth.md`), restore conditions
    (`device condition ... --restore`), switch the debug proxy off (`device proxy-confirm ... --restored`), Android
    `device stay-awake ... --off`, `agent-device close --session <name>` for every session you opened (phone and
-   simulator).
+   simulator). A **cleanup-only order** ("No cases" under Batch) is this step alone, after its session setup (stay-awake
+   on, session open, no boot check): its Cleanup lists, from the run's records, the settings, the account to sign back in
+   and the API restores still owed, in the order to do them (`references/auth.md`); the result has `kind: cleanup`, no
+   cases and a `cleanup` block with `restored[]` and `leftovers[]` (key, before, now, why; aliases only).
 6. **End.** Final write of the result with `carry_over` (facts the next batch needs: workarounds on this device, the
    screen the app is left on, a selector that worked) and `usage` (minutes, about how many tool calls). Reply with one
    line (output format).

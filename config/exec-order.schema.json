@@ -70,7 +70,6 @@
     },
     "cases": {
       "type": "array",
-      "minItems": 1,
       "maxItems": 10,
       "items": {
         "type": "object",
@@ -323,6 +322,142 @@
           "type": "object"
         }
       ]
+    },
+    "kind": {
+      "enum": [
+        "cleanup"
+      ],
+      "description": "cleanup: a cleanup-only order without cases (qa.py exec cleanup)"
+    },
+    "cleanup_items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "settings",
+        "accounts",
+        "api_restores"
+      ],
+      "description": "What the run's own records say is still to restore on the platform (device session, state-checks/)",
+      "properties": {
+        "settings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "before": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "after": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "target": {
+                "enum": [
+                  "phone",
+                  "simulator"
+                ]
+              }
+            }
+          }
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "before",
+              "after"
+            ],
+            "properties": {
+              "before": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "after": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "target": {
+                "enum": [
+                  "phone",
+                  "simulator"
+                ]
+              }
+            }
+          }
+        },
+        "api_restores": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "account",
+              "test",
+              "prepared"
+            ],
+            "properties": {
+              "account": {
+                "type": "string"
+              },
+              "test": {
+                "type": "string"
+              },
+              "prepared": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "cleanup"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "cleanup_items"
+        ],
+        "properties": {
+          "cases": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "cases": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
 }

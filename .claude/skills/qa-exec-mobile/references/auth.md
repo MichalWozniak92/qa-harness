@@ -40,6 +40,15 @@ Cleanup (when the order says so): sign the account recorded as before back in th
 note <run> --platform <platform> --key account --restored`. An `unknown` account before, or a failed attempt, stays
 unrestored: `device release` lists it for the tester.
 
+## API restore in a cleanup order
+
+A cleanup-only order (`python3 qa.py exec cleanup`) lists the accounts an API setup wrote to without a passed restore
+since. With that account signed in, turn the proxy on as the order says, open a screen of the app that calls the API
+(the restore borrows a fresh session token from that traffic), then `python3 qa.py api restore <run> --account
+"<alias>" --platform <platform>`. Always give `--platform`: the platform's headers go with it, and the gateway refuses a
+request without them. PASS: reopen the screen and write the values you see in `restored`; BLOCKED or FAIL: a leftover
+with the printed reason. Then switch the proxy off and confirm it.
+
 ## Identifiers and codes
 
 The identifier and the one-time code never go into results, observations, notes or carry_over: write the alias. The

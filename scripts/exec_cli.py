@@ -148,7 +148,7 @@ def cmd_exec(args) -> int:
     elif op == "order":
         order = exec_queue.write_order(run_dir, args.batch, ROOT, args.carry, args.note)
         stem = Path(order["result_path"]).stem
-        _print({"order": f"orders/{stem}.md", "cases": [c["id"] for c in order["cases"]],
+        _print({"order": f"orders/{stem}.md", "kind": order.get("kind", "cases"), "cases": [c["id"] for c in order["cases"]],
                 "run_as": {c["id"]: c["run_as"] for c in order["cases"]}, "limits": order["limits"],
                 "session_setup": order["session_setup"], "cleanup": order["cleanup"]})
     elif op == "validate":
@@ -166,9 +166,14 @@ def cmd_exec(args) -> int:
         items = [{"id": i, "status": args.status, "reason": args.reason, **({"subtype": args.subtype} if args.subtype else {})}
                  for i in ids or []]
         _print({"preset": state.preset_results(run_dir, args.platform, items, ROOT)})
+    elif op == "cleanup":
+        batch = exec_queue.queue_cleanup(run_dir, args.platform, ROOT, args.note)
+        _print(f"{batch['id']} {batch['executor']} cleanup {batch['status']} {batch['group']}: next python3 qa.py exec order "
+               f"{args.run} {batch['id']}")
     elif op == "finalize":
         result = exec_queue.finalize(run_dir, args.batch, args.subtype, args.reason, ROOT)
-        _print({"result": f"{len(result['cases'])} cases"})
+        _print({"result": f"{len(result['cleanup']['leftovers'])} leftovers" if result.get("kind") == "cleanup"
+                else f"{len(result['cases'])} cases"})
     elif op == "quick-stop":
         found = exec_queue.quick_stop(run_dir, args.batch, ROOT)
         _print("\n".join(["GATE 18: a critical case failed; stop further batches and ask the tester:"] + found) if found
@@ -432,7 +437,7 @@ def register(sub) -> None:
             o.add_argument("--alias", required=True)
     s.set_defaults(handler=cmd_device)
 
-    s = sub.add_parser("exec", help="Execution queue: plan, next, order (gate 21), maestro, skip, finalize, quick-stop")
+    s = sub.add_parser("exec", help="Execution queue: plan, next, order (gate 21), cleanup, maestro, skip, finalize, quick-stop")
     ops = s.add_subparsers(dest="op", required=True)
     o = ops.add_parser("plan"); o.add_argument("run"); o.add_argument("--platform", action="append")
     o.add_argument("--repeat", action="append", help="L-x or L-x:<platform>: queue a case with a result again")
@@ -450,6 +455,8 @@ def register(sub) -> None:
     o.add_argument("--case", action="append"); o.add_argument("--all", action="store_true")
     o.add_argument("--status", default="NOT_RUN", choices=["NOT_RUN", "NOT_APPLICABLE"])
     o.add_argument("--subtype", default="out_of_scope"); o.add_argument("--reason", required=True)
+    o = ops.add_parser("cleanup", help="queue a cleanup-only batch for a platform whose last cleanup did not finish")
+    o.add_argument("run"); o.add_argument("--platform", required=True, choices=["ios", "android", "web"]); o.add_argument("--note")
     o = ops.add_parser("finalize"); o.add_argument("run"); o.add_argument("batch"); o.add_argument("--reason", required=True)
     o.add_argument("--subtype", default="batch_limit")
     o = ops.add_parser("quick-stop"); o.add_argument("run"); o.add_argument("batch")

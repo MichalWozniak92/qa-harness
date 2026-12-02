@@ -143,10 +143,14 @@ For expected results only the requirements registry (rule 58).
      lists those the project collection lacks in `postman-changes.md`; the tester accepts items by name
      (`python3 qa.py postman accept <run> "<METHOD> <path>" ...`), and only then `python3 qa.py postman sync` sends it.
    `python3 qa.py state step <run> execute --status done --note "<counts per platform, limitations>"`.
-7. **Closure.** The last agent batch of each platform carries the cleanup in its order. Then `python3 qa.py device
-   release <run> --platform <p>` (restores conditions and what scripts set, shuts down a simulator the run booted,
-   lists what is left), account restores through the API (`python3 qa.py api restore <run> --account "<alias>"` for every
-   account a setup wrote to), `python3 qa.py herdr close <run>`,
+7. **Closure.** The last agent batch of each platform carries the cleanup in its order. When that cleanup is
+   incomplete (its carry_over, a result stopped at a limit, `device note` entries still open in the device session),
+   before `device release`: `python3 qa.py exec cleanup <run> --platform <p> [--note "..."]`, `python3 qa.py exec order
+   <run> <batch>`, `herdr clear` (or `herdr start`), `herdr prompt`, `herdr wait-any --role exec-<p>`, `state merge`
+   (no case status changes; leftovers land on the batch), then `api restore` for anything still open. Then `python3
+   qa.py device release <run> --platform <p>` (restores conditions and what scripts set, shuts down a simulator the run
+   booted, lists what is left), account restores through the API (`python3 qa.py api restore <run> --account "<alias>"
+   --platform <p>` for every account a setup wrote to), `python3 qa.py herdr close <run>`,
    `python3 qa.py cleanup-check <run>` (gate 12: proxy, settings, devices, panes, Proxyman `qa-` rules, created records;
    leftovers go to the tester as a list), `python3 qa.py state step <run> close --status done`. Propose `/rename` and
    `/clear` before the next ticket. Steps `verify_report` and `maintain` stay pending until build step 5.

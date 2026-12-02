@@ -205,6 +205,11 @@ def check(run_dir: Path, case: str, platform: str, kind: str = "state", root: Pa
 
 def restore(run_dir: Path, account: str, platform: str | None = None, root: Path = ROOT, runner=subprocess.run,
             mcp_factory=None) -> dict:
+    """Account restore through its prepared test (rule 14). Only an account of this run; writes only within the run's
+    api-write consents (the client refuses the rest). Executors run it from a cleanup batch (decision 2026-12-02)."""
+    from scripts import devices
+    if account not in devices.run_aliases(Path(run_dir)):
+        raise HarnessError(f"{account!r} is not a test account of this run; restore only the run's accounts")
     return run_test(run_dir, test_path(run_dir, None, "restore", account), None, platform, "restore", account, iso(), root,
                     runner, mcp_factory)
 

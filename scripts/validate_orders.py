@@ -6,7 +6,8 @@ Checks the Markdown order and its JSON twin:
 - every case is in the accepted plan for the order's platform;
 - a `full` case runs as `maestro` unless the order names a reason for the agent; a `partial` case has its prefix
   path, the continuation step and the continuation state (gate 21);
-- limits are present (rule 65) and the result path is inside results/.
+- limits are present (rule 65) and the result path is inside results/;
+- a cleanup-only order (no cases) has its session setup and cleanup; Permissions never forbid the account switch.
 """
 from __future__ import annotations
 
@@ -69,6 +70,10 @@ def check(run_dir: Path, order_md: Path, root: Path = ROOT) -> list[str]:
     for key in ("minutes", "tool_calls", "context_threshold_pct", "context_threshold_tokens"):
         if not order["limits"].get(key):
             problems.append(f"limit {key} is missing (rule 65)")
+    if order.get("kind") == "cleanup" and not (order["cleanup"] and order["session_setup"]):
+        problems.append("a cleanup-only order has its session setup and cleanup (qa.py exec cleanup)")
+    if "logout" in text.split("## Permissions", 1)[-1].split("## Limits", 1)[0]:
+        problems.append("the Permissions section allows a sign-out only to switch the test account (rule 14)")
     return problems
 
 

@@ -6,7 +6,10 @@
 - `write_order` writes orders/exec-<platform>-b<n>.md and .json: only the facts of the batch, its limits and the
   carry_over of every earlier result of the executor on the platform; never the conversation (rule 54).
   validate_orders.py checks both (gate 21).
-- `finalize` completes a result after an interrupted batch: cases without a result become NOT_RUN with a reason.
+- `queue_cleanup` adds a cleanup-only batch (no cases) for a platform whose last cleanup did not finish; its order is
+  built from the run's records: unrestored device settings, account switches and API restores still owed.
+- `finalize` completes a result after an interrupted batch: cases without a result become NOT_RUN with a reason; a
+  cleanup batch gets leftovers instead.
 - `status` is `qa.py status`: a table per platform from run.json and the result files, no model (brief section 8).
 Only qa.py state functions write run.json (rule 61).
 """
@@ -22,6 +25,11 @@ from scripts.jsonschema_lite import validate
 
 ORDER_SECTIONS = ["Device", "Batch", "Carry over", "Outputs", "Permissions", "Limits", "Session setup", "Cleanup"]
 FINISHED = {"done", "cancelled"}
+CLEANUP_LIMITS = {"minutes": 15.0, "tool_calls": 60}
+ACCOUNT_SWITCH_CALLS = 30  # one sign-in with a mailbox code, and the switch back in cleanup (step 4 demo: 70 calls ran out)
+PERMISSIONS = ("- Only the reserved device of this order; agent-device and `python3 qa.py` commands; no other device, no Jira, "
+               "testomat.io or Postman; no app reset or reinstall; a sign-out only to switch the test account (rule 14, "
+               "qa-exec-mobile step 2).")
 
 
 def _state():
@@ -72,6 +80,7 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
     platforms = platforms or run["platforms"]
     again = _repeat_set(repeat, platforms)
     done = {k: v for k, v in results_index(run_dir, root).items() if k not in again or v.get("final")}
+    cleanups = [b for b in run.get("batches", []) if b.get("kind") == "cleanup" and b["status"] in {"pending", "ordered"}]
     queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"}]
     # Only a running batch holds its cases; cases of interrupted or finished batches without a result (returned[],
     # no result file) go back into the queue (brief section 8).
@@ -102,7 +111,7 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
                 used.update({a: platform for a in mine})
             groups.append(group)
     first_group = 1 + max([int(str(b.get("group", "g0"))[1:]) for b in queue if b.get("group")] or [0])
-    numbers = {p: max([b["number"] for b in queue if b["platform"] == p] or [0]) for p in platforms}
+    numbers = {p: max([b["number"] for b in queue + cleanups if b["platform"] == p] or [0]) for p in platforms}
     for offset, group in enumerate(groups):
         for platform, cases in group.items():
             for chunk in (cases[i:i + size] for i in range(0, len(cases), size)):
@@ -111,6 +120,9 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
                               "executor": f"exec-{platform}", "group": f"g{first_group + offset}", "cases": [c["id"] for c in chunk],
                               "status": "pending", "order": None, "result": None, "started_at": None, "finished_at": None,
                               "attempts": 0})
+    if cleanups:  # a queued cleanup batch stays, after every group of cases (qa.py exec cleanup)
+        last = max([_group_rank(b.get("group")) for b in queue if b.get("group")] or [0])
+        queue += [dict(b, group=f"g{last + 1}") for b in cleanups]
     for platform, cases in tester.items():
         numbers[platform] += 1
         queue.append({"id": f"{platform}-b{numbers[platform]}", "platform": platform, "number": numbers[platform],
@@ -147,19 +159,107 @@ def next_group(run: dict) -> list[dict]:
     return [b for b in run["batches"] if b.get("group") == first["group"] and b["status"] in {"pending", "ordered"}]
 
 
+def queue_cleanup(run_dir: Path, platform: str, root: Path = ROOT, note: str | None = None) -> dict:
+    """A cleanup-only batch (no cases) for a platform whose last agent batch did not finish its cleanup (decision
+    2026-12-02): it runs after every existing group and its order lists what the run's records say is still open."""
+    run_dir = Path(run_dir)
+    run, _ = _plan_and_run(run_dir, root)
+    if platform not in run["platforms"] or platform == "api":
+        raise HarnessError(f"{platform} is not a device platform of this run")
+    batches = run.get("batches", [])
+    open_ = [b["id"] for b in batches if b["platform"] == platform and b["executor"] == f"exec-{platform}"
+             and b["status"] in {"pending", "ordered", "running"}]
+    if open_:
+        raise HarnessError(f"{platform} still has open executor batches ({', '.join(open_)}); the last of them does the "
+                           "cleanup. Queue a cleanup batch after they finish.")
+    session = devices.load_session(run_dir, platform, root)
+    if session.get("released_at"):
+        raise HarnessError(f"The {platform} device was released at {session['released_at']}; a cleanup batch needs the "
+                           "reserved device (python3 qa.py device reserve)")
+    number = 1 + max([b["number"] for b in batches if b["platform"] == platform] or [0])
+    group = 1 + max([_group_rank(b.get("group")) for b in batches if b.get("group")] or [0])
+    batch = {"id": f"{platform}-b{number}", "platform": platform, "number": number, "executor": f"exec-{platform}",
+             "kind": "cleanup", "group": f"g{group}", "cases": [], "status": "pending", "order": None, "result": None,
+             "started_at": None, "finished_at": None, "attempts": 0}
+    if note:
+        batch["note"] = note
+    _state().set_batches(run_dir, batches + [batch], root)
+    return batch
+
+
+def device_account(run: dict, session: dict, platform: str) -> str | None:
+    """The account the phone shows now: the last account switch not switched back, else the run's account."""
+    switched = [s for s in devices.account_switches(session) if s.get("target", "phone") == "phone"]
+    return switched[-1].get("after") if switched else (run.get("accounts") or {}).get(platform)
+
+
+def owed_api_restores(run_dir: Path, run: dict, platform: str, root: Path = ROOT) -> list[dict]:
+    """Accounts an API setup (or an API case) wrote to after their last passed restore (state-checks/ records). Each
+    goes to the platform whose run account it is, else to the platform of its last write."""
+    from scripts import api_run
+    run_dir = Path(run_dir)
+    written: dict[str, tuple[str, str | None]] = {}
+    restored: dict[str, str] = {}
+    folder = run_dir / "state-checks"
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            record = read_json(path)
+        except (OSError, ValueError):
+            continue
+        alias, at = record.get("account"), record.get("checked_at") or ""
+        if not alias:
+            continue
+        if record.get("kind") in {"setup", "api"} and record.get("writes"):
+            if at >= written.get(alias, ("", None))[0]:
+                written[alias] = (at, record.get("platform"))
+        elif record.get("kind") == "restore" and record.get("status") == "PASS":
+            restored[alias] = max(restored.get(alias, ""), at)
+    homes = {alias: p for p, alias in (run.get("accounts") or {}).items()}
+    owed = []
+    for alias, (at, last_platform) in sorted(written.items()):
+        if restored.get(alias, "") >= at or homes.get(alias, last_platform) != platform:
+            continue
+        test = api_run.test_path(run_dir, None, "restore", alias)
+        owed.append({"account": alias, "test": test.relative_to(run_dir).as_posix(), "prepared": test.is_file()})
+    return owed
+
+
+def cleanup_items(run_dir: Path, run: dict, session: dict, platform: str, root: Path = ROOT) -> dict:
+    """What a cleanup-only order restores, from the run's own records (never free text)."""
+    def where(entry: dict) -> dict:
+        return {"target": entry["target"]} if entry.get("target") else {}
+    settings = [{"key": e["key"], "before": e.get("before"), "after": e.get("after"), **where(e)}
+                for e in session.get("settings", [])
+                if not e.get("restored") and e["key"] not in {"account", "stay_on_while_plugged_in"}]
+    accounts = [{"before": e.get("before"), "after": e.get("after"), **where(e)} for e in devices.account_switches(session)]
+    return {"settings": settings, "accounts": accounts, "api_restores": owed_api_restores(run_dir, run, platform, root)}
+
+
 # --- orders --------------------------------------------------------------------------------------
 
-def _limits(run: dict, data: dict, batch: dict, cases: list[dict]) -> dict:
+def _limits(run: dict, data: dict, batch: dict, cases: list[dict], current_account: str | None = None) -> dict:
+    """Batch limits (rule 65). A cleanup-only batch has its own (`exec.cleanup_limits`); an agent batch gets extra tool
+    calls for every case account other than the one the device shows (`exec.account_switch_tool_calls`)."""
     agent_batches = max(1, sum(1 for b in run.get("batches", []) if b["executor"] != "exec-manual"))
     budget = run["budget"]["limits"]
     estimate = sum(c.get("estimate_minutes") or 0 for c in cases)
+    settings = data.get("exec") or {}
+    thresholds = {"context_threshold_pct": float(data.get("context_threshold_pct", 60)),
+                  "context_threshold_tokens": int(data.get("context_threshold_tokens", 150000))}
+    cost = round(max(0.5, (budget.get("cost_usd") or 0) / agent_batches), 2)
+    if batch.get("kind") == "cleanup":
+        limits = dict(CLEANUP_LIMITS, cost_usd=cost, **thresholds)
+        limits.update(settings.get("cleanup_limits") or {})
+        return limits
     limits = {
         "minutes": max(10.0, round((budget.get("minutes") or 60) / agent_batches, 1), round(estimate * 1.5, 1)),
         "tool_calls": 30 + 40 * len(cases),
-        "cost_usd": round(max(0.5, (budget.get("cost_usd") or 0) / agent_batches), 2),
-        "context_threshold_pct": float(data.get("context_threshold_pct", 60)),
-        "context_threshold_tokens": int(data.get("context_threshold_tokens", 150000)),
+        "cost_usd": cost,
+        **thresholds,
     }
+    if batch["executor"] != "exec-manual":
+        switches = {c.get("account") for c in cases if c.get("account")} - {current_account}
+        limits["tool_calls"] += len(switches) * int(settings.get("account_switch_tool_calls", ACCOUNT_SWITCH_CALLS))
     for key, value in (data.get("batch_limits") or {}).items():
         limits[key] = value
     return limits
@@ -249,6 +349,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
             "basis": case["basis"], "critical": _critical(case, data), "steps_hash": execution_ledger.steps_hash(case),
             "estimate_minutes": case.get("estimate_minutes"), "target": target,
             "account": account_of(run, case, batch["platform"])})
+    is_cleanup = batch.get("kind") == "cleanup"
+    items = cleanup_items(run_dir, run, session, batch["platform"], root) if is_cleanup else None
     previous = previous_result(run, batch)
     carry_over = earlier_carry_over(run_dir, run, batch)
     carry_over += [item for item in (carry or []) if item not in carry_over]
@@ -256,6 +358,10 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
     agent_batches = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] != "exec-manual"]
     proxy = session["proxy"]
     accounts = sorted({c["account"] for c in cases if c["account"]})
+    if is_cleanup:
+        accounts = sorted({a["before"] for a in items["accounts"] if a.get("before") and a["before"] != "unknown"}
+                          | {r["account"] for r in items["api_restores"]})
+        notes = ([batch["note"]] if batch.get("note") else []) + list(notes or [])
     if batch["executor"] != "exec-manual":
         for alias in accounts:  # one account, one executor at a time (rule 39); released when the result merges
             _state().lock_resource(run_dir, f"account:{alias}", "account", batch["executor"], root)
@@ -266,10 +372,11 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         "agent_device_session": devices.agent_device_session(run["run_id"], batch["platform"]) if batch["executor"] != "exec-manual" else None,
         "app_id": session["build"]["app_id"],
         "build": f"{session['build'].get('version_name')} ({session['build'].get('version_code')})",
-        "cases": cases, "limits": _limits(run, data, batch, cases), "carry_over": carry_over,
-        "session_setup": batch["executor"] != "exec-manual" and not any(
-            b["status"] == "done" for b in same if b["number"] < batch["number"]),
-        "cleanup": batch["executor"] != "exec-manual" and bool(agent_batches) and agent_batches[-1]["id"] == batch_id,
+        "cases": cases, "limits": _limits(run, data, batch, cases, device_account(run, session, batch["platform"])),
+        "carry_over": carry_over,
+        "session_setup": is_cleanup or (batch["executor"] != "exec-manual" and not any(
+            b["status"] == "done" for b in same if b["number"] < batch["number"])),
+        "cleanup": is_cleanup or (batch["executor"] != "exec-manual" and bool(agent_batches) and agent_batches[-1]["id"] == batch_id),
         "proxy": {"method": proxy["method"], "target": proxy.get("target"),
                   "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target"), proxy["method"])
                   if proxy_ctl.executor_confirms(batch["platform"], proxy["method"]) else None},
@@ -279,9 +386,14 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         "previous_result": previous["result"] if previous else None,
         "run_path": _run_path(run_dir, root),
     }
+    if is_cleanup:
+        order.update(kind="cleanup", cleanup_items=items)
+    from scripts import account_mask
+    known = account_mask.load(root)  # identifiers never reach an order (decision 2026-12-02)
+    order = json.loads(account_mask.mask_text(json.dumps(order), known)[0])
     stem = f"orders/{Path(order['result_path']).stem}"
     write_json_atomic(run_dir / f"{stem}.json", order)
-    write_text_atomic(run_dir / f"{stem}.md", render_order(order))
+    write_text_atomic(run_dir / f"{stem}.md", account_mask.mask_text(render_order(order), known)[0])
     from scripts import validate_orders
     problems = validate_orders.check(run_dir, run_dir / f"{stem}.md", root)
     if problems:
@@ -309,9 +421,14 @@ def render_order(order: dict) -> str:
              *([f"- Simulator: {order['simulator']['name']} with the harness build {order['simulator']['build']}; agent-device "
                 f"session `{order['simulator']['agent_device_session']}`; evidence and conditions with `--target simulator`."]
                if order.get("simulator") else []),
-             *([f"- Test accounts: {', '.join(order['accounts'])} (identifier: python3 qa.py device account; another account signed in: switch it before the first case, skill step 2)."]
+             *([f"- Test accounts: {', '.join(order['accounts'])} (identifier: python3 qa.py device account; "
+                + ("the sign-ins are under Cleanup)." if order.get("kind") == "cleanup"
+                   else "another account signed in: switch it before the first case, skill step 2).")]
                if order.get("accounts") else []),
              "", "## Batch", ""]
+    if order.get("kind") == "cleanup":
+        lines += ["- No cases: a cleanup-only batch. Bring the device back to its state before the run with the steps under "
+                  "Cleanup, in their order (qa-exec-mobile step 5).", ""]
     lines += [f"- Note from the superagent: {note}" for note in order.get("notes") or []] + ([""] if order.get("notes") else [])
     for case in order["cases"]:
         lines += [f"### {case['id']}: {case['title']}", "",
@@ -334,18 +451,27 @@ def render_order(order: dict) -> str:
         lines += ["- Steps:"] + [f"  {n}. {step}" for n, step in enumerate(case["steps"], 1)]
         lines += [f"- Expected: {case['expected']}", ""]
     lines += ["## Carry over", ""] + ([f"- {item}" for item in order["carry_over"]] or ["- None."]) + [""]
-    lines += ["## Outputs", "",
-              f"- Result: `{order['result_path']}` (config/exec-result.schema.json), written after every case and at the end.",
-              "- Evidence: `screenshots/`, `a11y/`, `recordings/` named `<case>-<run_id>-<label>`; artifacts through "
-              "`python3 qa.py collect`.", ""]
-    lines += ["## Permissions", "",
-              "- Only the reserved device of this order; agent-device and `python3 qa.py` commands; no other device, no Jira, "
-              "testomat.io or Postman, no app reset, logout or reinstall (rule 14).", ""]
+    if order.get("kind") == "cleanup":
+        lines += ["## Outputs", "",
+                  f"- Result: `{order['result_path']}` (config/exec-result.schema.json) with `kind: cleanup`, empty `cases` and "
+                  "`returned`, and a `cleanup` block: `restored[]` and `leftovers[]`, each with key, before, now and why "
+                  "(account aliases only), written after every item and at the end.",
+                  "- No evidence files; what you saw goes into `now`.", ""]
+    else:
+        lines += ["## Outputs", "",
+                  f"- Result: `{order['result_path']}` (config/exec-result.schema.json), written after every case and at the end.",
+                  "- Evidence: `screenshots/`, `a11y/`, `recordings/` named `<case>-<run_id>-<label>`; artifacts through "
+                  "`python3 qa.py collect`.", ""]
+    lines += ["## Permissions", "", PERMISSIONS, ""]
     limits = order["limits"]
     lines += ["## Limits", "",
               f"- {limits['minutes']} minutes, {limits['tool_calls']} tool calls, USD {limits['cost_usd']}, context "
               f"{limits['context_threshold_pct']:.0f}% or {limits['context_threshold_tokens']} tokens (rule 65).", ""]
     proxy = order.get("proxy") or {}
+    if order.get("kind") == "cleanup":
+        lines += ["## Session setup", ""] + _cleanup_setup(order) + [""]
+        lines += ["## Cleanup", ""] + _cleanup_steps(order) + [""]
+        return "\n".join(lines).replace("<run> --platform", f"{run} --platform").replace("<run> --account", f"{run} --account")
     setup = ["- Not this batch."] if not order["session_setup"] else [
         "- Keep the screen awake: `python3 qa.py device stay-awake <run> --platform " + order["platform"] + " --on`.",
         f"- Proxy ({proxy.get('method')}): " + (proxy.get("instructions") or "set by the superagent before the batch; check it with "
@@ -359,6 +485,68 @@ def render_order(order: dict) -> str:
         "- `python3 qa.py device stay-awake <run> --platform " + order["platform"] + " --off`; close the agent-device session."]
     lines += ["## Cleanup", ""] + cleanup + [""]
     return "\n".join(lines).replace("<run> --platform", f"{run} --platform")
+
+
+def _target_flag(entry: dict) -> tuple[str, str]:
+    return (" on the simulator", " --target simulator") if entry.get("target") == "simulator" else ("", "")
+
+
+def _cleanup_setup(order: dict) -> list[str]:
+    platform, items = order["platform"], order["cleanup_items"]
+    lines = ["- Keep the screen awake: `python3 qa.py device stay-awake <run> --platform " + platform + " --on`.",
+             f"- Open the agent-device session `{order['agent_device_session']}` on the reserved device as in skill step 2 "
+             f"(`agent-device open {order['app_id']} ... --session {order['agent_device_session']} --foreground`); no boot check."]
+    if order.get("simulator") and any(e.get("target") == "simulator" for e in items["settings"] + items["accounts"]):
+        lines.append(f"- Also the simulator session `{order['simulator']['agent_device_session']}`.")
+    proxy = order.get("proxy") or {}
+    if items["api_restores"]:
+        lines.append(f"- Proxy ({proxy.get('method')}) for the API restore only: " + (
+            proxy.get("instructions") or "set by the superagent; check it with python3 qa.py device network <run>."))
+    return lines
+
+
+def _cleanup_steps(order: dict) -> list[str]:
+    platform, items = order["platform"], order["cleanup_items"]
+    steps = []
+    for entry in items["settings"]:
+        where, flag = _target_flag(entry)
+        if entry["key"].startswith("condition:"):
+            steps.append(f"`{entry['key']}`{where}: `python3 qa.py device condition <run> --platform {platform} "
+                         f"{entry['key'].split(':', 1)[1]} --restore{flag}` (before the run: {entry.get('before')}).")
+        else:
+            steps.append(f"`{entry['key']}`{where}: set it back to `{entry.get('before')}` (now `{entry.get('after')}`), then "
+                         f"`python3 qa.py device note <run> --platform {platform} --key {entry['key']} --restored{flag}`.")
+    for entry in items["accounts"]:
+        where, flag = _target_flag(entry)
+        if not entry.get("before") or entry["before"] == "unknown":
+            steps.append(f"Account{where}: switched to {entry.get('after')} from an account outside the run's registry; "
+                         "leave it and list `account` in `leftovers` (the tester signs the old account in).")
+        else:
+            steps.append(f"Account{where}: switched from {entry['before']} to {entry.get('after')} and not switched back. Sign "
+                         f"{entry['before']} in as in qa-exec-mobile step 2 (`python3 qa.py device account <run> --platform "
+                         f"{platform} --alias \"{entry['before']}\"`, one attempt, the code from the newest message of the test "
+                         f"mailbox app on the device), check the account in the app, then `python3 qa.py device note <run> "
+                         f"--platform {platform} --key account --restored{flag}`.")
+    for entry in items["api_restores"]:
+        text = (f"API restore of {entry['account']} (its state before the run's first write): with {entry['account']} "
+                "signed in, turn the proxy on (Session setup), open a screen of the app that calls the API so a fresh session "
+                f"token is captured, then `python3 qa.py api restore <run> --account \"{entry['account']}\" --platform "
+                f"{platform}` (always with `--platform`: the gateway needs the platform's headers). PASS: reopen the screen "
+                "and write the values you see in `restored`; BLOCKED or FAIL: `leftovers` with the printed reason.")
+        if not entry["prepared"]:
+            text += f" The restore test `{entry['test']}` is not prepared: list it in `leftovers` without running it."
+        steps.append(text)
+    proxy = order.get("proxy") or {}
+    if proxy.get("instructions"):
+        steps.append(f"Proxy off as its instructions say, then `python3 qa.py device proxy-confirm <run> --platform {platform} "
+                     "--restored` (only when you turned it on in this batch or it is still on).")
+    steps += [f"`python3 qa.py device stay-awake <run> --platform {platform} --off`.",
+              "`agent-device close --session <name>` for every session you opened."]
+    lines = [f"{n}. {step}" for n, step in enumerate(steps, 1)]
+    if not (items["settings"] or items["accounts"] or items["api_restores"]):
+        lines.insert(0, "- The run's records show nothing else to restore: check that the app shows the run account of the "
+                        "platform and finish.")
+    return lines
 
 
 # --- API executor orders (build step 4) ---------------------------------------------------------------
@@ -487,6 +675,8 @@ def finalize(run_dir: Path, batch_id: str, subtype: str, reason: str, root: Path
                   "platform": order["platform"], "device": {"name": session["device"]["model"], "os_version": session["device"]["os_version"],
                                                            "build": order["build"]},
                   "cases": [], "returned": [], "carry_over": [], "usage": {}}
+    if order.get("kind") == "cleanup":
+        return _finalize_cleanup(run_dir, run, order, result, reason, path, root)
     covered = {c["id"] for c in result["cases"]} | {r["id"] for r in result["returned"]}
     now = iso()
     for case in order["cases"]:
@@ -497,6 +687,30 @@ def finalize(run_dir: Path, batch_id: str, subtype: str, reason: str, root: Path
     errors = validate(result, read_json(Path(root) / "config/exec-result.schema.json"))
     if errors:
         raise HarnessError("finalised result is invalid: " + "; ".join(errors[:5]))
+    write_json_atomic(path, result)
+    return result
+
+
+def _finalize_cleanup(run_dir: Path, run: dict, order: dict, result: dict, reason: str, path: Path, root: Path) -> dict:
+    """An interrupted cleanup-only batch: whatever the records still show as open becomes a leftover for the tester."""
+    session = devices.load_session(run_dir, order["platform"], root)
+    items = cleanup_items(run_dir, run, session, order["platform"], root)
+    result.update(kind="cleanup", cases=[], returned=[])
+    block = result.setdefault("cleanup", {"restored": [], "leftovers": []})
+    seen = {(i["key"], i.get("target", "phone")) for i in block["restored"] + block["leftovers"]}
+    open_ = [dict({"key": e["key"], "before": e.get("before"), "now": e.get("after")}, **({"target": e["target"]} if e.get("target") else {}))
+             for e in items["settings"]]
+    open_ += [dict({"key": "account", "before": e.get("before"), "now": e.get("after")}, **({"target": e["target"]} if e.get("target") else {}))
+              for e in items["accounts"]]
+    open_ += [{"key": f"api_restore:{e['account']}", "before": None, "now": None} for e in items["api_restores"]]
+    if session["proxy"].get("status") in {"set", "restore_pending"}:
+        open_.append({"key": "proxy", "before": session["proxy"].get("before"), "now": session["proxy"].get("after")})
+    for item in open_:
+        if (item["key"], item.get("target", "phone")) not in seen:
+            block["leftovers"].append(dict(item, why=reason))
+    errors = validate(result, read_json(Path(root) / "config/exec-result.schema.json"))
+    if errors:
+        raise HarnessError("finalised cleanup result is invalid: " + "; ".join(errors[:5]))
     write_json_atomic(path, result)
     return result
 
@@ -526,7 +740,8 @@ def status(run_dir: Path, root: Path = ROOT) -> dict:
                          "blocked": blocked, "estimate_minutes": round(sum(c.get("estimate_minutes") or 0 for c in planned
                                                                            if c["id"] not in scen or scen[c["id"]]["status"] != "NOT_RUN"), 1),
                          "actual_minutes": round(minutes, 1),
-                         "batches": [f"{b['id']} {b['executor']} {b['status']}" for b in batches]}
+                         "batches": [f"{b['id']} {b['executor']}{' cleanup' if b.get('kind') == 'cleanup' else ''} {b['status']}"
+                                     for b in batches]}
     return {"run_id": run["run_id"], "issue": run["issue"], "status": run["status"], "platforms": per}
 
 
@@ -551,8 +766,8 @@ def quick_stop(run_dir: Path, batch_id: str, root: Path = ROOT) -> list[str]:
     run_dir = Path(run_dir)
     run = _state().load(run_dir, "run.json", root)
     batch = next((b for b in run.get("batches", []) if b["id"] == batch_id), None)
-    if batch is None or not batch.get("order"):
-        return []
+    if batch is None or not batch.get("order") or batch.get("kind") == "cleanup":
+        return []  # a cleanup-only batch has no cases
     order = read_json(run_dir / batch["order"].replace(".md", ".json"))
     critical = {c["id"]: c for c in order["cases"] if c["critical"]}
     index = results_index(run_dir, root)

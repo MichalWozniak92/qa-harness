@@ -391,6 +391,130 @@
           }
         }
       }
+    },
+    "kind": {
+      "enum": [
+        "cleanup"
+      ],
+      "description": "cleanup: a cleanup-only batch (no cases), decision 2026-12-02"
+    },
+    "cleanup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "restored",
+        "leftovers"
+      ],
+      "description": "What a cleanup-only batch brought back to the state before the run, and what it left for the tester",
+      "properties": {
+        "restored": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "device session setting key (condition:<name>, account, a debug switch), proxy, stay_awake or api_restore:<alias>"
+              },
+              "target": {
+                "enum": [
+                  "phone",
+                  "simulator"
+                ]
+              },
+              "before": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "value before the run (an account alias, never its identifier)"
+              },
+              "now": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "value the executor sees now"
+              },
+              "why": {
+                "type": "string",
+                "description": "how it was restored, or why it is left for the tester"
+              }
+            }
+          }
+        },
+        "leftovers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "device session setting key (condition:<name>, account, a debug switch), proxy, stay_awake or api_restore:<alias>"
+              },
+              "target": {
+                "enum": [
+                  "phone",
+                  "simulator"
+                ]
+              },
+              "before": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "value before the run (an account alias, never its identifier)"
+              },
+              "now": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "value the executor sees now"
+              },
+              "why": {
+                "type": "string",
+                "description": "how it was restored, or why it is left for the tester"
+              }
+            }
+          }
+        }
+      }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "cleanup"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "cleanup"
+        ],
+        "properties": {
+          "cases": {
+            "maxItems": 0
+          },
+          "returned": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ]
 }
