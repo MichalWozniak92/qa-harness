@@ -64,7 +64,8 @@ def build_push_folder(run_dir: Path, items: list[dict], root_suite: str) -> tupl
     texts: dict[str, list[str]] = {}
     for item in items:
         draft = (Path(run_dir) / item["draft"]).read_text(encoding="utf-8")
-        name = re.sub(r"[^a-z0-9]+", "-", item["suite"].lower()).strip("-") + ".md"
+        # check-tests push takes only **/*.test.md without --files (step 5 demo: a .md file pushed nothing, exit 0)
+        name = re.sub(r"[^a-z0-9]+", "-", item["suite"].lower()).strip("-") + ".test.md"
         if name not in texts:
             texts[name] = [draft.strip()]
         else:  # one suite header per file: keep only the test block of later drafts
@@ -137,21 +138,26 @@ def publish(run_dir: Path, root: Path = ROOT, runner=subprocess.run, cred_runner
     wrong = [case for case, tid in ids.items() if tid in pulled and titles[case].lower() not in pulled[tid]["text"].lower()]
     record = {"target": target, "at": iso(), "ids": ids, "suites": suites, "held_back": [h["id"] for h in held],
               "verified": not (missing or unreadable or wrong)}
+    if not ids:
+        record["push_output"] = (result["stdout"] or result["stderr"] or "")[-400:]
+    confirmed = {case: tid for case, tid in ids.items() if tid in pulled and case not in wrong}
     if target == "sandbox":
         write_json_atomic(run_dir / "testomat-sandbox-ids.json", record)
     else:
-        id_map = testomat.id_map(root)
-        id_map.update({case: tid for case, tid in ids.items()})
-        (Path(root) / "testcases").mkdir(parents=True, exist_ok=True)
-        write_json_atomic(Path(root) / "testcases/id-map.json", id_map, mode=0o644)
-        for item in items:
+        if confirmed:  # only cases read back from testomat.io become the project's cases
+            id_map = testomat.id_map(root)
+            id_map.update(confirmed)
+            (Path(root) / "testcases").mkdir(parents=True, exist_ok=True)
+            write_json_atomic(Path(root) / "testcases/id-map.json", id_map, mode=0o644)
+        for item in (i for i in items if i["id"] in confirmed):
             source = run_dir / item["draft"]
             dest = Path(root) / "testcases" / Path(item["draft"]).relative_to("testcases")
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, dest)
         write_json_atomic(run_dir / "testomat-published.json", record)
     status = "verified" if record["verified"] else "failed"
-    _write(run_dir, key, status, target, f"{len(ids)} pushed, verified {record['verified']}, {len(held)} held back")
+    _write(run_dir, key, status, target, f"{len(ids)} pushed, verified {record['verified']}, {len(held)} held back"
+           + ("" if ids else f"; check-tests said: {' '.join(record['push_output'].split())[-200:]}"))
     return {"published": sorted(ids), "suites": suites, "held_back": held, "target": target, "verified": record["verified"],
             "missing_ids": missing, "not_read_back": unreadable, "title_mismatch": wrong}
 

@@ -323,7 +323,7 @@ class FakeCheckTests:
         folder = Path(argv[argv.index("-d") + 1])
         if argv[3] == "push":
             n = 0
-            for path in folder.glob("*.md"):
+            for path in folder.glob("**/*.test.md"):  # the real default without --files
                 text = path.read_text()
                 def add(match):
                     nonlocal n
@@ -358,6 +358,27 @@ def test_publish_needs_acceptance_holds_back_conflicts_and_reads_back(exec_run, 
     run = state.load(exec_run, "run.json", deployed)
     assert run["external_writes"][-1]["status"] == "verified"
     assert any((deployed / "testcases").rglob("L-aaaa01.test.md"))
+
+
+def test_a_push_that_creates_nothing_promotes_nothing(exec_run, deployed, monkeypatch):
+    """Step 5 demo: check-tests pushed no file (a .md name outside its default glob) and exited 0; the drafts must not
+    become the project's cases."""
+    import subprocess
+    monkeypatch.setattr(testomat, "credentials", lambda data, runner=None, target="project": ("proj", "tstmt_x"))
+    maintenance.changes(exec_run, deployed)
+    state.add_consent(exec_run, "testomatio-publish", "all", "Tester", None, deployed)
+    calls = []
+
+    def nothing(argv, **kwargs):
+        calls.append(argv)
+        Path(argv[argv.index("-d") + 1]).mkdir(parents=True, exist_ok=True)
+        return subprocess.CompletedProcess(argv, 0, "Found 0 tests in 0 files", "")
+    outcome = testomat_publish.publish(exec_run, deployed, runner=nothing)
+    assert not outcome["verified"] and outcome["published"] == [] and len(outcome["missing_ids"]) == 4
+    assert not (deployed / "testcases").exists()
+    assert all(p.name.endswith(".test.md") for p in (exec_run / "testomat-push").rglob("*.md"))
+    write = state.load(exec_run, "run.json", deployed)["external_writes"][-1]
+    assert write["status"] == "failed" and "Found 0 tests" in write["result"]
 
 
 def test_sandbox_publication_and_deletion(exec_run, deployed, monkeypatch):

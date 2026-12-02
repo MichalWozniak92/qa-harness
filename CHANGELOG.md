@@ -4,6 +4,14 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.2 (2026-12-02, build step 5: first publication to a real testomat.io project)
+
+- Publication pushed nothing and exited 0: `check-tests push` without `--files` takes only `**/*.test.md`, and the push
+  folder held `<suite>.md`. The push files are `<suite>.test.md` now.
+- A publication that is not read back promotes nothing: only cases whose testomat.io ID was read back are copied into
+  the project's `testcases/` and `testcases/id-map.json` (the failed push had copied all drafts); when no ID comes back,
+  the external write records what check-tests said.
+
 ## 0.5.1 (2026-12-02, build step 5: fixes from the demo on the first project)
 
 - Run report: a folder cited as evidence (the Maestro debug output) is listed as "folder, not attached", never put in

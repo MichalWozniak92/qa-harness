@@ -376,6 +376,7 @@ fixes below are 0.5.1.
 | Z12 | Passive checks on the retest | Traffic: 23 HAR entries, no finding. Logs: one high finding, a JWT inside a logged URL, seen in 6 cases; a hypothesis for the tester | CONFIRMED | The tester decides whether it is a defect |
 | Z13 | Change list for testomat.io (sandbox target) | 12 new cases; the tester deferred the publication: 7 drafts said `automation:none` although the cases got Maestro flows (the Planner's drafts predate the plan revisions) | CHANGED | Drafts written again from the plan with the automation index |
 | Z14 | Cost of the demo | Verification of the step 4 run USD 2.44 (Verifier 0.28); retest USD 12.85 (superagent 10.92, Verifier 0.69, API executor 0.40, phone executors 0.80, Reporter 0.05); critic eval USD 0.07. The superagent is 85% of the retest's cost | CHANGED | Usage windows per run (the parent counted the retest too); superagent cost stays an open item |
+| Z15 | First publication to the first project's own testomat.io project (the tester's consent to all 12 new cases) | The push created nothing and exited 0: `check-tests push` takes only `**/*.test.md` without `--files`, the push folder held `<suite>.md`; the read-back caught it (no ID, status failed), but the drafts had been copied into the project's `testcases/` anyway; nothing reached testomat.io (a read showed 0 tests) | CHANGED | `<suite>.test.md` push files; only read-back cases are promoted (0.5.2) |
 
 ### Open items after step 0
 
