@@ -78,8 +78,11 @@ def test_isolation_reports_global_content_and_memory(deployed, tmp_path):
     (home / ".claude/CLAUDE.md").write_text("Always do X")
     (home / ".claude/settings.json").write_text(json.dumps({"enabledPlugins": {"p@m": True, "q@m": False},
                                                             "hooks": {"SessionStart": []}}))
-    (home / ".claude.json").write_text(json.dumps({"mcpServers": {"globalmcp": {}}}))
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": {"globalmcp": {}},
+                                                   "claudeAiMcpEverConnected": ["claude.ai Atlassian", "claude.ai Drive"]}))
     found = statuses(doctor.check_isolation(deployed, home))
+    details = {name: detail for status, name, detail in doctor.check_isolation(deployed, home)}
+    assert found["claude.ai connectors"] == "WARN" and "refused by the guard" in details["claude.ai connectors"]
     assert found["auto memory"] == "OK" and found["auto memory (user)"] == "WARN"
     assert found["global CLAUDE.md"] == found["global skills"] == found["global MCP servers"] == "WARN"
     assert found["global plugins"] == found["global hooks"] == "WARN" and "global agents" not in found

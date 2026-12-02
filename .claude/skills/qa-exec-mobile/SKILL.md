@@ -80,7 +80,7 @@ expectation (rule 63).
      `... stop` after.
    - **Assertion.** Check the expected result in the accessibility tree (`agent-device snapshot -i`, `wait text`, `is`).
      For PASS also `python3 qa.py device tree <run> --platform <platform> --case <id> --label pass` and
-     `python3 qa.py device shot ... --label pass`; both go into evidence (gate 27 checks them in build step 5).
+     `python3 qa.py device shot ... --label pass`; both go into evidence (gate 27: `validate_evidence.py` checks capture time, platform and asserted text before the Verifier).
    - **State check (`ui+state`, rule 59).** Right after the UI step the order names, run `python3 qa.py api check <run>
      --case <id> --platform <platform> --ui-step-at <the case's start time>`: the runner gives the observation, not you
      (the captured requests it reads start at that time). PASS: add the printed JUnit and

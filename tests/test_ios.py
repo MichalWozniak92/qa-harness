@@ -285,13 +285,13 @@ def test_collector_on_the_iphone_and_the_simulator(exec_run, deployed, monkeypat
     end = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 30))
     summary = collect_artifacts.collect(exec_run, "L-aaaa01", "ios", start, end, "FAIL", deployed, runner, FakeMCP())
     assert summary["crash"] and summary["error_lines"][0]["text"].endswith("Exception: boom")
-    assert (exec_run / "artifacts/L-aaaa01/device-log.txt").read_text().count("\n") == 1
-    assert (exec_run / "artifacts/L-aaaa01/Runner-2026-12-01.ips").is_file()
-    assert not [p for p in (exec_run / "artifacts/L-aaaa01").iterdir() if p.name.startswith("qa-ioslog-")]
+    assert (exec_run / "artifacts/L-aaaa01/ios/device-log.txt").read_text().count("\n") == 1
+    assert (exec_run / "artifacts/L-aaaa01/ios/Runner-2026-12-01.ips").is_file()
+    assert not [p for p in (exec_run / "artifacts/L-aaaa01/ios").iterdir() if p.name.startswith("qa-ioslog-")]
     monkeypatch.setattr(ios, "sim_crash_dir", lambda: tmp_path)
     (tmp_path / "Runner-sim.ips").write_text("{}")
     sim = collect_artifacts.collect(exec_run, "L-aaaa02", "ios", start, end, "FAIL", deployed, runner, FakeMCP(), target="simulator")
-    assert sim["crash"] and (exec_run / "artifacts/L-aaaa02/simulator-log.txt").is_file()
+    assert sim["crash"] and (exec_run / "artifacts/L-aaaa02/ios/simulator-log.txt").is_file()
 
 
 def test_manual_run_on_the_iphone_records_through_coredevice(exec_run, deployed):
@@ -329,3 +329,37 @@ def test_manual_run_on_the_iphone_records_through_coredevice(exec_run, deployed)
                             runner=fake, popen=Proc)
     assert result["cases"][0]["status"] == "PASS" and len(result["cases"][0]["evidence"]) == 2
     assert any("(iOS 27.2)" in line for line in out) and plan["cases"]
+
+
+def test_ios_orders_with_simulator_and_phone_targets_end_to_end(deployed):
+    """Open item after step 4: an iOS run whose automated cases go to the simulator with the harness build and whose
+    other cases go to the iPhone; each first batch on a target carries that target's session setup."""
+    from conftest import exec_plan_payload, write_flows, write_json
+    from scripts import automation_index, exec_queue, run_folder, validate_orders
+    from scripts.common import iso
+    write_flows(deployed)
+    automation_index.build(deployed)
+    run = run_folder.create_run(deployed, "QAT-124", platforms=["ios"])
+    write_json(run / "proposals/plan-1.json", {"schema_version": 1, "kind": "plan", "role": "planner", "created_at": iso(),
+                                               "payload": exec_plan_payload(), "summary": "plan"})
+    state.merge_proposal(run, run / "proposals/plan-1.json", deployed)
+    state.accept_plan(run, "Tester", deployed)
+    index = json.loads((deployed / "automation/index.json").read_text())
+    for entry in index["entries"].values():
+        entry["platforms"] = ["android", "ios"]
+    (deployed / "automation/index.json").write_text(json.dumps(index))
+    session = devices.reserve(run, "ios", None, deployed, FakeIPhone(), simulator=True)
+    session["simulator"].update(build=dict(session["build"]), build_source="harness build of abcdef123456")
+    devices.save_session(run, "ios", session, deployed)
+    exec_queue.build_queue(run, deployed)
+    first = exec_queue.write_order(run, "ios-b1", deployed)
+    targets = {c["id"]: c.get("target") for c in first["cases"]}
+    assert targets == {"L-aaaa01": "simulator", "L-aaaa02": "simulator"}
+    assert first["setup_targets"] == ["simulator"] and first["simulator"]["agent_device_session"].endswith("-ios-sim")
+    assert validate_orders.check(run, run / "orders/exec-ios-b1.md", deployed) == []
+    write_json(run / "logs/baseline-boot-ios-sim.json", {"checked_at": iso()})
+    state.update_batch(run, "ios-b1", {"status": "done"}, deployed)
+    second = exec_queue.write_order(run, "ios-b2", deployed)
+    assert [c.get("target", "phone") for c in second["cases"]] == ["phone"]
+    assert second["setup_targets"] == ["phone"] and second["session_setup"]
+    assert "on the **simulator**" not in (run / "orders/exec-ios-b2.md").read_text()

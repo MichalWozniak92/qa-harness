@@ -160,7 +160,15 @@ def check_isolation(root: Path, home: Path = HOME) -> list:
         names = sorted(p.name for p in folder.iterdir() if not p.name.startswith(".")) if folder.is_dir() else []
         if names:
             results.append(("WARN", f"global {kind}", f"{len(names)} active in every project: {', '.join(names)}"))
-    servers = sorted((_read_json_quiet(home / ".claude.json").get("mcpServers") or {}).keys())
+    account = _read_json_quiet(home / ".claude.json")
+    connectors = sorted(c for c in account.get("claudeAiMcpEverConnected") or [] if isinstance(c, str))
+    if connectors:  # build step 4 Y11: claude.ai connectors of the account load in every harness session
+        writers = [c for c in connectors if "atlassian" in c.lower()]
+        results.append(("WARN", "claude.ai connectors", f"{len(connectors)} of the account load in every session: "
+                        f"{', '.join(connectors)}" + (f"; Jira write tools of {', '.join(writers)} are refused by the guard "
+                                                      "outside the superagent and while jira_comment_publish is draft"
+                                                      if writers else "")))
+    servers = sorted((account.get("mcpServers") or {}).keys())
     if servers:
         results.append(("WARN", "global MCP servers", ", ".join(servers)))
     plugins = sorted(k for k, v in (user.get("enabledPlugins") or {}).items() if v)

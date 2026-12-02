@@ -32,7 +32,7 @@ def test_collect_summarises_logs_crash_and_flows(exec_run, deployed, monkeypatch
     assert any("Exception: boom" in line["text"] for line in summary["error_lines"])
     assert not any("outside the window" in line["text"] for line in summary["error_lines"])
     assert summary["flows"] == {"exported": True, "count": 1, "hosts": ["gateway.staging.example.com"]}
-    har = (exec_run / "artifacts/L-aaaa03/flows-gateway.staging.example.com.har").read_text()
+    har = (exec_run / "artifacts/L-aaaa03/android/flows-gateway.staging.example.com.har").read_text()
     assert "secret" not in har and "abc" not in har and '"r1"' not in har and "Anna" in har
     assert any(f["kind"] == "screenshot" for f in summary["files"]) and summary["kept"] == "pending"
     down = collect_artifacts.collect(exec_run, "L-aaaa03", "android", start, end, "FAIL", deployed, fake, FakeMCP(error=True))
@@ -74,11 +74,14 @@ def test_prune_follows_artifact_keep_on_pass(exec_run, deployed):
     devices.reserve(exec_run, "android", None, deployed, fake)
     for label in ("s1", "s2", "pass"):
         devices.shot(exec_run, "android", "L-aaaa03", label, deployed, fake)
-    keep = f"screenshots/L-aaaa03-{exec_run.name}-pass.png"
+    keep = f"screenshots/L-aaaa03-{exec_run.name}-android-pass.png"
     assert collect_artifacts.prune(exec_run, "L-aaaa03", "android", "FAIL", [keep], False)["kept"] == "all"
     assert collect_artifacts.prune(exec_run, "L-aaaa03", "android", "PASS", [keep], True)["kept"] == "all"
+    other = exec_run / f"screenshots/L-aaaa03-{exec_run.name}-ios-s1.png"  # the other platform's file stays (step 4)
+    other.write_bytes(b"png")
     result = collect_artifacts.prune(exec_run, "L-aaaa03", "android", "PASS", [keep], False)
     assert result["kept"] == "evidence_only" and len(result["removed"]) == 2 and (exec_run / keep).is_file()
+    assert other.is_file()
 
 
 def test_image_prep_shrinks_and_crops_inside_the_run(exec_run):
@@ -119,7 +122,7 @@ def test_manual_run_guides_the_tester_and_writes_the_result(exec_run, deployed, 
     assert (exec_run / "results/exec-manual-android-b3.json").is_file() and any("Expected:" in line for line in out)
     assert manual_run.done_marker(exec_run / "results/exec-manual-android-b3.json").is_file()
     assert any("Evidence first" in line for line in out)
-    assert (exec_run / "artifacts/L-aaaa04/collector-summary.json").is_file()
+    assert (exec_run / "artifacts/L-aaaa04/android/collector-summary.json").is_file()
     state.merge_result(exec_run, exec_run / "results/exec-manual-android-b3.json", deployed)
     scenario = state.load(exec_run, "run-results.json", deployed)["scenarios"][0]
     assert scenario["executed_by"] == "tester" and scenario["status"] == "PASS"

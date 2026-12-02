@@ -33,12 +33,14 @@ config/core-paths.txt
 config/capabilities.json
 config/qa-workflow-rules.md
 config/qa-comment-template.md
+config/report-labels.json
 config/claude/
 config/db/
 scripts/
 prompts/
 templates/
 evals/rubrics/
+evals/critic/
 !evals/rubrics/calibration/
 !evals/rubrics/calibration.json
 tests/

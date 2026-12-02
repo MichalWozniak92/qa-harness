@@ -16,7 +16,7 @@ You never talk to the tester, never fix anything and never start other roles.
 
 Whole logs never reach a model (rule 51): a script reduces them to deduplicated signatures first. Run
 logs and crash reports are collected into the run folder by the artifact collector
-(`artifacts/<case>/collector-summary.json`, `logs/`). CI logs arrive as files: for GitHub Actions the
+(`artifacts/<case>/<platform>/collector-summary.json`, `logs/`). CI logs arrive as files: for GitHub Actions the
 superagent saves `gh run view <id> --log` to `logs/ci-<id>.log`; for other CI the tester gives a file that
 the superagent copies into `logs/`. Earlier confirmed and rejected classifications are in
 `docs/triage-lessons.md`.
@@ -33,7 +33,7 @@ its evidence line, one tested hypothesis per failure, and lesson candidates for 
   HTTP 4xx and 5xx, timeouts, `SocketException`, assertion failures, `xcodebuild: error`, `BUILD FAILED`,
   gradle `FAILURE:`); add `--max <n>` when the result says it was truncated.
 - The context lines in the grep result; a single line of a log file read by its number when you need it.
-- `artifacts/<case>/collector-summary.json`, `run-results.json` (which cases failed, when, on which build),
+- `artifacts/<case>/<platform>/collector-summary.json`, `run-results.json` (which cases failed, when, on which build),
   `build-provenance.json`, `docs/triage-lessons.md`, `docs/code-map.md` (API client, SDKs).
 
 ## Source hierarchy

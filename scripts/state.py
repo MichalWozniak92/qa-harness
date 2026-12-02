@@ -392,10 +392,11 @@ def _state_check(run_dir: Path, case_id: str, platform: str) -> dict | None:
 def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
     """Merge results/exec-<role>.json into run-results.json. Executors never edit run-results.json.
 
-    Build step 3: every executed case also gets a ledger row with verified false (it never counts for the rule of
-    three before the Verifier, build step 5); a PASS whose evidence files are missing becomes INCONCLUSIVE/no_evidence
-    (rule 2); an agent FAIL without its one retry is refused (brief section 8)."""
-    from scripts import execution_ledger, profile as profile_mod
+    The executor's status is a proposal until the Verifier's merge (build step 5): it writes no ledger row; the ledger
+    row follows the final status (brief section 7). A PASS whose evidence files are missing becomes
+    INCONCLUSIVE/no_evidence (rule 2); an agent FAIL without its one retry is refused (brief section 8). In a retest run
+    each row carries `retest_of` or `retest_parent` from the plan's retest block."""
+    from scripts import profile as profile_mod
     run_dir = Path(run_dir).resolve()
     source = _inside(run_dir, result_path, "results")
     result = read_json(source)
@@ -432,7 +433,8 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
                      for item in result["cases"] if item["status"] == "PASS" and (checks.get(item["id"]) or {}).get("status") == "FAIL"]
         if problems:
             raise HarnessError("Result refused:\n  " + "\n  ".join(problems))
-        ledger_rows, downgraded = [], []
+        downgraded = []
+        retests = {(i["case"], i["platform"]): i for i in (plan.get("retest") or {}).get("items", [])}
         for item in result["cases"]:
             case = cases[item["id"]]
             scenario = index.get((item["id"], result["platform"]))
@@ -476,7 +478,15 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
                 scenario["checked_scope"] = "ui+state" if (found or {}).get("status") == "PASS" else "ui"
             if case["classification"] == "requirement":
                 scenario["requirement_id"] = case["basis"]
+            scenario["priority"] = case["priority"]
+            retest = retests.get((item["id"], result["platform"]))
+            if retest:
+                if retest.get("retest_of"):
+                    scenario["retest_of"] = retest["retest_of"]
+                else:
+                    scenario["retest_parent"] = f"{plan['retest']['parent_run_id']}:{item['id']}:{result['platform']}"
             scenario.pop("preset_source", None)  # an executed result is never a preset again
+            scenario.pop("verification", None)  # a new execution is verified again
             for key in ("subtype", "reason", "observed"):
                 if key in item:
                     scenario[key] = item[key]
@@ -486,15 +496,10 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
                 attempt = item["attempts"][-1]
                 run["first_failure"] = {"case_id": item["id"], "step": str(attempt.get("first_failure_step", "unknown")),
                                         "at": attempt["end"]}
-            if status in EXECUTED:
-                ledger_rows.append({"case_id": item["id"], "executed_at": end, "build": result["device"]["build"],
-                                    "platform": result["platform"], "executed_by": item["executed_by"], "status": status,
-                                    "run_id": run["run_id"], "steps_hash": execution_ledger.steps_hash(case),
-                                    "verified": False, "batch": result["batch"], "retest_of": None})
         save(run_dir, "run-results.json", results, root)
-        appended = execution_ledger.append(root, ledger_rows)
+        appended = 0
         _record_merge(run, source, "run-results.json", run_dir,
-                      f"{len(result['cases'])} cases, {len(result['returned'])} returned, {appended} ledger rows (unverified)")
+                      f"{len(result['cases'])} cases, {len(result['returned'])} returned; statuses wait for the Verifier")
         rel = source.relative_to(run_dir).as_posix()
         merged_batch = next((b for b in run.get("batches", []) if b.get("result") == rel), None)
         _clear_repeats(run, result["cases"], result["platform"], merged_batch, rel)
@@ -773,22 +778,97 @@ def merge_proposal(run_dir: Path, proposal_path: Path, root: Path = ROOT) -> dic
             target = "run-results.json"
             results = load(run_dir, target, root)
             _stale(proposal, results)
-            index = {(s["id"], s["platform"]): s for s in results["scenarios"]}
-            for update in proposal["payload"]["updates"]:
-                scenario = index.get((update["id"], update["platform"]))
-                if scenario is None:
-                    raise HarnessError(f"{update['id']} on {update['platform']} has no executor result yet")
-                scenario["status"] = update["status"]
-                scenario["status_source"] = "verifier" if proposal["role"] == "verifier" else "tester"
-                scenario["final"] = bool(update.get("final"))
-                for key in ("subtype", "reason"):
-                    if key in update:
-                        scenario[key] = update[key]
-            save(run_dir, target, results, root)
-            outcome = {"target": target, "updates": len(proposal["payload"]["updates"])}
+            outcome = _merge_status(run_dir, run, results, proposal, root)
         _record_merge(run, source, target, run_dir, proposal.get("summary", ""))
         save(run_dir, "run.json", run, root)
         return outcome
+
+
+def _merge_status(run_dir: Path, run: dict, results: dict, proposal: dict, root: Path) -> dict:
+    """Verifier or tester statuses (brief section 4): every row passes the script's rules first (verification.py) or the
+    whole proposal is refused; a final status writes the verified ledger row (brief section 7)."""
+    from scripts import execution_ledger, verification
+    plan = load(run_dir, "plan.json", root)
+    cases = {c["id"]: c for c in plan["cases"]}
+    role = proposal["role"]
+    checked, problems = [], []
+    for update in proposal["payload"]["updates"]:
+        found, block, check = verification.check_update(run_dir, results, cases, update, role, run["run_id"], root)
+        problems += found
+        checked.append((update, block, check))
+    if problems:
+        raise HarnessError("Status proposal refused (nothing merged):\n  " + "\n  ".join(problems))
+    index = {(s["id"], s["platform"]): s for s in results["scenarios"]}
+    rows = []
+    source = "verifier" if role == "verifier" else "tester"
+    for update, block, check in checked:
+        scenario = index[(update["id"], update["platform"])]
+        if scenario.get("status") != update["status"]:
+            scenario.setdefault("previous", []).append({"status": scenario.get("status"), "status_source": scenario.get("status_source"),
+                                                        **({"subtype": scenario["subtype"]} if scenario.get("subtype") else {}),
+                                                        **({"reason": scenario["reason"]} if scenario.get("reason") else {})})
+        scenario["status"] = update["status"]
+        scenario["status_source"] = source
+        scenario["final"] = bool(update.get("final"))
+        scenario["verification"] = block
+        for key in ("subtype", "reason"):
+            if key in update:
+                scenario[key] = update[key]
+            elif key in scenario and update["status"] in {"PASS", "FAIL"}:
+                scenario.pop(key)
+        if scenario.get("assertion_scope") == "ui+state":
+            scenario["checked_scope"] = "ui+state" if (scenario.get("state_check") or {}).get("status") == "PASS" else "ui"
+        if scenario["final"] and scenario["status"] in verification.EXECUTED:
+            rows.append(verification.ledger_row(run["run_id"], scenario, cases.get(scenario["id"], {}), check, source))
+    save(run_dir, "run-results.json", results, root)
+    appended = execution_ledger.append(root, rows)
+    return {"target": "run-results.json", "updates": len(checked), "ledger_rows": appended,
+            "final": sum(1 for u, _, _ in checked if u.get("final"))}
+
+
+def verdict(run_dir: Path, root: Path = ROOT, draft: bool = False) -> dict:
+    """Gate 10: the run's verdict in run-results.json and its final rows in the run_results table. Without --draft every
+    row must be final first."""
+    from scripts import qa_db, verification
+    run_dir = Path(run_dir).resolve()
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        plan = load(run_dir, "plan.json", root)
+        results = load(run_dir, "run-results.json", root)
+        open_rows = [f"{s['id']} {s['platform']}" for s in results["scenarios"] if not s.get("final")]
+        if open_rows and not draft:
+            raise HarnessError("Rows without a final status (merge the Verifier's proposal first, or use --draft): "
+                               + ", ".join(open_rows[:10]))
+        result = verification.compute_verdict(results, plan, run)
+        results["verdict"] = result
+        save(run_dir, "run-results.json", results, root)
+        recorded = 0 if draft else verification.record_results_db(qa_db.db_path(root), results, run.get("issue"))
+        _record_merge(run, run_dir / "run-results.json", "run-results.json", run_dir,
+                      f"verdict {result['status']}{' (draft)' if draft else ''}; {recorded} run_results rows")
+        save(run_dir, "run.json", run, root)
+    return dict(result, run_results_rows=recorded)
+
+
+def link_defect(run_dir: Path, case_id: str, platform: str, key: str, by: str, root: Path = ROOT) -> dict:
+    """The Jira key of a defect the tester filed from this run (brief section 10): stored on the result row; defect_link.py
+    adds the manifest and the defect_links table."""
+    import re as _re
+    if not _re.fullmatch(r"[A-Z][A-Z0-9_]*-[1-9][0-9]*", key or ""):
+        raise HarnessError(f"{key!r} is not a Jira key")
+    run_dir = Path(run_dir).resolve()
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        results = load(run_dir, "run-results.json", root)
+        scenario = next((s for s in results["scenarios"] if (s["id"], s["platform"]) == (case_id, platform)), None)
+        if scenario is None:
+            raise HarnessError(f"{case_id} on {platform} has no result in this run")
+        defects = scenario.setdefault("defects", [])
+        if not any(d["jira_key"] == key for d in defects):
+            defects.append({"jira_key": key, "linked_at": iso()})
+        save(run_dir, "run-results.json", results, root)
+        _record_merge(run, run_dir / "run-results.json", "run-results.json", run_dir, f"defect {key} linked to {case_id} {platform} by {by}")
+        save(run_dir, "run.json", run, root)
+    return dict(scenario)
 
 
 def _stale(proposal: dict, target: dict) -> None:

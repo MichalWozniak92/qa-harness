@@ -14,7 +14,7 @@ from scripts import usage_report
 from scripts.common import ROOT, HarnessError, iso
 
 LATER = {
-    "suite": 6, "traces": 9, "retention": 9, "daily": 5, "handoff-check": 5,
+    "suite": 6, "traces": 9, "retention": 9,
 }
 
 
@@ -96,6 +96,10 @@ def cmd_state(args) -> int:
     elif op == "accept-requirements":
         report = state.accept_requirements(run_dir, args.by, ROOT)
         print(json.dumps({"files": report["files"], "changes": report["changes"]}))
+    elif op == "verdict":
+        from scripts import verification
+        result = state.verdict(run_dir, ROOT, draft=args.draft)
+        print(verification.render_verdict(result) + f"\nrun_results rows: {result['run_results_rows']}")
     elif op == "promote":
         from scripts import discovery
         run = state.load(run_dir, "run.json", ROOT)
@@ -243,13 +247,14 @@ PASSTHROUGH = {
     "design": ("Test design scripts: boundaries, pairwise, decision-table, computed, timebox (section 6)", None),
     "testdata": ("Seeded synthetic test data from a generator spec (rule 36)", "scripts.test_data"),
     "deps": ("Reverse dependencies of shared components: scan | impact (code map, impact analysis)", "scripts.code_deps"),
-    "checks": ("Passive checks without a model: localization (section 10)", "scripts.passive_checks"),
+    "checks": ("Passive checks without a model: localization | traffic | logs | run (section 10)", "scripts.passive_checks"),
     "logs": ("Log triage, grep first: logs grep --file <f>", None),
     "ingest": ("Convert materials to docs/source/ with page markers and an index", "scripts.docs_ingest"),
     "testplan": ("Business test plan: render | validate | diff (section 12)", "scripts.render_test_plan"),
     "capabilities": ("docs/capabilities.md from profile, gate 1 results and files", "scripts.capabilities"),
     "preflight": ("Gate 1: one small read per integration into docs/integrations.json", "scripts.preflight"),
-    "testomat": ("testomat.io reads: pull a baseline, list upstream conflicts before publication (gate 20)", "scripts.testomat"),
+    "testomat": ("testomat.io: pull a baseline, list upstream conflicts, publish an accepted change list, delete-sandbox "
+                 "(gate 20)", "scripts.testomat"),
     "postman": ("Postman: build --openapi <file> | traffic <run> (from Proxyman, diff in the run) | accept <run> <name>... "
                 "| sync to the profile workspace (external write)", None),
     "eval": ("Golden tickets: run | validate | compare, pass@k and pass^k against the baseline (gate 26)", "scripts.eval_golden"),
@@ -377,6 +382,8 @@ def parser() -> argparse.ArgumentParser:
     o = ops.add_parser("reopen-plan"); o.add_argument("run"); o.add_argument("--by", required=True); o.add_argument("--reason", required=True)
     o = ops.add_parser("budget-limits"); o.add_argument("run"); o.add_argument("--by", required=True)
     o.add_argument("--tokens", type=int); o.add_argument("--cost-usd", type=float); o.add_argument("--minutes", type=int)
+    o = ops.add_parser("verdict", help="Gate 10: the run's verdict and its run_results rows")
+    o.add_argument("run"); o.add_argument("--draft", action="store_true")
     o = ops.add_parser("account"); o.add_argument("run"); o.add_argument("--platform", required=True)
     o.add_argument("--alias", required=True, help="test account alias from config/test-accounts.local.json")
     s.set_defaults(handler=cmd_state)
@@ -448,8 +455,9 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--title", required=True)
     s.set_defaults(handler=cmd_new_id)
 
-    from scripts import exec_cli
+    from scripts import exec_cli, report_cli
     exec_cli.register(sub)
+    report_cli.register(sub)
 
     for name, step in LATER.items():
         s = sub.add_parser(name, help=f"Arrives in build step {step}", add_help=False)

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "description": "Quality gates from brief section 13. Architecture tests require a script and a test for every automatic (yes or partial) gate whose build_step is reached, and skip gates of disabled modules at run time.",
-  "implemented_through_step": 3,
+  "implemented_through_step": 5,
   "gates": [
     {
       "number": 1,
@@ -111,7 +111,9 @@
       "modules": [
         "core"
       ],
-      "build_step": 5
+      "build_step": 5,
+      "script": "scripts/verification.py",
+      "test": "tests/test_verification.py"
     },
     {
       "number": 9,
@@ -123,7 +125,9 @@
       "modules": [
         "core"
       ],
-      "build_step": 5
+      "build_step": 5,
+      "script": "scripts/verification.py",
+      "test": "tests/test_verification.py"
     },
     {
       "number": 10,
@@ -135,7 +139,9 @@
       "modules": [
         "core"
       ],
-      "build_step": 5
+      "build_step": 5,
+      "script": "scripts/verification.py",
+      "test": "tests/test_verification.py"
     },
     {
       "number": 11,
@@ -148,8 +154,8 @@
         "core"
       ],
       "build_step": 5,
-      "script": "scripts/handoff_gallery.py",
-      "test": "tests/test_handoff_gallery.py"
+      "script": "scripts/handoff_check.py",
+      "test": "tests/test_handoff_check.py"
     },
     {
       "number": 12,
@@ -215,7 +221,9 @@
       "modules": [
         "core"
       ],
-      "build_step": 5
+      "build_step": 5,
+      "script": "scripts/guards.py",
+      "test": "tests/test_guards.py"
     },
     {
       "number": 17,
@@ -256,8 +264,8 @@
         "core"
       ],
       "build_step": 5,
-      "script": "scripts/maintenance_check.py",
-      "test": "tests/test_maintenance_check.py"
+      "script": "scripts/maintenance.py",
+      "test": "tests/test_step5_flow.py"
     },
     {
       "number": 20,
@@ -270,8 +278,8 @@
         "core"
       ],
       "build_step": 5,
-      "script": "scripts/testomat_sync.sh",
-      "test": "tests/test_testomat_sync.py"
+      "script": "scripts/testomat_publish.py",
+      "test": "tests/test_step5_flow.py"
     },
     {
       "number": 21,
@@ -367,7 +375,7 @@
       ],
       "build_step": 5,
       "script": "scripts/validate_evidence.py",
-      "test": "tests/test_validate_evidence.py"
+      "test": "tests/test_verification.py"
     },
     {
       "number": 28,

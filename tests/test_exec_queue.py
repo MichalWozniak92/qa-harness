@@ -155,7 +155,7 @@ def _case(case_id, status="PASS", by="agent", evidence=None, attempts=None):
             "attempts": attempts or [{"start": now, "end": now, "status": status}]}
 
 
-def test_merge_writes_unverified_ledger_rows_and_enforces_the_retry(exec_run, deployed, reserved):
+def test_merge_writes_no_ledger_rows_and_enforces_the_retry(exec_run, deployed, reserved):
     exec_queue.build_queue(exec_run, deployed)
     exec_queue.write_order(exec_run, "android-b1", deployed)
     shot = exec_run / "screenshots/L-aaaa01-x-pass.png"
@@ -175,13 +175,12 @@ def test_merge_writes_unverified_ledger_rows_and_enforces_the_retry(exec_run, de
     write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[
         _case("L-aaaa01", by="maestro", evidence=["screenshots/L-aaaa01-x-pass.png"]), missing]))
     outcome = state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
-    assert outcome["ledger_rows"] == 2 and outcome["downgraded_no_evidence"] == ["L-aaaa02"]
+    # since build step 5 the ledger row follows the Verifier's final status, never the executor merge
+    assert outcome["ledger_rows"] == 0 and outcome["downgraded_no_evidence"] == ["L-aaaa02"]
     results = {s["id"]: s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]}
     assert results["L-aaaa02"]["status"] == "INCONCLUSIVE" and results["L-aaaa02"]["subtype"] == "no_evidence"
     assert results["L-aaaa01"]["timing"]["attempts"] == 1
-    rows = execution_ledger.read(deployed)
-    assert {r["verified"] for r in rows} == {False} and rows[0]["steps_hash"] == execution_ledger.steps_hash(
-        next(c for c in state.load(exec_run, "plan.json", deployed)["cases"] if c["id"] == "L-aaaa01"))
+    assert execution_ledger.read(deployed) == []
     assert state.load(exec_run, "run.json", deployed)["batches"][0]["status"] == "done"
     assert execution_ledger.candidates(deployed) == []
     assert state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)["ledger_rows"] == 0
@@ -331,7 +330,7 @@ def test_blocked_before_any_try_and_mocked_data_merge(exec_run, deployed, reserv
     mocked["attempts"][0]["first_failure_step"] = 2
     write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[mocked, blocked]))
     outcome = state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
-    assert outcome["ledger_rows"] == 1
+    assert outcome["ledger_rows"] == 0
     scenarios = {s["id"]: s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]}
     assert scenarios["L-aaaa01"]["data_mode"] == "Mocked FE" and "timing" not in scenarios["L-aaaa02"]
     empty_pass = _case("L-aaaa01", evidence=["screenshots/L-aaaa01-x-pass.png"])

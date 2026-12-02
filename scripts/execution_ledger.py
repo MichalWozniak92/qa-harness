@@ -1,9 +1,11 @@
 """ledger/executions.jsonl: one row per execution of a case (brief section 7, rule 31).
 
-Rows are appended only through `qa.py state` (rule 61) when an executor result is merged. Until the Verifier exists
-(build step 5) every row has `verified: false` and never counts for the rule of three. `candidates` counts verified
-PASS rows on distinct builds with the same steps hash; the same build on two platforms and retests of one build
-count once. Stability and exclusions (section 9) are checked when candidates are proposed (build step 6).
+Rows are appended only through `qa.py state` (rule 61). Since build step 5 a row is written when the case gets its final
+status after the Verifier (`verified: true`, with the sha256 prefixes of its evidence, so `validate_evidence.py` finds a
+copy of earlier evidence); rows written by builds 0.3-0.4 at the executor merge have `verified: false` and never count for
+the rule of three. `candidates` counts verified PASS rows on distinct builds with the same steps hash; the same build on
+two platforms and retests of one build count once. Stability and exclusions (section 9) are checked when candidates are
+proposed (build step 6).
 """
 from __future__ import annotations
 
@@ -35,7 +37,8 @@ def read(root: Path = ROOT) -> list[dict]:
 
 
 def append(root: Path, rows: list[dict]) -> int:
-    """Append rows (called by state.merge_result only). A row already present for case, run, platform and batch is kept."""
+    """Append rows (called by qa.py state only). A row already present for case, run, platform, batch and verified flag is
+    kept, so the verified row of an execution sits next to the unverified row an older build wrote."""
     if not rows:
         return 0
     schema = read_json(Path(root) / SCHEMA)
@@ -44,8 +47,9 @@ def append(root: Path, rows: list[dict]) -> int:
         if errors:
             raise HarnessError("ledger row is invalid: " + "; ".join(errors[:5]))
     existing = read(root)
-    keys = {(r["case_id"], r["run_id"], r["platform"], r.get("batch")) for r in existing}
-    new = [r for r in rows if (r["case_id"], r["run_id"], r["platform"], r.get("batch")) not in keys]
+    key = lambda r: (r["case_id"], r["run_id"], r["platform"], r.get("batch"), r["verified"])
+    keys = {key(r) for r in existing}
+    new = [r for r in rows if key(r) not in keys]
     path = Path(root) / LEDGER
     path.parent.mkdir(parents=True, exist_ok=True)
     text = path.read_text(encoding="utf-8") if path.is_file() else ""

@@ -262,6 +262,17 @@ def test_merge_masks_an_identifier_written_around_the_validator(exec_run, deploy
     assert IDENTIFIER not in (exec_run / "run-results.json").read_text()
 
 
+def _no_text(argv, **kwargs):
+    """OCR (swift) finds no text in any image; ffprobe cannot read the fake recording (decision 2026-12-02: OCR)."""
+    if argv[0] == account_mask.SWIFT:
+        if argv[2:] == ["--check"]:
+            return done('{"check": "ok", "revision": 3}\n')
+        return done("".join(json.dumps({"path": p, "width": 4, "height": 4, "lines": []}) + "\n" for p in argv[2:]))
+    if "-version" in argv:
+        return done(f"{argv[0]} version 9.1\n")
+    return done("", 1, "moov atom not found")
+
+
 def test_mask_run_handles_an_older_run(exec_run, deployed):
     assert account_mask.mask_run(exec_run, deployed)["accounts"] == 0
     state.merge_result(exec_run, _blocked_result(exec_run, deployed), deployed)  # merged before the registry existed
@@ -277,9 +288,11 @@ def test_mask_run_handles_an_older_run(exec_run, deployed):
     (exec_run / "artifacts/L-aaaa01/logcat.txt").write_text(f"user {IDENTIFIER}\n")
     (exec_run / "recordings").mkdir(exist_ok=True)
     (exec_run / "recordings/L-aaaa01-x-recording.mp4").write_bytes(b"mp4")
-    summary = account_mask.mask_run(exec_run, deployed)
-    assert summary["screenshots_masked"] == [f"{name}.png"] and summary["screenshots_unchecked"] == ["L-aaaa01-x-lonely.png"]
-    assert summary["recordings_unchecked"] == ["L-aaaa01-x-recording.mp4"] and summary["state_files"] == ["run-results.json"]
+    summary = account_mask.mask_run(exec_run, deployed, _no_text)
+    assert summary["screenshots_masked"] == [f"{name}.png"] and summary["images_checked"] == 1  # the lonely one by OCR
+    assert summary["deleted"] == [{"file": "recordings/L-aaaa01-x-recording.mp4", "reason": "could not be checked or masked "
+                                   "for test account identifiers (ffprobe failed (exit 1): moov atom not found)"}]
+    assert summary["state_files"] == ["run-results.json"] and not (exec_run / "recordings/L-aaaa01-x-recording.mp4").exists()
     for path in [f"a11y/{name}.json", "artifacts/L-aaaa01/logcat.txt", "results/exec-android-b1.json", "run-results.json"]:
         assert IDENTIFIER not in (exec_run / path).read_text(), path
 

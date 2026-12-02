@@ -1,0 +1,334 @@
+"""Build step 5: the dispatch loop as a script, retest mode, maintenance, publication to testomat.io, defect links and
+the Verifier's order. Herdr, the model and testomat.io are replaced by fakes."""
+import json
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+import qa
+from conftest import write_json
+from exec_fakes import FakeDevice
+from scripts import (defect_link, devices, evidence_names, exec_drive, exec_queue, herdr_ctl, maintenance, qa_db, report_cli,
+                     retest, state, testomat, testomat_publish, usage_report, verify_order)
+from scripts.common import HarnessError, iso, now_utc, read_json
+
+
+@pytest.fixture
+def queued(exec_run, deployed):
+    devices.reserve(exec_run, "android", None, deployed, FakeDevice())
+    exec_queue.build_queue(exec_run, deployed)
+    return exec_run
+
+
+class FakePanes:
+    """herdr_ctl stand-ins: prompt marks the batch running; wait returns `done` with a result the test prepared."""
+
+    def __init__(self, run_dir, root, statuses=None, events=None):
+        self.run_dir, self.root, self.prompted, self.started, self.cleared = run_dir, root, [], [], []
+        self.statuses = statuses or {}
+        self.events = list(events or [])
+        self.notified = []
+
+    def start(self, run_dir, role, root, herdr=None, retest=False):
+        self.started.append((role, retest))
+        state.add_pane(run_dir, {"role": role, "pane_id": f"p-{role}", "status": "open", "kind": "agent", "created_at": iso()}, root)
+        return {"status": "started"}
+
+    def clear(self, run_dir, role, root, herdr=None):
+        self.cleared.append(role)
+        return {"cleared": True}
+
+    def prompt(self, run_dir, role, order_md, root, herdr=None):
+        run = state.load(run_dir, "run.json", root)
+        batch = next(b for b in run["batches"] if b.get("order") == order_md)
+        state.update_batch(run_dir, batch["id"], {"status": "running", "started_at": iso()}, root)
+        self.prompted.append(batch["id"])
+        return {"status": "working"}
+
+    def wait_any(self, run_dir, timeout_ms, root, herdr=None, roles=None):
+        if self.events:
+            return self.events.pop(0)
+        run = state.load(run_dir, "run.json", root)
+        batch = next(b for b in run["batches"] if b["status"] == "running")
+        cases = []
+        for case_id in batch["cases"]:
+            status = self.statuses.get(case_id, "PASS")
+            shot = run_dir / "screenshots" / f"{evidence_names.stem(case_id, run_dir.name, 'android', 'pass')}.png"
+            shot.write_bytes(b"png" + case_id.encode())
+            now = iso()
+            attempts = [{"start": now, "end": now, "status": status}]
+            if status == "FAIL":
+                attempts.append({"start": now, "end": now, "status": "FAIL", "retry": True})
+            cases.append({"id": case_id, "status": status, "executed_by": "agent", "attempts": attempts,
+                          "evidence": [shot.relative_to(run_dir).as_posix()]})
+        write_json(run_dir / batch["result"], {"schema_version": 1, "run_id": run_dir.name, "batch": int(batch["id"].split("-b")[1]),
+                                              "executor": batch["executor"], "platform": batch["platform"],
+                                              "device": {"name": "Pixel 7", "os_version": "17", "build": "1.0 (1)"},
+                                              "cases": cases, "returned": [], "carry_over": [], "usage": {"minutes": 1}})
+        return {"event": "done", "role": batch["executor"], "result": batch["result"], "result_exists": True}
+
+    def notify(self, title, body, herdr=None):
+        self.notified.append(title)
+        return {"shown": True}
+
+
+def _fake(monkeypatch, panes, exceeded=()):
+    for name in ("start", "clear", "prompt", "wait_any", "notify"):
+        monkeypatch.setattr(herdr_ctl, name, getattr(panes, name))
+    monkeypatch.setattr(usage_report, "budget_check", lambda run_dir, root: ({}, list(exceeded)))
+
+
+def test_drive_runs_the_groups_and_stops_at_the_testers_batch(queued, deployed, monkeypatch):
+    panes = FakePanes(queued, deployed)
+    _fake(monkeypatch, panes)
+    seen = []
+    outcome = exec_drive.drive(queued, deployed, passive=lambda run_dir, root: seen.append(run_dir))
+    assert outcome["stop"] == "manual_batch" and outcome["batches"] == ["android-b3"]
+    assert panes.prompted == ["android-b1", "android-b2"] and panes.started == [("exec-android", False)]
+    assert panes.cleared == ["exec-android"] and len(seen) == 2 and len(outcome["merged"]) == 2
+    log = [json.loads(line) for line in (queued / "orders/drive-log.jsonl").read_text().splitlines()]
+    assert [e["event"] for e in log].count("merged") == 2 and log[-1]["event"] == "stop"
+    assert '"stop": "manual_batch"' in exec_drive.render(outcome)
+
+
+def test_drive_stops_on_a_critical_failure_a_block_and_the_budget(queued, deployed, monkeypatch):
+    panes = FakePanes(queued, deployed, statuses={"L-aaaa02": "FAIL"})
+    _fake(monkeypatch, panes)
+    outcome = exec_drive.drive(queued, deployed, passive=lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert outcome["stop"] == "quick_stop" and outcome["critical"][0].startswith("L-aaaa02")
+    assert "passive_checks_failed" in (queued / "orders/drive-log.jsonl").read_text()
+    panes.events = [{"event": "blocked", "role": "exec-android"}]
+    state.update_batch(queued, "android-b2", {"status": "running"}, deployed)
+    assert exec_drive.drive(queued, deployed)["stop"] == "blocked" and panes.notified
+    _fake(monkeypatch, panes, exceeded=["cost_usd"])
+    assert exec_drive.drive(queued, deployed)["stop"] == "budget"
+
+
+def test_drive_stops_without_a_result_on_requests_on_timeouts_and_exits(queued, deployed, monkeypatch):
+    panes = FakePanes(queued, deployed, events=[{"event": "done", "role": "exec-android", "result": "results/none.json"}])
+    _fake(monkeypatch, panes)
+    assert exec_drive.drive(queued, deployed)["stop"] == "no_result"
+    ticks = iter([0, 0, 10_000, 10_000])
+    panes.events = [{"event": "timeout"}]
+    assert exec_drive.drive(queued, deployed, minutes=1, clock=lambda: next(ticks))["stop"] == "timeout"
+    panes.events = [{"event": "exited", "role": "exec-android"}]
+    assert exec_drive.drive(queued, deployed)["stop"] == "exited"
+    write_json(queued / "requests/r1.json", {"schema_version": 1, "role": "exec-api", "reason": "P0 check", "inputs": [],
+                                            "outputs": [], "requested_by": "verifier", "created_at": iso(), "status": "open"})
+    assert exec_drive.drive(queued, deployed)["requests"] == ["r1.json"]
+
+
+def test_drive_reports_a_refused_merge_and_an_order_it_cannot_write(queued, deployed, monkeypatch):
+    panes = FakePanes(queued, deployed, statuses={"L-aaaa02": "FAIL"})
+    original = panes.wait_any
+
+    def single_fail(*args, **kwargs):
+        event = original(*args, **kwargs)
+        data = read_json(queued / event["result"])
+        for case in data["cases"]:
+            case["attempts"] = case["attempts"][:1]
+        write_json(queued / event["result"], data)
+        return event
+    panes.wait_any = single_fail
+    _fake(monkeypatch, panes)
+    outcome = exec_drive.drive(queued, deployed)
+    assert outcome["stop"] == "merge_refused" and "retry" in outcome["detail"]
+    monkeypatch.setattr(exec_queue, "write_order", lambda *a, **k: (_ for _ in ()).throw(HarnessError("gate 21")))
+    state.update_batch(queued, "android-b1", {"status": "done"}, deployed)
+    assert exec_drive.drive(queued, deployed)["stop"] == "order_refused"
+
+
+def _final(run_dir, deployed, status="PASS"):
+    shot = run_dir / "screenshots" / f"{evidence_names.stem('L-aaaa03', run_dir.name, 'android', 'pass')}.png"
+    shot.write_bytes(b"png")
+    tree = run_dir / "a11y" / f"{shot.stem}.json"
+    write_json(tree, {"captured_at": iso(), "case_id": "L-aaaa03", "platform": "android", "build": "1.0.1 (22)",
+                      "tree": {"data": {"nodes": [{"type": "android.widget.Switch", "label": "Order updates"}]}}})
+    now = iso(now_utc() - timedelta(seconds=10))
+    later = iso(now_utc() + timedelta(seconds=10))
+    write_json(run_dir / "results/exec-android-b1.json", {
+        "schema_version": 1, "run_id": run_dir.name, "batch": 1, "executor": "exec-android", "platform": "android",
+        "device": {"name": "Pixel 7", "os_version": "17", "build": "1.0.1 (22)"}, "returned": [], "carry_over": [],
+        "usage": {"minutes": 1}, "cases": [{"id": "L-aaaa03", "status": status, "executed_by": "agent",
+                                            "attempts": [{"start": now, "end": later, "status": status}],
+                                            "evidence": [shot.relative_to(run_dir).as_posix(), tree.relative_to(run_dir).as_posix()]}]})
+    state.merge_result(run_dir, run_dir / "results/exec-android-b1.json", deployed)
+
+
+def test_verifier_order_lists_rows_with_the_script_check(exec_run, deployed):
+    with pytest.raises(HarnessError, match="Nothing to verify"):
+        verify_order.build(exec_run, deployed)
+    _final(exec_run, deployed)
+    built = verify_order.build(exec_run, deployed)
+    text = (exec_run / built["order"]).read_text()
+    assert built["rows"] == 1 and "Evidence check (script, gate 27): ok" in text and "base_revision" in text
+    assert "Switch 'Order updates'" in text and built["proposal"].endswith("status-verifier-1.json")
+    assert verify_order.build(exec_run, deployed, {("L-aaaa03", "android")})["order"].endswith("verifier-2.md")
+
+
+def test_retest_imports_final_rows_and_marks_the_retested_row(exec_run, deployed):
+    _final(exec_run, deployed)
+    write_json(exec_run / "proposals/s1.json", {"schema_version": 1, "kind": "status", "role": "verifier", "created_at": iso(),
+                                                "payload": {"updates": [{"id": "L-aaaa03", "platform": "android", "status": "INCONCLUSIVE",
+                                                                         "subtype": "no_evidence", "reason": "x", "final": True}]}})
+    state.merge_proposal(exec_run, exec_run / "proposals/s1.json", deployed)
+    with pytest.raises(HarnessError, match="L-<hex>:<platform>"):
+        retest.parse_items(["L-aaaa03"])
+    with pytest.raises(HarnessError, match="at least one row"):
+        retest.parse_items([])
+    with pytest.raises(HarnessError, match="not in the parent plan"):
+        retest.start(deployed, str(exec_run), [("L-ffff99", "android")], "fix")
+    run_dir = retest.start(deployed, str(exec_run), [("L-aaaa02", "android")], "false FAIL",
+                           retest.parse_of(["L-aaaa02:android=QAT-9"]))
+    assert run_dir.name.startswith(f"retest_{exec_run.name}_")
+    plan = state.load(run_dir, "plan.json", deployed)
+    assert plan["status"] == "proposed" and [c["id"] for c in plan["cases"]] == ["L-aaaa02"]
+    assert plan["retest"]["items"][0]["retest_of"] == "QAT-9" and plan["cases"][0]["platforms"] == ["android"]
+    results = state.load(run_dir, "run-results.json", deployed)
+    imported = [s for s in results["scenarios"] if s.get("imported_from")]
+    assert [s["id"] for s in imported] == ["L-aaaa03"] and imported[0]["final"] and imported[0]["evidence"] == []
+    assert state.load(run_dir, "run.json", deployed)["mode"] == "retest"
+
+
+def test_maintenance_change_list_candidates_and_gate_19(exec_run, deployed):
+    assert maintenance.check(exec_run)[0].startswith("testcase-changes.md is missing")
+    summary = maintenance.changes(exec_run, deployed)
+    assert summary["new"] == 4 and summary["candidates"] == 0
+    data = read_json(exec_run / "testcase-changes.json")
+    assert {i["kind"] for i in data["items"]} == {"new"} and (exec_run / "regression-delta.md").is_file()
+    assert maintenance.check(exec_run) == []
+    plan = state.load(exec_run, "plan.json", deployed)
+    plan["cases"][0]["automation_candidate"] = True
+    state.save(exec_run, "plan.json", plan, deployed)
+    from scripts import testcase_files
+    case = plan["cases"][1]
+    project = deployed / "testcases" / testcase_files.slug(case["suite"]) / f"{case['id']}.test.md"
+    project.parent.mkdir(parents=True, exist_ok=True)
+    project.write_text(testcase_files.render(dict(case, title="Older title")))
+    maintenance.changes(exec_run, deployed)
+    data = read_json(exec_run / "testcase-changes.json")
+    update = next(i for i in data["items"] if i["kind"] == "update")
+    assert update["diff"] and update["automation_followup"]
+    assert "pending" in (exec_run / "testcase-changes.md").read_text()
+    assert "without the tester's decision" in maintenance.check(exec_run)[0]
+    assert maintenance.decide(exec_run, "L-aaaa01", "accepted", "Tester")["decision"] == "accepted"
+    with pytest.raises(HarnessError, match="decision must be"):
+        maintenance.decide(exec_run, "L-aaaa01", "maybe", "Tester")
+    with pytest.raises(HarnessError, match="not an automation candidate"):
+        maintenance.decide(exec_run, "L-ffff01", "accepted", "Tester")
+    assert maintenance.check(exec_run) == []
+
+
+class FakeCheckTests:
+    """check-tests stand-in: push writes test IDs into the files; pull writes what was pushed."""
+
+    def __init__(self):
+        self.pushed, self.calls = {}, []
+
+    def __call__(self, argv, **kwargs):
+        import re
+        import subprocess
+        self.calls.append(argv[3])
+        folder = Path(argv[argv.index("-d") + 1])
+        if argv[3] == "push":
+            n = 0
+            for path in folder.glob("*.md"):
+                text = path.read_text()
+                def add(match):
+                    nonlocal n
+                    n += 1
+                    return match.group(0).replace("<!-- test", f"<!-- test\nid: @T{n:08x}", 1)
+                text = re.sub(r"<!-- test\n", lambda m: add(m), text)
+                text = text.replace("<!-- suite -->", "<!-- suite\nid: @S0000000a\n-->", 1)
+                path.write_text(text)
+                self.pushed[path.name] = text
+        else:
+            folder.mkdir(parents=True, exist_ok=True)
+            for name, text in self.pushed.items():
+                (folder / name).write_text(text)
+        return subprocess.CompletedProcess(argv, 0, "ok", "")
+
+
+def test_publish_needs_acceptance_holds_back_conflicts_and_reads_back(exec_run, deployed, monkeypatch):
+    monkeypatch.setattr(testomat, "credentials", lambda data, runner=None, target="project": ("proj", "tstmt_x"))
+    maintenance.changes(exec_run, deployed)
+    with pytest.raises(HarnessError, match="No acceptance"):
+        testomat_publish.publish(exec_run, deployed)
+    state.add_consent(exec_run, "testomatio-publish", "L-aaaa01,L-ffff09", "Tester", None, deployed)
+    with pytest.raises(HarnessError, match="not on the change list"):
+        testomat_publish.publish(exec_run, deployed)
+    state.add_consent(exec_run, "testomatio-publish", "all", "Tester", None, deployed)
+    fake = FakeCheckTests()
+    outcome = testomat_publish.publish(exec_run, deployed, runner=fake)
+    assert outcome["verified"] and len(outcome["published"]) == 4 and outcome["target"] == "project"
+    assert fake.calls == ["push", "pull"]
+    id_map = json.loads((deployed / "testcases/id-map.json").read_text())
+    assert set(id_map) == set(outcome["published"])
+    run = state.load(exec_run, "run.json", deployed)
+    assert run["external_writes"][-1]["status"] == "verified"
+    assert any((deployed / "testcases").rglob("L-aaaa01.test.md"))
+
+
+def test_sandbox_publication_and_deletion(exec_run, deployed, monkeypatch):
+    from conftest import set_profile
+    set_profile(deployed, testomatio={"project_id": "p", "publish_target": "sandbox"})
+    monkeypatch.setattr(testomat, "credentials", lambda data, runner=None, target="project": ("sb", "tstmt_x"))
+    maintenance.changes(exec_run, deployed)
+    state.add_consent(exec_run, "testomatio-publish", "L-aaaa01", "Tester", None, deployed)
+    outcome = testomat_publish.publish(exec_run, deployed, runner=FakeCheckTests())
+    assert outcome["target"] == "sandbox" and outcome["published"] == ["L-aaaa01"]
+    assert not (deployed / "testcases/id-map.json").exists() and (exec_run / "testomat-sandbox-ids.json").is_file()
+
+    class Client:
+        calls = []
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def call(self, name, args):
+            self.calls.append((name, args["command"]))
+            if args["command"] == "get":
+                return {"is_error": False, "data": {"error": "not found", "status": 404}}
+            return {"is_error": False, "data": {}}
+    result = testomat_publish.delete_sandbox(exec_run, deployed, client_factory=Client)
+    assert result["still_present"] == [] and ("suites", "delete") in Client.calls
+    set_profile(deployed, testomatio={"project_id": "p", "publish_target": "project"})
+    with pytest.raises(HarnessError, match="only for the sandbox"):
+        testomat_publish.delete_sandbox(exec_run, deployed)
+    assert testomat.service({}, "sandbox") == "testomat-sandbox" and testomat.publish_target({}) == "project"
+
+
+def test_defect_link_and_suggest(exec_run, deployed, monkeypatch):
+    _final(exec_run, deployed, status="PASS")
+    qa_db.init(deployed)
+    manifest = exec_run / "defect-handoff" / "attachment-manifest.json"
+    write_json(manifest, {"attachments": [{"scenario": "L-aaaa03", "filename": "a.png"}]})
+    linked = defect_link.link(exec_run, "L-aaaa03", "android", "QAT-50", "Tester", deployed)
+    assert linked["manifest_entries"] == 1 and linked["defect_links_rows"] == 1
+    assert read_json(manifest)["attachments"][0]["jira_key"] == "QAT-50"
+    (exec_run / "defect-handoff" / "bug-draft.md").write_text("# Settings: toggle resets after reopening\n")
+    import sqlite3
+    with sqlite3.connect(qa_db.db_path(deployed)) as conn:
+        conn.execute("INSERT INTO jira_issues (key, issue_type, status, reporter, created_at, updated_at, title, content_hash) "
+                     "VALUES ('QAT-51', 'Bug', 'To Do', 'acc-1', '2099-01-01', '2099-01-01', 'Settings toggle resets after reopening', 'h')")
+    found = defect_link.suggest(exec_run, deployed, reporter="acc-1", sync=False)
+    assert found[0]["candidates"][0]["key"] == "QAT-51" and "QAT-51" in defect_link.render(found)
+    assert defect_link.render([]) == "No defect drafts in this run."
+
+
+def test_cli_dispatch(exec_run, deployed, monkeypatch, capsys):
+    monkeypatch.setattr(qa, "ROOT", deployed)
+    monkeypatch.setattr(report_cli, "ROOT", deployed)
+    run = str(exec_run)
+    assert qa.main(["maintenance", "changes", run]) == 0
+    assert qa.main(["maintenance", "check", run]) == 0
+    _final(exec_run, deployed)
+    assert qa.main(["verify", "check", run]) == 0 and "Evidence check" in capsys.readouterr().out
+    assert qa.main(["verify", "order", run]) == 0 and "verifier-1.md" in capsys.readouterr().out
+    assert qa.main(["state", "verdict", run, "--draft"]) == 0 and "Verdict (gate 10)" in capsys.readouterr().out
+    assert qa.main(["defect", "link", run, "--case", "L-aaaa03", "--platform", "android", "--key", "QAT-5", "--by", "T"]) == 0
+    from scripts import daily, retest_queue, handoff_check
+    monkeypatch.setattr(daily, "main", lambda argv, root=None: 0)
+    monkeypatch.setattr(retest_queue, "main", lambda argv, root=None: 0)
+    monkeypatch.setattr(handoff_check, "main", lambda argv, root=None: 0)
+    assert qa.main(["daily"]) == 0 and qa.main(["retest", "queue", "--json"]) == 0 and qa.main(["handoff-check", run]) == 0
+    assert qa.main(["retest", "start", run, "--case", "L-ffff99:android", "--reason", "x"]) == 2

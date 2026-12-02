@@ -164,13 +164,44 @@ def debug_proxy_confirmations(proxy: dict, start: str, end: str) -> list[str]:
     return times + [e["at"] for e in inside if e["action"] == "set"]
 
 
-def _evidence_files(run_dir: Path, case_id: str) -> list[dict]:
+def _mask_media(run_dir: Path, folder: Path, case_id: str, platform: str, accounts, runner) -> list[str]:
+    """Maestro's own screenshots and the case's recordings have no tree: OCR finds the identifiers (decision 2026-12-02).
+    A missing toolchain changes nothing and is reported; a file that cannot be checked is removed by account_mask."""
+    from scripts import account_mask, evidence_names
+    if not accounts:
+        return []
+    images = sorted(p for p in folder.rglob("*.png") if p.is_file())
+    videos = sorted(p for p in (run_dir / "recordings").glob(f"{case_id}-*") if p.is_file()
+                    and evidence_names.platform_of(p.name) == platform)
+    if not images and not videos:
+        return []
+    try:
+        account_mask.check_tools(runner, video=bool(videos))
+    except HarnessError as exc:
+        return [f"OCR masking unavailable, {len(images)} image(s) and {len(videos)} recording(s) unchecked: {exc}"]
+    notes = []
+    if images:
+        done = account_mask.mask_images_ocr(images, accounts, runner)
+        if done["masked"] or done["deleted"]:
+            notes.append(f"OCR: {len(done['masked'])} Maestro screenshot(s) masked, {len(done['deleted'])} removed")
+    for video in videos:
+        outcome = account_mask.mask_recording(video, accounts, runner)
+        if outcome["status"] != "unchanged":
+            notes.append(f"OCR: recording {video.name} {outcome['status']}"
+                         + (f" ({outcome['reason']})" if outcome.get("reason") else ""))
+    return notes
+
+
+def _evidence_files(run_dir: Path, case_id: str, platform: str) -> list[dict]:
+    """Evidence of the case on this platform: named files with the platform (or none, in old runs) and the platform's
+    artifacts folder (scripts/evidence_names.py)."""
+    from scripts import evidence_names
     files = []
     for folder, kind in EVIDENCE_DIRS.items():
-        for path in sorted((run_dir / folder).glob(f"{case_id}*")):
-            if path.is_file():
+        for path in sorted((run_dir / folder).glob(f"{case_id}-*")):
+            if path.is_file() and evidence_names.belongs(path.name, case_id, platform):
                 files.append({"path": path.relative_to(run_dir).as_posix(), "bytes": path.stat().st_size, "kind": kind})
-    case_dir = run_dir / "artifacts" / case_id
+    case_dir = evidence_names.artifacts_dir(run_dir, case_id, platform)
     if case_dir.is_dir():
         for path in sorted(case_dir.rglob("*")):
             if path.is_file() and path.name != "collector-summary.json":
@@ -245,7 +276,7 @@ def _ios_logs(run_dir: Path, folder: Path, session: dict, target: str, start_ts:
                     start_ts <= parse_iso(modified).timestamp() <= end_ts:
                 ios.copy_crash(runner, udid, report["name"], folder / Path(report["name"]).name)
                 crashes.append(Path(report["name"]).name)
-    error_lines = [{"file": f"artifacts/{folder.name}/{name}", "line": n, "text": line.strip()[:240]}
+    error_lines = [{"file": folder.relative_to(run_dir).as_posix() + f"/{name}", "line": n, "text": line.strip()[:240]}
                    for n, line in enumerate(kept, 1) if re.search(r"\b(Error|Fault)\b|Exception|fatal", line)][:40]
     return {"crash": bool(crashes), "crashes": crashes, "error_lines": error_lines, "notes": notes,
             "frames": [line[:300] for line in kept if re.search(r"#\d+\s+.*package:(?!flutter/)", line)][:30]}
@@ -258,7 +289,8 @@ def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, st
         raise HarnessError("collect needs a local case ID L-<hex>")
     data = profile_mod.load(root)
     session = devices.load_session(run_dir, platform, root)
-    folder = run_dir / "artifacts" / case_id
+    from scripts import evidence_names
+    folder = evidence_names.artifacts_dir(run_dir, case_id, platform)  # one folder per platform (decision 2026-12-02)
     folder.mkdir(parents=True, exist_ok=True)
     notes, error_lines, frames, crash = [], [], [], False
     start_ts, end_ts = parse_iso(start).timestamp() - margin, parse_iso(end).timestamp() + margin
@@ -275,7 +307,7 @@ def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, st
         for name, lines in (("logcat.txt", main), ("crash.txt", crash_lines)):
             for number, line in enumerate(lines, 1):
                 if ERROR_LINE.search(line) and (app_id in line or "flutter" in line.lower() or name == "crash.txt"):
-                    error_lines.append({"file": f"artifacts/{case_id}/{name}", "line": number, "text": line.strip()[:240]})
+                    error_lines.append({"file": f"artifacts/{case_id}/{platform}/{name}", "line": number, "text": line.strip()[:240]})
         error_lines = error_lines[:40]
         if abs(offset) > 120:
             notes.append(f"device clock differs from the Mac by {offset:.0f} s; the window was shifted")
@@ -299,9 +331,10 @@ def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, st
     masked = account_mask.mask_folder(folder, accounts)  # logs, HAR and Maestro output (decision 2026-12-02)
     if masked["files"]:
         notes.append(f"test account identifiers masked in {masked['files']} file(s)")
+    notes += _mask_media(run_dir, folder, case_id, platform, accounts, runner)
     summary = {"schema_version": 1, "run_id": session["run_id"], "case_id": case_id, "platform": platform, "status": status,
                "window": {"start": start, "end": end}, "crash": crash, "anr": None, "app_frames": frames,
-               "error_lines": error_lines, "files": _evidence_files(run_dir, case_id), "flows": flows, "kept": "pending",
+               "error_lines": error_lines, "files": _evidence_files(run_dir, case_id, platform), "flows": flows, "kept": "pending",
                "notes": notes}
     errors = validate(summary, read_json(Path(root) / SCHEMA))
     if errors:
@@ -316,22 +349,24 @@ def prune(run_dir: Path, case_id: str, platform: str, status: str, evidence: lis
           policy: str = "critical") -> dict:
     """Apply artifact_keep_on_pass after a validated PASS (brief section 8)."""
     run_dir = Path(run_dir)
-    summary_path = run_dir / "artifacts" / case_id / "collector-summary.json"
+    from scripts import evidence_names
+    summary_path = evidence_names.summary_path(run_dir, case_id, platform)
     if status != "PASS" or policy == "all" or (policy == "critical" and keep_all):
         kept, removed = "all", []
     else:
         keep = set(evidence)
         removed = []
         for folder in ("screenshots", "recordings"):
-            for path in sorted((run_dir / folder).glob(f"{case_id}*")):
+            for path in sorted((run_dir / folder).glob(f"{case_id}-*")):
                 rel = path.relative_to(run_dir).as_posix()
-                if rel not in keep and path.is_file():
+                # only this platform's files: the other platform may still need its own (step 4 collision)
+                if rel not in keep and path.is_file() and evidence_names.platform_of(path.name) == platform:
                     path.unlink()
                     removed.append(rel)
         kept = "evidence_only"
     if summary_path.is_file():
         summary = read_json(summary_path)
         summary["kept"] = kept
-        summary["files"] = _evidence_files(run_dir, case_id)
+        summary["files"] = _evidence_files(run_dir, case_id, platform)
         write_json_atomic(summary_path, summary)
     return {"case_id": case_id, "kept": kept, "removed": removed}

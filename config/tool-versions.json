@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "checked_at": "2026-12-02",
-  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not); claude-code 2.1.333 recorded after its self-update in build step 3 (step 0 review open for the tester); build step 3 end (2026-12-01): qa.py update --check found agent-device 0.21.42, testomatio-reporter 2.25.0, coverage 7.17.5, jq 1.8.2, ffmpeg 9.1 (publish date unknown) and node 26 (major); all installed on 2026-12-01 with the tester's consent (node 26.14.0, the newest Homebrew formula); build step 4 end (2026-12-02): every pin matches the installed version; qa.py update --check found agent-device 0.21.43 and testomatio-mcp 3.3.0 (not installed: the tester decides after the step 4 review); agent-device 0.21.43 and testomatio-mcp 3.3.0 installed on 2026-12-02 with the tester's consent",
+  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not); claude-code 2.1.333 recorded after its self-update in build step 3 (step 0 review open for the tester); build step 3 end (2026-12-01): qa.py update --check found agent-device 0.21.42, testomatio-reporter 2.25.0, coverage 7.17.5, jq 1.8.2, ffmpeg 9.1 (publish date unknown) and node 26 (major); all installed on 2026-12-01 with the tester's consent (node 26.14.0, the newest Homebrew formula); build step 4 end (2026-12-02): every pin matches the installed version; qa.py update --check found agent-device 0.21.43 and testomatio-mcp 3.3.0 (not installed: the tester decides after the step 4 review); agent-device 0.21.43 and testomatio-mcp 3.3.0 installed on 2026-12-02 with the tester's consent; build step 5 (2026-12-02): swift 6.4.2 pinned for OCR masking (Xcode toolchain), ffprobe 9.1 with ffmpeg",
   "stable_rule": "Release without alpha, beta, rc, nightly, canary or preview tags, published at least 7 days before the check. Security fixes are exempt.",
   "update_policy_values": {
     "auto_stable": "qa.py update --apply may install the newest stable release between tasks, one tool at a time, after harness tests, doctor and smoke.",
@@ -169,7 +169,20 @@
       "required_by": [
         "core"
       ],
-      "latest_source": "brew:ffmpeg"
+      "latest_source": "brew:ffmpeg",
+      "notes": "Recordings: frames for OCR masking and black boxes with drawbox; ffprobe (same formula, same version) measures a recording before masking (build step 5)."
+    },
+    "swift": {
+      "pinned": "6.4.2",
+      "installed": "6.4.2",
+      "version_command": "swift --version",
+      "version_pattern": "Apple Swift version ([0-9.]+)",
+      "update_policy": "notify_only",
+      "required_by": [
+        "core"
+      ],
+      "latest_source": "none",
+      "notes": "Build step 5 (decision 2026-12-02): scripts/ocr_vision.swift runs the macOS Vision text recognition through /usr/bin/swift to mask test account identifiers on screenshots without a tree and on recordings; ships with the Xcode toolchain, no install. A missing swift leaves such files unchecked and reported, never deleted."
     },
     "poppler": {
       "pinned": "26.11.0",

@@ -134,13 +134,15 @@
       "kind": "subagent",
       "model": "sonnet",
       "build_step": 5,
-      "summary": "Pass gate, failure interpretation, sceptical by default."
+      "summary": "Pass gate, failure interpretation, screenshot quality after the evidence script; sceptical by default.",
+      "skill": "qa-verify"
     },
     "reporter": {
       "kind": "subagent",
       "model": "haiku",
       "build_step": 5,
-      "summary": "Comment draft, defect drafts, HTML report, change list."
+      "summary": "Comment draft and defect drafts from verified results; the HTML report and change list are scripts.",
+      "skill": "qa-report"
     },
     "log-triage": {
       "kind": "subagent",

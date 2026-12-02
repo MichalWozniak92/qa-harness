@@ -4,10 +4,11 @@ A QA harness for Claude Code: one superagent that talks to the tester and delega
 role subagents and herdr panes, with switchable modules per project. This repository is the
 **template**; each project gets a clone in a folder of the application repository (for example `qa/`).
 
-> Status: build step 4 (task steps 1-4 and 7: discovery, plan, execution in herdr panes with automation first on an
-> iPhone with its simulator and an Android phone in parallel, state checks through the API, closure), proven on a first
-> real project. Verification and reports arrive in build step 5; the "Maintenance" section is added by the step that
-> builds it.
+> Status: build step 5, the minimal harness (the whole task loop: discovery, plan, execution in herdr panes with
+> automation first on an iPhone with its simulator and an Android phone in parallel, state checks through the API, a
+> sceptical Verifier behind a script evidence check, the report, the change list for testomat.io, retest mode, the
+> daily summary), proven on a first real project. Steps 6-9 (automation module, web and Figma comparison, Proxyman
+> mocks, the rest) start after real tickets on this harness.
 
 ## What it is
 
@@ -101,8 +102,15 @@ flowchart TB
   (`qa.py api check`), so the observation comes from the runner (rule 59). Test accounts are per platform, and a case
   that needs one account on two devices runs as a sequence under an account lock. Cases assigned to the tester run in
   the `exec-manual` pane, a script without a model, after the last agent batch. Results merge through `qa.py state`;
-  every execution becomes an (unverified until step 5) row of `ledger/executions.jsonl`, and
+  `qa.py exec drive` runs the dispatch loop as a script and returns to the superagent only at a decision point, and
   `platform-comparison.tsv` lines the platforms up before a comment.
+- **Verification and report:** `validate_evidence.py` checks every PASS without a model (gate 27: capture time inside
+  the case window, platform and build of the tree, copies of other evidence by hash, the asserted text in the tree, a
+  passing JUnit of this run for automation); the Verifier (Sonnet, background) judges only what the script could not
+  settle, sceptical by default, and its proposal merges only when the script's rules hold (gates 7-10). A final status
+  writes a verified row of `ledger/executions.jsonl` and the `run_results` table; `qa.py state verdict` computes the
+  pass gate. The Reporter (Haiku) writes the Jira comment draft and defect drafts; `handoff_gallery.py` builds the
+  four-page HTML report and `qa.py handoff-check` validates it (gate 11).
 - **Gates** (`config/gates.json`, 31 gates) stop the flow until a condition holds; automatic gates have a
   script and a test. **Rules** (`config/qa-workflow-rules.md`, 66 rules) name their enforcement mechanism.
 - **Guards:** hooks in `.claude/hooks/` (logic in `scripts/guards.py`) refuse forks, unregistered subagents,
@@ -118,11 +126,11 @@ flowchart TB
 | `qa.py` | The only command line of the harness (`python3 qa.py <command>`); it is also the only writer of state files. |
 | `CLAUDE.md` | Hard rules every session reads (under 200 lines). |
 | `.claude/settings.json`, `.claude/hooks/` | Permissions (allow, ask, deny), sandbox, hooks; protected, changed only through template pull requests. |
-| `.claude/agents/` | Role definitions: background subagents (`requirements`, `static-analysis`, `planner`, `consultant`, `provenance`, `exec-api`) and pane roles (`exec-android`, `exec-ios`); project additions are `project-*.md`. |
-| `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), role skills `qa-*`; `project-context` is generated per project. |
+| `.claude/agents/` | Role definitions: background subagents (`requirements`, `static-analysis`, `planner`, `consultant`, `provenance`, `exec-api`, `verifier`, `reporter`, `log-triage`) and pane roles (`exec-android`, `exec-ios`); project additions are `project-*.md`. |
+| `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), `qa-publish-tests` (change list to testomat.io), `qa-daily`, role skills `qa-*` (`qa-verify`, `qa-report` among them); `project-context` is generated per project. |
 | `config/` | Core configuration: profile defaults and schemas, modules, roles, gates, rules, statuses, tool versions, database schema and named queries, capabilities catalogue. `config/project.json` and `config/areas.json` are the project's. |
 | `scripts/` | Deterministic scripts (standard library only): Jira sync and fetch, enrichment, validators, test design, test data, ingest, renderer, evals. |
-| `prompts/`, `templates/`, `evals/rubrics/` | Model prompts for print jobs, the business test plan template, judge rubrics. |
+| `prompts/`, `templates/`, `evals/rubrics/`, `evals/critic/` | Model prompts for print jobs, the business test plan template, judge rubrics, the critic eval's synthetic Verifier order with planted false evidence. |
 | `docs/harness/decision-log.md` | Template decisions and build checks; `docs/decision-log.md` holds the project's own decisions. |
 | `docs/` (project) | Profile, process map, data rules, roles matrix, code map, capabilities, `source/` (ingested materials), `test-plan/`. |
 | `requirements/` (project) | Requirements registry, the test oracle, one JSON per ticket or document. |
@@ -139,6 +147,7 @@ flowchart TB
 | `automation/api/` (project) | API tests in pytest, moved there from a run folder only through the change list; the harness plugin gives the fixtures `api`, `captured`, `save_payload`, `qa_case`. |
 | `.cache/panes/`, `.cache/context/` | Current batch limits per pane for the guard hooks; status line metrics per session. |
 | `tests/` | Deterministic harness tests (no model, devices or network) with a coverage gate of 80%. |
+| `runs/task-<KEY>/<run_id>/` evidence | `screenshots/`, `a11y/`, `recordings/` named `<case>-<run_id>-<platform>-<label>`, `artifacts/<case>/<platform>/`, `evidence-check.json`, `report-vNN/`, `tracker-handoff/`, `defect-handoff/`, `testcase-changes.md`, `regression-delta.md`. |
 
 ## Requirements
 
@@ -173,6 +182,7 @@ flowchart TB
 | node | 26.14.0 | core | brew install node |
 | python | 3.14.0 | core | `python3 --version` |
 | ffmpeg | 9.1 | core | `ffmpeg -version` |
+| swift | 6.4.2 | core | `swift --version` |
 | poppler | 26.11.0 | discovery | brew install poppler |
 | ruby-system | 2.6.10 | postman | `/usr/bin/ruby -v` |
 | gh | 2.106.0 | core | `gh --version` |
@@ -289,7 +299,7 @@ critical paths, test plan), `python3 qa.py testplan render --plan docs/test-plan
 your consent, `python3 qa.py postman sync` (collection and environment without secrets to `postman.workspace_id`,
 checked by a read; the UIDs stay in `postman/remote.json`, so the next sync replaces instead of copying).
 
-**A ticket (`/qa-ticket <KEY>`), steps 1-4 and 7.** An active run of the ticket is continued at its first unfinished step.
+**A ticket (`/qa-ticket <KEY>`).** An active run of the ticket is continued at its first unfinished step.
 1. Scope: the superagent proposes platforms, the plan level and a time box in agent execution minutes and waits
    for your answer before any role starts. Full is for payments, data migrations, personal data processing and
    user roles or access rights (not for OS permission prompts); it only adds a second Requirements look, with
@@ -319,9 +329,11 @@ checked by a read; the UIDs stay in `postman/remote.json`, so the next sync repl
      session token borrowed from the app's own traffic (keep the app open with the proxy on);
    - marks cases that this run cannot execute (`python3 qa.py exec skip ... --reason`), builds the queue
      (`python3 qa.py exec plan <run>`, `--repeat L-x:<platform>` to run a case again, kept until its newer result
-     merges; `--drop-repeat` withdraws it) and runs group by group
-     (`python3 qa.py exec next <run>`): budget check, `exec order` for every platform of the group, `herdr start` or
-     `herdr clear`, `herdr prompt`, `herdr wait-any`, `state merge`, `exec quick-stop` (gate 18), `status`;
+     merges; `--drop-repeat` withdraws it) and runs it with `python3 qa.py exec drive <run>` in the background: the
+     script orders each group, clears or starts the panes, prompts them, waits, merges the results, runs the passive
+     checks of traffic and logs (`passive-findings.md`) and the quick stop (gate 18), and comes back only at a decision
+     point (a pane waiting for you, a critical failure, the budget, a request, the end of the queue); every event is in
+     `orders/drive-log.jsonl`;
    - when a pane shows a question (login, MFA, permission, a locked iPhone), herdr notifies you and the superagent tells
      you which pane needs you; answer in that pane while the other executor keeps working;
    - with two platforms, writes `platform-comparison.tsv` (`python3 qa.py exec compare <run>`) and classifies every
@@ -340,7 +352,34 @@ checked by a read; the UIDs stay in `postman/remote.json`, so the next sync repl
    `python3 qa.py device release` (also restores conditions and shuts down a simulator the run booted),
    `python3 qa.py herdr close`, `python3 qa.py cleanup-check <run>` (gate 12; anything left is listed for you). Then
    `/rename` and `/clear` before the next ticket.
-Verification, the report and the change list for testomat.io follow in build step 5.
+5. Verification and report: `python3 qa.py verify order <run>` runs the evidence check and writes the Verifier's order;
+   the Verifier's proposal merges with `python3 qa.py state merge` (a PASS the script refuses never merges; a P0 PASS
+   needs an independent end-state check, gate 8); `python3 qa.py state verdict <run>` computes the run's verdict;
+   before each defect draft you see up to 5 possible duplicates from the database; the Reporter writes
+   `tracker-handoff/comment.md` and `defect-handoff/bug-draft-<case>.md`; `python3 qa.py handoff-check <run> --generate`
+   writes `report-vNN/` (coverage, requirement and extended results with "Executed by", open points with "Open risks"
+   verbatim, known and accepted with risk acceptances). You reproduce each defect, file it yourself and give the key:
+   `python3 qa.py defect link <run> --case <id> --platform <p> --key <KEY-n> --by <you>` (or pick a match from
+   `python3 qa.py defect suggest <run>` after a sync).
+6. Maintenance: `python3 qa.py maintenance changes <run>` writes `testcase-changes.md` (new and updated cases with a
+   diff), `regression-delta.md` and the automation candidates; you decide each candidate
+   (`python3 qa.py maintenance candidate <run> <case> accepted|rejected|deferred --by <you>`) and accept the change list
+   (`python3 qa.py state consent <run> --action testomatio-publish --scope all|L-x,...`); `/qa-publish-tests` pulls the
+   target again, holds back cases changed upstream since the task started, pushes the rest with check-tests, reads
+   them back and writes the IDs to `testcases/id-map.json` (gate 20); `python3 qa.py maintenance check <run>` (gate 19).
+   With `testomatio.publish_target: sandbox` the publication goes to a test project (keychain entry
+   `qa-harness.<project_slug>.testomat-sandbox`) and `python3 qa.py testomat delete-sandbox --run <run>` removes it.
+
+**Retest.** `python3 qa.py retest start <run> --case L-x:<platform> [--of L-x:<platform>=KEY-n] --reason "<why>"`
+creates `task-<KEY>/retest_<parent run>_<run id>/` with the parent's cases (you accept the reduced plan), imports the
+parent's other final results by reference and runs the executors on Haiku; each retested row carries `retest_of` (the
+Jira defect) or `retest_parent` (a result without a defect). `python3 qa.py retest queue` lists your defects in
+`retest_statuses` with the run and evidence where each was found (`defect_links`).
+
+**Daily summary.** `/qa-daily` runs `python3 qa.py daily`: facts since the previous working day collected by a script
+(runs, statuses, "Executed by", defect drafts, accepted changes, blockers, open steps, the retest queue), three short
+sections Yesterday, Today, Blockers written by Haiku, every bullet checked against the facts (rule 42), and a copy in
+`runs/daily/YYYY-MM-DD.md`.
 
 **Run control from any terminal.** `python3 qa.py status <KEY>` (table per platform: PASS, FAIL, BLOCKED with reasons,
 remaining cases, time against the estimate). `python3 qa.py stop <KEY> --by <you>` is the kill switch: it asks the
@@ -354,7 +393,11 @@ documents, code or a diff), `stats` (below), `eval` (`python3 qa.py eval run [--
 tickets with pass@k and pass^k against the baseline, `--mode full` for an experiment with focused passes and a
 merge; `python3 qa.py eval compare --current <result>` blocks a skill
 change when regression pass^k drops; `python3 qa.py eval rescore [--baseline]` scores the stored outputs again after
-you change an `expected.json`, with no model call), rubric judge (`python3 qa.py judge sheet|calibrate|score`).
+you change an `expected.json`, with no model call), rubric judge (`python3 qa.py judge sheet|calibrate|score`),
+`retest` (above), `daily` (above), `status`. The critic eval checks that the Verifier rejects planted false evidence
+(an old screenshot, a loader, another build, a success message without an effect, another platform's tree):
+`python3 scripts/eval_critic.py run --k 3` (pass^k must stay 1; run it before any change of the Verifier's skill or
+model).
 
 **Numbers.** Ask the superagent "how many open bugs by priority and area"; it runs
 `python3 qa.py stats bugs_by_area` (a count or at most 50 rows, with the data date and scope; stale data is synced
@@ -367,7 +410,10 @@ again after an automation status change), the stated build commit, signing in th
 API write consent, the device proxy consent, a budget overrun
 (`qa.py state budget-limits`), a failed critical case (gate 18), questions in a pane (login, MFA, unlock), your
 `exec-manual` cases, leftovers after cleanup,
-rubric calibration scores, golden-ticket `expected.json`, every write to Jira, testomat.io or Postman.
+rubric calibration scores, golden-ticket `expected.json`, a P0 PASS without an independent check, the verdict, each
+defect (you reproduce and file it, then give the key), possible duplicates, automation candidates, the test case change
+list and conflicts held back at publication, the Regression plan check in testomat.io, every write to Jira, testomat.io
+or Postman.
 
 ## Configuration
 
@@ -421,8 +467,19 @@ flowchart LR
 - Execution data: `automation/index.json` (automation status per case), `device-session-<platform>.json` (reserved device,
   build, every changed setting before and after), `results/exec-*.json` (executor results, merged into
   `run-results.json`), `ledger/executions.jsonl` (indexed into the `executions` table by `qa.py ledger sync`) and
-  `artifacts/<case>/collector-summary.json` (logs, crash frames and Proxyman flows of the case window stay on disk; roles
+  `artifacts/<case>/<platform>/collector-summary.json` (logs, crash frames and Proxyman flows of the case window stay on disk; roles
   read only the summary, and images reach a model only through `qa.py image prep`).
+
+## Maintenance
+
+- **Template updates:** `python3 qa.py upgrade` merges the core paths of `config/core-paths.txt` from the template,
+  runs the tests and `doctor`, and commits only when both pass; project files are never touched.
+- **Tools:** `python3 qa.py update --check` lists newer stable releases of the pinned tools (7-day rule); you decide,
+  the build agent or you install, the pin and the tests follow. Claude Code never updates itself in a harness session.
+- **Skill, prompt or role-model changes:** only with golden-ticket results (`python3 qa.py eval run`, `eval compare`
+  against the baseline, gate 26) and, for the Verifier, the critic eval (`python3 scripts/eval_critic.py run --k 3`).
+- **Rubrics:** a rubric counts only after calibration on your scores (`python3 qa.py judge sheet|calibrate`).
+- Retention (`qa.py retention`), the weekly trace review and `/qa-init --close` arrive in build step 9.
 
 ## Troubleshooting
 
@@ -440,6 +497,16 @@ flowchart LR
 - **Stale or broken database.** `python3 qa.py sync --full` rebuilds it from Jira.
 - **Enrichment rejected records.** The report lists them (area outside `config/areas.json`, summary over 25 words,
   steps without a description); they return in the next run.
+- **`exec drive` stopped.** Its JSON line names the reason (`blocked`, `quick_stop`, `budget`, `requests`,
+  `merge_refused`, `no_result`, `manual_batch`, `queue_empty`); `orders/drive-log.jsonl` has every event. The superagent
+  acts on it and starts the drive again; nothing is lost between drives.
+- **A Verifier proposal is refused.** The refusal names the rule (evidence check, P0 independent check, failure
+  interpretation); nothing merged. A PASS the evidence check refuses becomes INCONCLUSIVE/no_evidence or a retest.
+- **`handoff-check` fails.** It lists every problem: missing evidence, a secret or local path in delivered data, the
+  "Open risks" section changed, a stale report (regenerate with `--generate`), a defect draft that fails the validator.
+- **OCR masking unavailable.** `swift` (Xcode toolchain) or `ffmpeg`/`ffprobe` cannot run: screenshots without a tree
+  and recordings stay unchecked and are listed in the collector notes; fix the toolchain and run
+  `python3 qa.py mask-accounts <run>`.
 - **A pane is `blocked`.** It waits for you (login, MFA, permission, workspace trust at the first start, a locked
   iPhone): answer in that pane; the superagent does not prompt a blocked pane, and the other executor keeps working.
 - **Executor says adb or agent-device cannot connect.** The command ran inside the sandbox: `python3 qa.py ...` and

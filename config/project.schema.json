@@ -296,6 +296,13 @@
       "properties": {
         "project_id": {
           "type": "string"
+        },
+        "publish_target": {
+          "enum": [
+            "project",
+            "sandbox"
+          ],
+          "description": "Where /qa-publish-tests writes: the project (keychain qa-harness.<slug>.testomat) or a sandbox test project (qa-harness.<slug>.testomat-sandbox; decision 2026-12-02)"
         }
       }
     },
@@ -1179,6 +1186,13 @@
           "description": "Extra tool calls per test account switch in an agent batch (the switch and the switch back in cleanup); default 30"
         }
       }
+    },
+    "report_labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Overrides of config/report-labels.json for the HTML report and the handoff check"
     }
   }
 }

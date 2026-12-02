@@ -127,6 +127,10 @@ def default_params(name: str, data: dict) -> dict:
         "statuses": json.dumps(data.get("retest_statuses", [])),
         "area": "",
     }
+    if name == "daily_facts":
+        from scripts.daily_digest import window  # since the previous working day (Monday: since Friday), local time
+        since, until = window()
+        defaults.update(since=since.isoformat(), until=until.isoformat())
     return defaults
 
 

@@ -27,9 +27,10 @@ API_UNBLOCK = ("turn the app's debug proxy on, open a screen that calls the API,
 
 class Recorder:
     def __init__(self, adb: android.Adb, run_dir: Path, run_id: str, case_id: str, popen=subprocess.Popen):
+        from scripts import evidence_names
         self.adb, self.run_dir, self.case_id, self.popen = adb, Path(run_dir), case_id, popen
         self.remote = f"/sdcard/qa-{run_id}-{case_id}.mp4"
-        self.local = self.run_dir / "recordings" / f"{case_id}-{run_id}-manual.mp4"
+        self.local = self.run_dir / "recordings" / (evidence_names.stem(case_id, run_id, "android", "manual") + ".mp4")
         self.process = None
 
     def start(self) -> None:
@@ -56,8 +57,9 @@ class IosRecorder:
     so the file is finalised; written straight into the run folder (build step 4)."""
 
     def __init__(self, udid: str, run_dir: Path, run_id: str, case_id: str, popen=subprocess.Popen):
+        from scripts import evidence_names
         self.udid, self.popen = udid, popen
-        self.local = Path(run_dir) / "recordings" / f"{case_id}-{run_id}-manual.mp4"
+        self.local = Path(run_dir) / "recordings" / (evidence_names.stem(case_id, run_id, "ios", "manual") + ".mp4")
         self.process = None
 
     def start(self) -> None:

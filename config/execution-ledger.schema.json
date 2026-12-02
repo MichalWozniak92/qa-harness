@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "One row of ledger/executions.jsonl: one execution of a case (brief section 7). Appended by qa.py state only; rows with verified false (before the Verifier, build step 5) never count for the rule of three.",
+  "title": "One row of ledger/executions.jsonl: one execution of a case (brief section 7). Appended by qa.py state only. Since build step 5 a row is written when the case gets its final status after the Verifier (verified true); older rows with verified false never count for the rule of three.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -70,6 +70,27 @@
       "type": [
         "string",
         "null"
+      ]
+    },
+    "retest_parent": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "evidence_hashes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{16}$"
+      },
+      "description": "sha256 prefixes of the evidence files, so validate_evidence.py finds a copy of earlier evidence (gate 27)"
+    },
+    "status_source": {
+      "enum": [
+        "verifier",
+        "tester",
+        "imported"
       ]
     }
   }

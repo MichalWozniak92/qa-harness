@@ -3,25 +3,247 @@
   "title": "run-results.json v2: merged results of a run. Changed only by qa.py state (rule 61).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "revision", "run_id", "issue", "scope", "requirements", "context", "timing", "limitations", "open_risks", "scenarios"],
+  "required": [
+    "schema_version",
+    "revision",
+    "run_id",
+    "issue",
+    "scope",
+    "requirements",
+    "context",
+    "timing",
+    "limitations",
+    "open_risks",
+    "scenarios"
+  ],
   "$defs": {
-    "status": {"enum": ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE"]}
+    "status": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "BLOCKED",
+        "INCONCLUSIVE",
+        "NOT_RUN",
+        "NOT_APPLICABLE"
+      ]
+    },
+    "platform": {
+      "enum": [
+        "ios",
+        "android",
+        "web",
+        "api"
+      ]
+    },
+    "failure_interpretation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion_target",
+        "requirement_source",
+        "evidence_boundary",
+        "contradiction_check"
+      ],
+      "description": "Gate 9: without all four fields a FAIL is INCONCLUSIVE/clarification_needed",
+      "properties": {
+        "assertion_target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requirement_source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence_boundary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contradiction_check": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by",
+        "at",
+        "evidence_check"
+      ],
+      "description": "Verification of the scenario (brief section 4, Verifier; gates 7-10 and 27). Written by qa.py state from a verifier or tester proposal",
+      "properties": {
+        "by": {
+          "enum": [
+            "verifier",
+            "tester"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "evidence_check": {
+          "enum": [
+            "ok",
+            "fail",
+            "undecided",
+            "not_applicable"
+          ],
+          "description": "validate_evidence.py (gate 27): ok, fail (a PASS is refused), undecided (the Verifier looked), not_applicable"
+        },
+        "evidence_problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "screenshot_quality": {
+          "enum": [
+            "ok",
+            "fail",
+            "not_viewed"
+          ],
+          "description": "Gate 7, judged by the Verifier only when it viewed an image"
+        },
+        "failure_interpretation": {
+          "$ref": "#/$defs/failure_interpretation"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Additional verification layers recorded (gate 8)"
+        },
+        "independent_check": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "by"
+          ],
+          "description": "Gate 8: an end-state check by someone other than the executing agent; while it is only requested, the request file in requests/ says so",
+          "properties": {
+            "status": {
+              "enum": [
+                "PASS",
+                "FAIL",
+                "BLOCKED"
+              ]
+            },
+            "by": {
+              "type": "string"
+            },
+            "record": {
+              "type": "string"
+            }
+          }
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "computed_at",
+        "platforms",
+        "requirements",
+        "p0",
+        "reasons"
+      ],
+      "description": "Pass gate (gate 10) computed by qa.py state verdict: PASS only when every requirement, platform and P0 case is PASS or NOT_APPLICABLE; risk acceptances never change it",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "computed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "platforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/status"
+          }
+        },
+        "requirements": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/status"
+          }
+        },
+        "p0": {
+          "$ref": "#/$defs/status"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "imported": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
   },
   "properties": {
-    "schema_version": {"const": 2},
-    "revision": {"type": "integer", "minimum": 1},
-    "run_id": {"type": "string"},
-    "issue": {"type": ["string", "null"]},
-    "issue_title": {"type": "string"},
-    "scope": {"type": "string"},
-    "test_plan": {"type": ["string", "null"]},
+    "schema_version": {
+      "const": 2
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "issue": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "issue_title": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "string"
+    },
+    "test_plan": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "requirements": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "title", "source"],
-        "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "source": {"type": "string"}}
+        "required": [
+          "id",
+          "title",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
       }
     },
     "context": {
@@ -29,71 +251,280 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["label", "value", "verification"],
+        "required": [
+          "label",
+          "value",
+          "verification"
+        ],
         "properties": {
-          "label": {"type": "string"},
-          "value": {"type": "string"},
-          "verification": {"enum": ["verified", "unverified", "stated_by_tester"]}
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "verification": {
+            "enum": [
+              "verified",
+              "unverified",
+              "stated_by_tester"
+            ]
+          }
         }
       }
     },
     "timing": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["actual", "estimated"],
-      "properties": {"actual": {"type": "string"}, "estimated": {"type": "string"}}
+      "required": [
+        "actual",
+        "estimated"
+      ],
+      "properties": {
+        "actual": {
+          "type": "string"
+        },
+        "estimated": {
+          "type": "string"
+        }
+      }
     },
-    "limitations": {"type": "array", "items": {"type": "string"}},
-    "open_risks": {"type": "array", "items": {"type": "string"}},
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "open_risks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "scenarios": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "platform", "title", "classification", "status", "data_mode", "assertion_scope", "evidence", "executed_by"],
+        "required": [
+          "id",
+          "platform",
+          "title",
+          "classification",
+          "status",
+          "data_mode",
+          "assertion_scope",
+          "evidence",
+          "executed_by"
+        ],
         "properties": {
-          "id": {"type": "string", "pattern": "^L-[0-9a-f]{6,12}$"},
-          "platform": {"enum": ["ios", "android", "web", "api"]},
-          "title": {"type": "string"},
-          "classification": {"enum": ["requirement", "extended"]},
-          "requirement_id": {"type": "string"},
-          "source": {"type": "string"},
-          "expected": {"type": "string"},
-          "observed": {"type": "string"},
-          "status": {"$ref": "#/$defs/status"},
-          "subtype": {"type": "string"},
-          "reason": {"type": "string"},
-          "status_source": {"enum": ["executor", "verifier", "tester"]},
-          "final": {"type": "boolean"},
-          "data_mode": {"enum": ["Live", "Mocked FE", "Mixed"]},
-          "assertion_scope": {"enum": ["ui", "ui+state"]},
-          "evidence": {"type": "array", "items": {"type": "string"}},
-          "executed_by": {"enum": ["agent", "maestro", "playwright", "api-framework", "tester"]},
-          "automation_status": {"enum": ["full", "partial", "none"]},
-          "build": {"type": "string"},
-          "batch": {"type": "integer"},
-          "timing": {"type": "object"},
-          "open_questions": {"type": "array", "items": {"type": "string"}},
+          "id": {
+            "type": "string",
+            "pattern": "^L-[0-9a-f]{6,12}$"
+          },
+          "platform": {
+            "$ref": "#/$defs/platform"
+          },
+          "title": {
+            "type": "string"
+          },
+          "classification": {
+            "enum": [
+              "requirement",
+              "extended"
+            ]
+          },
+          "requirement_id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "observed": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/$defs/status"
+          },
+          "subtype": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status_source": {
+            "enum": [
+              "executor",
+              "verifier",
+              "tester",
+              "imported"
+            ]
+          },
+          "final": {
+            "type": "boolean"
+          },
+          "data_mode": {
+            "enum": [
+              "Live",
+              "Mocked FE",
+              "Mixed"
+            ]
+          },
+          "assertion_scope": {
+            "enum": [
+              "ui",
+              "ui+state"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "executed_by": {
+            "enum": [
+              "agent",
+              "maestro",
+              "playwright",
+              "api-framework",
+              "tester"
+            ]
+          },
+          "automation_status": {
+            "enum": [
+              "full",
+              "partial",
+              "none"
+            ]
+          },
+          "build": {
+            "type": "string"
+          },
+          "batch": {
+            "type": "integer"
+          },
+          "timing": {
+            "type": "object"
+          },
+          "open_questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "defects": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["jira_key"],
-              "properties": {"jira_key": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*-[1-9][0-9]*$"}, "linked_at": {"type": "string"}}
+              "required": [
+                "jira_key"
+              ],
+              "properties": {
+                "jira_key": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]*-[1-9][0-9]*$"
+                },
+                "linked_at": {
+                  "type": "string"
+                }
+              }
             }
           },
-          "retest_of": {"type": ["string", "null"]},
-          "mock": {"type": "object"},
-          "preset_source": {"enum": ["envcheck"], "description": "Set by the script that preset the status before a batch; env check lifts only its own presets (gate 31)"},
-          "state_check": {"type": "object", "additionalProperties": false, "required": ["status"],
-                          "description": "State check through the API after the UI step (rule 59, api_run.py)",
-                          "properties": {"status": {"enum": ["PASS", "FAIL", "BLOCKED"]}, "checked_at": {"type": "string"},
-                                         "record": {"type": "string"}, "junit": {"type": "string"}, "reason": {"type": "string"}}},
-          "checked_scope": {"enum": ["ui", "ui+state"], "description": "What the evidence covers: a ui+state case without a passed state check is UI only (rule 59)"},
-          "previous": {"type": "array", "items": {"type": "object"}, "description": "Earlier executions of the case on the platform in this run, oldest first"}
+          "retest_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z][A-Z0-9_]*-[1-9][0-9]*$",
+            "description": "Jira key of the defect this result retests (brief section 7)"
+          },
+          "mock": {
+            "type": "object"
+          },
+          "preset_source": {
+            "enum": [
+              "envcheck"
+            ],
+            "description": "Set by the script that preset the status before a batch; env check lifts only its own presets (gate 31)"
+          },
+          "state_check": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status"
+            ],
+            "description": "State check through the API after the UI step (rule 59, api_run.py)",
+            "properties": {
+              "status": {
+                "enum": [
+                  "PASS",
+                  "FAIL",
+                  "BLOCKED"
+                ]
+              },
+              "checked_at": {
+                "type": "string"
+              },
+              "record": {
+                "type": "string"
+              },
+              "junit": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "checked_scope": {
+            "enum": [
+              "ui",
+              "ui+state"
+            ],
+            "description": "What the evidence covers: a ui+state case without a passed state check is UI only (rule 59)"
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Earlier executions of the case on the platform in this run, oldest first"
+          },
+          "verification": {
+            "$ref": "#/$defs/verification"
+          },
+          "retest_parent": {
+            "type": "string",
+            "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}:L-[0-9a-f]{6,12}:(ios|android|web|api)$",
+            "description": "Retest of a run result without a Jira defect: <parent_run_id>:<case>:<platform> (decision 2026-12-02)"
+          },
+          "imported_from": {
+            "type": "string",
+            "description": "Parent run id: a final result imported by reference into a retest run (brief section 7); its evidence stays in the parent run"
+          },
+          "priority": {
+            "enum": [
+              "P0",
+              "P1",
+              "P2"
+            ]
+          }
         }
       }
+    },
+    "verdict": {
+      "$ref": "#/$defs/verdict"
+    },
+    "parent_run_id": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   }
 }

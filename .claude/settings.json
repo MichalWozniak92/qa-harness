@@ -82,6 +82,14 @@
       "Bash(git -C .. rev-parse:*)",
       "Bash(git -C .. show:*)",
       "Bash(git -C .. ls-files:*)",
+      "Bash(python3 qa.py verify:*)",
+      "Bash(python3 qa.py state verdict:*)",
+      "Bash(python3 qa.py defect:*)",
+      "Bash(python3 qa.py retest:*)",
+      "Bash(python3 qa.py maintenance changes:*)",
+      "Bash(python3 qa.py maintenance check:*)",
+      "Bash(python3 qa.py handoff-check:*)",
+      "Bash(python3 qa.py daily:*)",
       "Edit(./runs/**)"
     ],
     "ask": [
@@ -104,6 +112,9 @@
       "Bash(python3 qa.py state budget-limits:*)",
       "Bash(python3 qa.py device proxy set:*)",
       "Bash(python3 qa.py device proxy restore:*)",
+      "Bash(python3 qa.py testomat publish:*)",
+      "Bash(python3 qa.py testomat delete-sandbox:*)",
+      "Bash(python3 qa.py maintenance candidate:*)",
       "Bash(git push:*)"
     ],
     "deny": [

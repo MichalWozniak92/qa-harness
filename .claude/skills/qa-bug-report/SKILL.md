@@ -29,7 +29,7 @@ about code.
 
 - `run-results.json` (status, classification, data mode, evidence) and `plan.json` (case, basis, expected).
 - The registry `requirements/<KEY>.json` or the pending proposal: the expected result's source (rule 58).
-- `artifacts/<case>/collector-summary.json`, `logs/triage.md`, screenshots, recordings, logs in the run.
+- `artifacts/<case>/<platform>/collector-summary.json`, `logs/triage.md`, screenshots, recordings, logs in the run.
 - `build-provenance.json`, `device-session-<platform>.json` or `browser-session-web.json`: environment.
 - `docs/project-profile.md`: critical paths (for user impact), artifact language.
 

@@ -537,10 +537,10 @@ def sim_boot_check(run_dir: Path, root: Path = ROOT, runner=subprocess.run, wait
 
 # --- evidence helpers (executors save, never read, step screenshots) -----------------------------
 
-def _case_name(run_id: str, case: str, label: str) -> str:
-    if not case.startswith("L-"):
-        raise HarnessError("Evidence names start with the local case ID L-<hex> (brief section 7)")
-    return f"{case}-{run_id}-{label}"
+def _case_name(run_id: str, case: str, label: str, platform: str) -> str:
+    """<case>-<run_id>-<platform>-<label> (scripts/evidence_names.py, decision 2026-12-02)."""
+    from scripts import evidence_names
+    return evidence_names.stem(case, run_id, platform, label)
 
 
 def _snapshot(session: dict, platform: str, target: str, runner) -> dict:
@@ -563,7 +563,7 @@ def shot(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT,
     from scripts import account_mask
     _require_known(platform)
     session = load_session(run_dir, platform, root)
-    path = Path(run_dir) / "screenshots" / (_case_name(session["run_id"], case, label) + ".png")
+    path = Path(run_dir) / "screenshots" / (_case_name(session["run_id"], case, label, platform) + ".png")
     if platform == "ios":
         udid, simulator = target_udid(session, target)
         path = ios.screenshot(runner, udid, path, simulator)
@@ -589,14 +589,16 @@ def shot(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT,
 
 def tree(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT, runner=subprocess.run,
          target: str = "phone") -> Path:
-    """Accessibility tree next to a Pass screenshot (brief section 8, gate 27): a11y/<case>-<run>-<label>.json, with
-    test account identifiers replaced by [account:<alias>] (decision 2026-12-02)."""
+    """Accessibility tree next to a Pass screenshot (brief section 8, gate 27): a11y/<case>-<run>-<platform>-<label>.json
+    with the capture time, platform and target, and test account identifiers replaced by [account:<alias>]
+    (decision 2026-12-02)."""
     from scripts import account_mask
     session = load_session(run_dir, platform, root)
     data, _, _, _ = account_mask.mask_tree(_snapshot(session, platform, target, runner), account_mask.load(root))
-    path = Path(run_dir) / "a11y" / (_case_name(session["run_id"], case, label) + ".json")
+    path = Path(run_dir) / "a11y" / (_case_name(session["run_id"], case, label, platform) + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_json_atomic(path, {"captured_at": iso(), "case_id": case, "label": label, "target": target, "tree": data})
+    write_json_atomic(path, {"captured_at": iso(), "case_id": case, "label": label, "platform": platform, "target": target,
+                             "build": (session.get("build") or {}).get("build"), "tree": data})
     return path
 
 
@@ -605,7 +607,7 @@ def record(run_dir: Path, platform: str, case: str, action: str, root: Path = RO
     """Recording with an absolute path in the run folder, so gesture telemetry never lands in the repo (section 11)."""
     session = load_session(run_dir, platform, root)
     name = agent_device_session(session["run_id"], platform, target_device)
-    target = (Path(run_dir) / "recordings" / (_case_name(session["run_id"], case, "recording") + ".mp4")).resolve()
+    target = (Path(run_dir) / "recordings" / (_case_name(session["run_id"], case, "recording", platform) + ".mp4")).resolve()
     argv = [AGENT_DEVICE, "record", "start", str(target), "--session", name] if action == "start" else \
         [AGENT_DEVICE, "record", "stop", "--session", name]
     proc = runner(argv, capture_output=True, text=True, timeout=180)

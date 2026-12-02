@@ -333,6 +333,14 @@
               ]
             },
             "description": "The case runs on these platforms one after another in this order (e.g. a change on one device seen on another), under one account"
+          },
+          "assert_texts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Visible texts or identifiers the expected result asserts; validate_evidence.py looks for them in the accessibility tree (gate 27)"
           }
         },
         "if": {
@@ -499,6 +507,63 @@
         "type": "string"
       },
       "description": "Case IDs in the order to execute (risk first)."
+    },
+    "retest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "parent_run_id",
+        "items"
+      ],
+      "description": "Retest mode (brief section 3): the parent run and the case rows retested; every other final row of the parent is imported by reference",
+      "properties": {
+        "parent_run_id": {
+          "type": "string",
+          "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}$"
+        },
+        "parent_dir": {
+          "type": "string",
+          "description": "Parent run folder relative to the artifact root"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "case",
+              "platform",
+              "reason"
+            ],
+            "properties": {
+              "case": {
+                "type": "string",
+                "pattern": "^L-[0-9a-f]{6,12}$"
+              },
+              "platform": {
+                "enum": [
+                  "ios",
+                  "android",
+                  "web",
+                  "api"
+                ]
+              },
+              "retest_of": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[A-Z][A-Z0-9_]*-[1-9][0-9]*$"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

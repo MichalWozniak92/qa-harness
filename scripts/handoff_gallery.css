@@ -1,0 +1,79 @@
+:root {
+  color-scheme: light;
+  --ink: #152c46;
+  --muted: #4e6074;
+  --border: #d8e1ec;
+  --paper: #fff;
+  --page: #f5f8fc;
+  --blue: #125bbb
+}
+* { box-sizing: border-box }
+html { scroll-behavior: smooth }
+body {
+  font: 16px/1.55 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--page);
+  max-width: 1360px;
+  margin: 32px auto;
+  padding: 0 24px;
+  overflow-wrap: anywhere
+}
+h1 { font-size: clamp(26px, 5vw, 40px); line-height: 1.15; margin: 8px 0 }
+h2 { font-size: 21px; line-height: 1.35; margin: 0 0 14px }
+h3 { font-size: 17px; line-height: 1.45; margin: 0 0 10px }
+p { margin: 10px 0 }
+a { color: var(--blue); text-underline-offset: 3px }
+a:focus-visible, video:focus-visible, summary:focus-visible { outline: 3px solid #a85500; outline-offset: 4px }
+.eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-weight: 700 }
+.page-name { font-size: 18px; font-weight: 600; color: var(--muted); margin: 0 0 8px }
+.meta, .muted, small { color: var(--muted) }
+.meta { font-size: 14px }
+small { display: block; font-size: 12px }
+nav { display: flex; gap: 8px 16px; flex-wrap: wrap; padding: 18px 0; border-bottom: 1px solid var(--border) }
+nav a { padding: 10px 14px }
+nav a[aria-current="page"] { background: var(--ink); color: #fff; border-radius: 8px }
+section { margin-top: 28px }
+.panel, .result-group { background: var(--paper); border: 1px solid var(--border); border-radius: 12px; padding: 20px }
+.result { background: #e8f0fb; border: 1px solid #bbcfea; border-radius: 14px; padding: 22px }
+.verdict { font-size: 22px; font-weight: 700 }
+.table-wrap { overflow-x: auto; background: var(--paper); border: 1px solid var(--border); border-radius: 10px }
+table { border-collapse: collapse; width: 100%; font-size: 14px }
+th, td { text-align: left; vertical-align: top; padding: 9px 11px; border-bottom: 1px solid var(--border) }
+th { background: #edf2f8; font-weight: 650; white-space: nowrap }
+tr:last-child td { border-bottom: 0 }
+.context { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 18px }
+dt { font-weight: 650; font-size: 13px; color: var(--muted) }
+dd { margin: 2px 0 12px }
+.badge { display: inline-block; white-space: nowrap; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 3px 9px; background: #e7ecf3; color: #33465d; text-decoration: none }
+.status-PASS { background: #daf1e4; color: #185536 }
+.status-FAIL { background: #fbe2e2; color: #8a2525 }
+.status-BLOCKED, .status-INCONCLUSIVE { background: #fff0cb; color: #6d4c0b }
+.status-NOT_RUN, .status-NOT_APPLICABLE { background: #e7ecf3; color: #33465d }
+.badge.mock { background: #fff5d9; color: #6d4c0b; border: 1px solid #e9cf8f }
+.badge.scope-warning { background: #fff0cb; color: #6d4c0b }
+.mock-note { background: #fff5d9; border-left: 4px solid #ae7600; border-radius: 4px; padding: 12px 16px; font-size: 14px; margin: 16px 0 }
+.missing { color: #8a2525; font-weight: 600 }
+.empty { background: var(--paper); padding: 16px 20px; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted) }
+.verbatim { white-space: pre-wrap }
+.risks li { margin: 8px 0 }
+.evidence { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start }
+.evidence img, .evidence video { display: block; width: 132px; height: 200px; object-fit: contain; background: #edf1f7; border: 1px solid var(--border); border-radius: 6px }
+.evidence .file { font-size: 13px }
+details > summary { cursor: pointer; color: var(--blue); font-weight: 600 }
+details dl { margin: 8px 0 0 }
+.markdown { white-space: pre-wrap; font: 14px/1.55 ui-monospace, monospace; background: var(--paper); border: 1px solid var(--border); border-radius: 10px; padding: 16px; max-height: 640px; overflow: auto }
+footer { border-top: 1px solid var(--border); margin-top: 36px; padding: 24px 0; font-size: 14px }
+:target { scroll-margin-top: 20px; outline: 2px solid var(--blue); outline-offset: 2px }
+@media (max-width: 760px) {
+  body { margin: 20px auto; padding: 0 16px }
+  nav { gap: 6px }
+  nav a { padding: 8px }
+  .panel, .result-group, .result { padding: 14px }
+  .evidence img, .evidence video { width: 108px; height: 164px }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
+@media print {
+  body { background: #fff; max-width: none }
+  nav { display: none }
+  tr, .result-group { break-inside: avoid }
+}

@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Facts for the daily summary (daily_digest.py, rule 42). A small JSON collected without a model from run folders, the retest queue and the named query daily_facts; qa.py daily sends it to Haiku and checks every bullet against it. Text fields carry no run IDs, case IDs, gate or rule numbers and no file names.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "date", "window", "language", "tickets", "retest_queue", "database"],
+  "$defs": {
+    "key": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*-[1-9][0-9]*$"},
+    "text": {"type": "string", "minLength": 1, "maxLength": 300},
+    "texts": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/text"}},
+    "count": {"type": "integer", "minimum": 0},
+    "status": {"enum": ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "NOT_APPLICABLE"]},
+    "nullableTimestamp": {"type": ["string", "null"], "format": "date-time"}
+  },
+  "properties": {
+    "schema_version": {"const": 1},
+    "date": {"type": "string", "format": "date"},
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "description": "From the previous working day 00:00 local time (Monday: from Friday) to the end of the day of the summary",
+      "properties": {
+        "start": {"type": "string", "format": "date-time"},
+        "end": {"type": "string", "format": "date-time"}
+      }
+    },
+    "language": {"type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$"},
+    "tickets": {
+      "type": "array",
+      "maxItems": 30,
+      "description": "One entry per task run worked on in the window, and per active or paused run (its open steps are today's work)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "mode", "run_status", "worked_in_window", "results", "executed_by", "defect_drafts",
+                     "testomat_changes", "automation_written", "analyses", "design_differences", "blockers",
+                     "open_questions", "open_steps", "waiting", "consents_granted"],
+        "properties": {
+          "key": {"$ref": "#/$defs/key"},
+          "mode": {"enum": ["lite", "full", "retest", "regression", "automation", "review", "static"]},
+          "run_status": {"enum": ["active", "paused", "stopped", "closed"]},
+          "worked_in_window": {"type": "boolean"},
+          "results": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN"],
+            "description": "Scenario results of the run so far (per case and platform)",
+            "properties": {
+              "PASS": {"$ref": "#/$defs/count"},
+              "FAIL": {"$ref": "#/$defs/count"},
+              "BLOCKED": {"$ref": "#/$defs/count"},
+              "INCONCLUSIVE": {"$ref": "#/$defs/count"},
+              "NOT_RUN": {"$ref": "#/$defs/count"},
+              "NOT_APPLICABLE": {"$ref": "#/$defs/count"}
+            }
+          },
+          "verdict": {"$ref": "#/$defs/status"},
+          "executed_by": {
+            "type": "object",
+            "description": "The Executed by split of the run's results",
+            "propertyNames": {"enum": ["agent", "maestro", "playwright", "api-framework", "tester"]},
+            "additionalProperties": {"$ref": "#/$defs/count"}
+          },
+          "defect_drafts": {"$ref": "#/$defs/texts"},
+          "testomat_changes": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["state", "items"],
+            "properties": {
+              "state": {"enum": ["none", "no_changes", "waiting_for_acceptance", "accepted"]},
+              "items": {"$ref": "#/$defs/count"}
+            }
+          },
+          "automation_written": {"$ref": "#/$defs/count"},
+          "analyses": {"$ref": "#/$defs/texts"},
+          "design_differences": {"$ref": "#/$defs/count"},
+          "blockers": {"$ref": "#/$defs/texts"},
+          "open_questions": {"$ref": "#/$defs/count"},
+          "open_steps": {"$ref": "#/$defs/texts"},
+          "waiting": {"$ref": "#/$defs/texts"},
+          "consents_granted": {"$ref": "#/$defs/texts"}
+        }
+      }
+    },
+    "runs_not_listed": {"$ref": "#/$defs/count"},
+    "retest_queue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "as_of", "items"],
+      "properties": {
+        "status": {"enum": ["ok", "no_statuses", "too_many", "unavailable"]},
+        "message": {"$ref": "#/$defs/text"},
+        "as_of": {"$ref": "#/$defs/nullableTimestamp"},
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "status", "priority", "basis"],
+            "properties": {
+              "key": {"$ref": "#/$defs/key"},
+              "status": {"type": "string"},
+              "priority": {"type": "string"},
+              "title": {"$ref": "#/$defs/text"},
+              "basis": {"enum": ["linked_run", "enrichment", "description"]}
+            }
+          }
+        }
+      }
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available"],
+      "properties": {
+        "available": {"type": "boolean"},
+        "as_of": {"$ref": "#/$defs/nullableTimestamp"},
+        "stale": {"type": "boolean"},
+        "sync": {"$ref": "#/$defs/text"},
+        "message": {"$ref": "#/$defs/text"},
+        "rows": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["fact", "priority", "issues"],
+            "properties": {
+              "fact": {"enum": ["defects_created", "defects_resolved", "retest_waiting", "defects_linked", "results_recorded"]},
+              "priority": {"type": "string"},
+              "issues": {"$ref": "#/$defs/count"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -174,6 +174,11 @@ def cmd_exec(args) -> int:
         result = exec_queue.finalize(run_dir, args.batch, args.subtype, args.reason, ROOT)
         _print({"result": f"{len(result['cleanup']['leftovers'])} leftovers" if result.get("kind") == "cleanup"
                 else f"{len(result['cases'])} cases"})
+    elif op == "drive":
+        from scripts import exec_drive
+        outcome = exec_drive.drive(run_dir, ROOT, minutes=args.minutes, wait_ms=args.wait_ms, platforms=args.platform)
+        print(exec_drive.render(outcome))
+        return 0 if outcome["stop"] == "queue_empty" else 3
     elif op == "quick-stop":
         found = exec_queue.quick_stop(run_dir, args.batch, ROOT)
         _print("\n".join(["GATE 18: a critical case failed; stop further batches and ask the tester:"] + found) if found
@@ -257,7 +262,7 @@ def cmd_collect(args) -> int:
         return 0
     summary = collect_artifacts.collect(run_dir, args.case, args.platform, args.start, args.end, args.status, ROOT,
                                         target=args.target)
-    _print({"summary": f"artifacts/{args.case}/collector-summary.json", "crash": summary["crash"],
+    _print({"summary": f"artifacts/{args.case}/{args.platform}/collector-summary.json", "crash": summary["crash"],
             "error_lines": len(summary["error_lines"]), "files": len(summary["files"]), "flows": summary["flows"].get("count", 0)})
     return 0
 
@@ -440,7 +445,7 @@ def register(sub) -> None:
             o.add_argument("--alias", required=True)
     s.set_defaults(handler=cmd_device)
 
-    s = sub.add_parser("exec", help="Execution queue: plan, next, order (gate 21), cleanup, maestro, skip, finalize, quick-stop")
+    s = sub.add_parser("exec", help="Execution queue: plan, next, order (gate 21), drive, cleanup, maestro, skip, finalize, quick-stop")
     ops = s.add_subparsers(dest="op", required=True)
     o = ops.add_parser("plan"); o.add_argument("run"); o.add_argument("--platform", action="append")
     o.add_argument("--repeat", action="append", help="L-x or L-x:<platform>: queue a case with a result again (kept in "
@@ -466,6 +471,9 @@ def register(sub) -> None:
     o = ops.add_parser("finalize"); o.add_argument("run"); o.add_argument("batch"); o.add_argument("--reason", required=True)
     o.add_argument("--subtype", default="batch_limit")
     o = ops.add_parser("quick-stop"); o.add_argument("run"); o.add_argument("batch")
+    o = ops.add_parser("drive", help="the dispatch loop as a script; returns only at a decision point (decision 2026-12-02)")
+    o.add_argument("run"); o.add_argument("--platform", action="append"); o.add_argument("--minutes", type=float, default=240)
+    o.add_argument("--wait-ms", type=int, default=540000)
     s.set_defaults(handler=cmd_exec)
 
     s = sub.add_parser("herdr", help="herdr panes: check, start, clear, prompt, wait-any, interrupt, close, notify, read")
@@ -514,14 +522,15 @@ def register(sub) -> None:
     s.add_argument("op", choices=["index", "diff", "propose"]); s.add_argument("run", nargs="?")
     s.set_defaults(handler=cmd_automation)
 
-    s = sub.add_parser("ledger", help="Execution ledger: summary | sync (rows stay unverified until build step 5)")
+    s = sub.add_parser("ledger", help="Execution ledger: summary | sync (rows are written after the final status, verified)")
     s.add_argument("op", choices=["summary", "sync"]); s.set_defaults(handler=cmd_ledger)
 
     s = sub.add_parser("manual", help="exec-manual pane script: guides the tester through their cases (no model)")
     s.add_argument("run"); s.add_argument("--batch", required=True); s.set_defaults(handler=cmd_manual)
 
-    s = sub.add_parser("mask-accounts", help="Mask test account identifiers in a run folder made before build 0.4.0 "
-                                             "(screenshots from their trees, text files, run-results.json)")
+    s = sub.add_parser("mask-accounts", help="Mask test account identifiers in a run folder: screenshots from their trees, "
+                                             "screenshots without a tree and recordings by OCR (removed when they cannot "
+                                             "be checked), text files, run-results.json")
     s.add_argument("run")
     s.set_defaults(handler=cmd_mask_accounts)
 

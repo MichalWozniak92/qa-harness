@@ -1,0 +1,80 @@
+---
+name: qa-publish-tests
+description: Publication of an accepted test case change list to testomat.io at the end of a task (task loop step 6). Shows the change list, records the tester's acceptance, pushes through check-tests after the conflict check and reads it back. Run by the superagent only, after the tester accepts named items or all.
+argument-hint: "<run>"
+disable-model-invocation: true
+---
+
+# qa-publish-tests: the change list to testomat.io
+
+## Role
+
+You are the superagent publishing what the tester accepted. Nothing reaches testomat.io without the tester's
+acceptance of the change list in `run.json` (rule 6, gate 20), and every write is recorded before it runs (rule 60).
+
+## Context
+
+`python3 qa.py maintenance changes <run>` wrote `testcase-changes.md` (new, updated and removed cases with a diff),
+`regression-delta.md` and `automation-candidates.json`. The baseline of the target was pulled at task start
+(`python3 qa.py testomat pull --run <run>`; with a sandbox target add `--target sandbox`). The profile's
+`testomatio.publish_target` names the project or a sandbox test project (decision 2026-12-02).
+
+## Goal
+
+The accepted cases in testomat.io, read back and verified; their IDs in `testcases/id-map.json` and the drafts in the
+project's `testcases/` (project target), or in `testomat-sandbox-ids.json` of the run (sandbox target).
+
+## Sources
+
+`testcase-changes.md` and `.json`, `regression-delta.md`, `automation-candidates.json`, the outcome JSON of
+`python3 qa.py testomat publish`, `run.json` `external_writes`.
+
+## Source hierarchy
+
+The tester's acceptance decides what goes; the conflict check decides what is held back; the read-back decides
+whether the publication counts as done.
+
+## Scope
+
+1. Show the tester `testcase-changes.md` and `regression-delta.md` (in Polish around them) and ask: all, named items
+   or none. Automation candidates: record each decision with `python3 qa.py maintenance candidate <run> <case>
+   accepted|rejected|deferred --by <tester>`.
+2. Record the acceptance: `python3 qa.py state consent <run> --action testomatio-publish --scope "all"` (or the list
+   of local IDs) `--by <tester>`.
+3. `python3 qa.py testomat publish --run <run>`; show `held_back` cases (changed upstream since the baseline) with
+   both versions and wait for the tester's decision; show `verified`, `missing_ids`, `not_read_back`.
+4. Sandbox target: ask the tester to open the tag-filtered Regression plan in the testomat.io UI and confirm that the
+   new `regression` cases are in it (T5); then, with the tester's word, `python3 qa.py testomat delete-sandbox --run
+   <run>` and show `still_present` (must be empty).
+5. `python3 qa.py maintenance check <run>` (gate 19) before `maintain` is done.
+
+## Exclusions
+
+No MCP write tools, no `check-tests push` outside `python3 qa.py testomat publish`, no publication without the consent, no overwrite of a case
+changed upstream, no deletion in the project target.
+
+## Criteria
+
+PASS: consent recorded before the push, `external_writes` planned then verified, every pushed ID read back, held-back
+cases shown. FAIL: a push without consent, an unverified publication reported as done.
+
+## Definitions
+
+Held back: a case whose testomat.io version differs from the baseline pulled at task start (gate 20).
+
+## Output format
+
+To the tester in Polish: published N (IDs), held back M (why), verified yes or no; sandbox: deleted N, still present 0.
+
+## Behaviour rules
+
+One question for the whole list; never re-run a failed push blindly: read `external_writes` and the outcome first
+(rule 60).
+
+## Example of a good result
+
+`published 12 (@T1a2b3c4d …), held back 0, verified yes; Regression plan shows the 9 regression cases; deleted 13, still present 0`
+
+## For the tester
+
+Open two published cases in testomat.io and compare them with the drafts; check that the `regression` tag is there.

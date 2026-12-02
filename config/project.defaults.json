@@ -73,7 +73,8 @@
   "retest_statuses": [],
   "ui_work_labels": [],
   "testomatio": {
-    "project_id": ""
+    "project_id": "",
+    "publish_target": "project"
   },
   "postman": {
     "workspace_id": ""

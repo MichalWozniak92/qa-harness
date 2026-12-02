@@ -4,6 +4,54 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.0 (2026-12-02, build step 5: Verifier and Reporter)
+
+- Evidence names carry the platform (`<case>-<run_id>-<platform>-<label>`, `scripts/evidence_names.py`) and the
+  collector writes `artifacts/<case>/<platform>/`: in the step 4 run two platforms running one case overwrote each
+  other's tree and screenshot; `prune` removes only its own platform's files.
+- `validate_evidence.py` (gate 27, `qa.py verify check`): capture time inside the case window, platform and build of the
+  tree, copies of other evidence by sha256 (run and ledger), asserted texts in the tree (quoted texts or the tree texts the
+  expected result names), a tree digest for the Verifier, passing JUnit of this run for automation, the tester's own
+  evidence, mock proof for Mocked FE, the collector summary of an execution FAIL (gate 9).
+- Verifier (`verifier` subagent, Sonnet, `qa-verify` skill with the pass gate reference): `qa.py verify order` writes its
+  order; its status proposal merges through `qa.py state` only when the script's rules hold (`scripts/verification.py`:
+  PASS refused by the evidence check, undecided PASS without a screenshot judgement, FAIL without the four interpretation
+  fields, final P0 PASS without an independent end-state check, final P1 PASS without an extra layer, status dictionary
+  requirements); the whole proposal is refused or merged. The executor merge writes no ledger row any more: a final status
+  appends a verified row with evidence hashes; `qa.py state verdict` computes the pass gate (gate 10) and writes the
+  `run_results` table.
+- Reporter (`reporter` subagent, Haiku, `qa-report` skill) writes the Jira comment draft from `config/qa-comment-template.md`
+  and defect drafts; `handoff_gallery.py` builds the four-page HTML report (`report-vNN/`: coverage, requirement and
+  extended results with "Executed by", open points with "Open risks" verbatim, known and accepted with risk acceptances);
+  `qa.py handoff-check` (gate 11) validates pages, evidence links, secrets and local paths, the comment draft and the
+  defect drafts; `create_handoff_demo.py` builds a synthetic report and a variant with missing evidence that fails.
+- Log triage role definition (`log-triage`, Haiku) for requests from the Verifier.
+- Retest mode: `qa.py retest start <run> --case L-x:<platform> [--of ...=KEY-n]` creates `retest_<parent>_<run_id>/` with
+  the parent's cases, imports the parent's other final rows by reference (`imported_from`), and marks each retested row
+  with `retest_of` (Jira defect) or `retest_parent` (`<parent>:<case>:<platform>`, decision 2026-12-02); `qa.py retest
+  queue` lists the tester's defects in `retest_statuses` with the run where each was found (`/myself` resolves the tester).
+- `qa.py defect link|suggest`: a filed defect's key on the result row, the attachment manifest and `defect_links`; matches
+  after a sync by title (FTS5) among the tester's defects created after the draft.
+- `qa.py exec drive`: the dispatch loop as a script (order, clear or start, prompt, wait, merge, passive checks, quick
+  stop), back to the superagent only at a decision point; every event in `orders/drive-log.jsonl` (decision 2026-12-02).
+- Passive checks of traffic and logs (`qa.py checks traffic|logs|run`): secrets and personal data in URLs and
+  parameters, plain HTTP, stack traces and server versions in responses, secrets and personal data in app logs, only for
+  the project's hosts and the app's processes, values masked, rejected findings suppressed, `passive-findings.md`.
+- Maintenance (`qa.py maintenance changes|candidate|check`, gate 19): `testcase-changes.md` with diffs, `regression-delta.md`,
+  automation candidates with the tester's decisions; `/qa-publish-tests` and `qa.py testomat publish` (gate 20): the
+  tester's acceptance, a conflict check against the task-start baseline, `check-tests push --update-ids`, a verifying
+  read, `testcases/id-map.json` and the drafts promoted; a sandbox target (`testomatio.publish_target: sandbox`, keychain
+  `qa-harness.<slug>.testomat-sandbox`) and `qa.py testomat delete-sandbox`.
+- Daily summary (`qa.py daily`, `/qa-daily`): facts by script (`daily_digest.py`, query `daily_facts`), three sections on
+  Haiku, every bullet checked against the facts (rule 42), a private copy in `runs/daily/`.
+- OCR masking (decision 2026-12-02): `scripts/ocr_vision.swift` (macOS Vision through `/usr/bin/swift`) masks test
+  account identifiers on screenshots without a tree, Maestro's screenshots and recordings (ffmpeg `drawbox`); the
+  collector checks the toolchain first; masking keeps modification times.
+- Critic eval (`scripts/eval_critic.py`, `evals/critic/cases.json`): a synthetic Verifier order with planted false
+  evidence; the Verifier must reject every decoy in all k attempts.
+- `doctor` lists the account's claude.ai connectors (rule 64); `swift` 6.4.2 pinned; `report_labels` and
+  `testomatio.publish_target` in the profile; gates 7-11, 16, 19, 20 and 27 reached (`implemented_through_step` 5).
+
 ## 0.4.1 (2026-12-02, tool updates)
 
 - agent-device 0.21.43 (from 0.21.42) and testomatio-mcp 3.3.0 (from 3.2.0), installed with the tester's consent after

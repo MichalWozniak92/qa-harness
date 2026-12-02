@@ -500,8 +500,9 @@ def render_order(order: dict) -> str:
     else:
         lines += ["## Outputs", "",
                   f"- Result: `{order['result_path']}` (config/exec-result.schema.json), written after every case and at the end.",
-                  "- Evidence: `screenshots/`, `a11y/`, `recordings/` named `<case>-<run_id>-<label>`; artifacts through "
-                  "`python3 qa.py collect`.", ""]
+                  "- Evidence: `screenshots/`, `a11y/`, `recordings/` named `<case>-<run_id>-<platform>-<label>` (the "
+                  "`python3 qa.py device` commands name them); artifacts through `python3 qa.py collect` into "
+                  "`artifacts/<case>/<platform>/`.", ""]
     lines += ["## Permissions", "", PERMISSIONS, ""]
     limits = order["limits"]
     lines += ["## Limits", "",

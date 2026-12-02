@@ -61,8 +61,9 @@ def run(run_dir: Path, case_id: str, platform: str, prefix: bool = False, root: 
         session = dict(session, build=dict(sim["build"], app_id=session["build"]["app_id"]))
     label = "prefix" if prefix else "full"
     stamp = time.strftime("%H%M%S")
-    junit = run_dir / "junit" / f"{case_id}-{session['run_id']}-{label}-{stamp}.xml"
-    debug = run_dir / "artifacts" / case_id / f"maestro-{label}-{stamp}"
+    from scripts import evidence_names
+    junit = run_dir / "junit" / (evidence_names.stem(case_id, session["run_id"], platform, f"{label}-{stamp}") + ".xml")
+    debug = evidence_names.artifacts_dir(run_dir, case_id, platform) / f"maestro-{label}-{stamp}"
     junit.parent.mkdir(parents=True, exist_ok=True)
     debug.mkdir(parents=True, exist_ok=True)
     # One driver at a time on a device (brief section 8): end the agent-device session first; the executor opens it

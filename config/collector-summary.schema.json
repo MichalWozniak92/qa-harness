@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "artifacts/<case>/collector-summary.json: what collect_artifacts.py gathered for one case and window (brief section 8). Roles read this summary, never the raw files.",
+  "title": "artifacts/<case>/<platform>/collector-summary.json: what collect_artifacts.py gathered for one case and window (brief section 8). Roles read this summary, never the raw files.",
   "type": "object",
   "additionalProperties": false,
   "required": [

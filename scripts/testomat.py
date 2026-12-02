@@ -22,9 +22,20 @@ CHECK_TESTS = "check-tests@0.22.2"
 TEST_ID = re.compile(r"^id:\s*(@T[0-9a-f]{8})\s*$", re.M)
 
 
-def credentials(data: dict, runner=None) -> tuple[str, str]:
+def service(data: dict, target: str = "project") -> str:
+    """Keychain service of a testomat.io target: the project, or the sandbox test project the profile names for
+    publication (`testomatio.publish_target: sandbox`, decision 2026-12-02); both stay in the project's namespace."""
+    return "testomat-sandbox" if target == "sandbox" else "testomat"
+
+
+def publish_target(data: dict) -> str:
+    return (data.get("testomatio") or {}).get("publish_target") or "project"
+
+
+def credentials(data: dict, runner=None, target: str = "project") -> tuple[str, str]:
     kwargs = {"runner": runner} if runner else {}
-    return keychain.read_account(data, "testomat", **kwargs), keychain.read_secret(data, "testomat", **kwargs)
+    name = service(data, target)
+    return keychain.read_account(data, name, **kwargs), keychain.read_secret(data, name, **kwargs)
 
 
 def api_error(result: dict) -> str | None:
@@ -39,19 +50,20 @@ def api_error(result: dict) -> str | None:
     return None
 
 
-def mcp(data: dict, tools: str = "read", popen=None, runner=None) -> StdioClient:
+def mcp(data: dict, tools: str = "read", popen=None, runner=None, target: str = "project") -> StdioClient:
     """MCP client with TESTOMATIO_TOOLS=read|core|full; the superagent's .mcp.json uses read only."""
     if tools not in {"read", "core", "full"}:
         raise HarnessError("tools must be read, core or full")
-    project, token = credentials(data, runner)
+    project, token = credentials(data, runner, target)
     env = {"TESTOMATIO_PROJECT_ID": project, "TESTOMATIO_PROJECT_TOKEN": token, "TESTOMATIO_TOOLS": tools}
     kwargs = {"popen": popen} if popen else {}
     return StdioClient(["npx", "-y", MCP_PACKAGE], env=env, timeout=90, **kwargs)
 
 
-def check_tests(data: dict, args: list[str], cwd: Path, runner=subprocess.run, cred_runner=None, timeout: int = 600) -> dict:
+def check_tests(data: dict, args: list[str], cwd: Path, runner=subprocess.run, cred_runner=None, timeout: int = 600,
+                target: str = "project") -> dict:
     """Run check-tests with TESTOMATIO in the child environment only; the key is masked in the output."""
-    project, token = credentials(data, cred_runner)
+    project, token = credentials(data, cred_runner, target)
     import os
     env = dict(os.environ, TESTOMATIO=token)
     proc = runner(["npx", "-y", CHECK_TESTS, *args], cwd=str(cwd), env=env, capture_output=True, text=True, timeout=timeout)
@@ -59,10 +71,11 @@ def check_tests(data: dict, args: list[str], cwd: Path, runner=subprocess.run, c
     return {"returncode": proc.returncode, "stdout": mask(proc.stdout), "stderr": mask(proc.stderr), "project": project}
 
 
-def pull(data: dict, target: Path, suite_ids: list[str] | None = None, runner=subprocess.run, cred_runner=None) -> dict:
+def pull(data: dict, target: Path, suite_ids: list[str] | None = None, runner=subprocess.run, cred_runner=None,
+         where: str = "project") -> dict:
     target.mkdir(parents=True, exist_ok=True)
     args = ["pull", "-d", str(target), "--force"] + (["--suite-ids", ",".join(suite_ids)] if suite_ids else [])
-    result = check_tests(data, args, target, runner, cred_runner)
+    result = check_tests(data, args, target, runner, cred_runner, target=where)
     if result["returncode"] != 0:
         raise HarnessError("check-tests pull failed: " + (result["stderr"] or result["stdout"])[-400:])
     return result
@@ -106,14 +119,17 @@ def id_map(root: Path) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`pull --run <run>`: baseline of existing cases at task start; `conflicts --run <run> --ids @T..`: fresh pull
-    before publication and the list of cases changed upstream (gate 20). Reads only."""
+    """`pull --run <run>`: baseline of existing cases at task start (of the publication target with `--target`);
+    `conflicts --run <run> --ids @T..`: fresh pull and the cases changed upstream (gate 20); `publish --run <run>`: the
+    accepted change list, after the tester's consent (scripts/testomat_publish.py); `delete-sandbox --run <run>`: remove
+    what the run published to the sandbox test project."""
     import argparse
     import sys
     from scripts import profile as profile_mod
     from scripts.common import ROOT
     parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("op", choices=["pull", "conflicts"])
+    parser.add_argument("op", choices=["pull", "conflicts", "publish", "delete-sandbox"])
+    parser.add_argument("--target", choices=["project", "sandbox"], default="project")
     parser.add_argument("--run", required=True)
     parser.add_argument("--suite-ids")
     parser.add_argument("--ids", nargs="*", default=[])
@@ -122,8 +138,14 @@ def main(argv: list[str] | None = None) -> int:
         data = profile_mod.load(ROOT)
         run = Path(args.run)
         suites = args.suite_ids.split(",") if args.suite_ids else None
+        if args.op in {"publish", "delete-sandbox"}:
+            from scripts import run_folder, testomat_publish
+            run_dir = run_folder.resolve_run(ROOT, args.run)
+            outcome = testomat_publish.publish(run_dir, ROOT) if args.op == "publish" else testomat_publish.delete_sandbox(run_dir, ROOT)
+            print(json.dumps(outcome, indent=2, ensure_ascii=False))
+            return 0 if outcome.get("verified", True) and not outcome.get("still_present") else 3
         if args.op == "pull":
-            pull(data, run / "testomat-baseline", suites)
+            pull(data, run / "testomat-baseline", suites, where=args.target)
             print(json.dumps({"baseline": str(run / "testomat-baseline"), "tests": len(index_pulled(run / "testomat-baseline"))}))
         else:
             pull(data, run / "testomat-fresh", suites)
