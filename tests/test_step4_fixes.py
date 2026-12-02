@@ -400,3 +400,17 @@ def test_the_api_key_reports_a_refused_setup(exec_run, deployed, monkeypatch):
     monkeypatch.setattr(api_run, "check", lambda *a, **k: (_ for _ in ()).throw(HarnessError("The api module is off")))
     with pytest.raises(HarnessError, match="api module is off"):
         manual_run._api_setup(exec_run, "L-aaaa04", "android", deployed, None)
+
+
+# --- 9. one-time codes: a fresh code, typed slowly, checked before submitting ----------------------------
+
+def test_sign_in_procedure_asks_for_a_fresh_code():
+    root = Path(__file__).resolve().parents[1]
+    auth = (root / ".claude/skills/qa-exec-mobile/references/auth.md").read_text()
+    for phrase in ["note the time", "request the code in the app", "received after the noted time", "up to 2 minutes",
+                   "--delay-ms", "holds every digit before you submit", "the code goes only into the app's field"]:
+        assert phrase in auth, phrase
+    from scripts import exec_queue
+    steps = exec_queue._cleanup_steps({"platform": "android", "proxy": {}, "cleanup_items": {
+        "settings": [], "accounts": [{"before": "customer A", "after": "customer B"}], "api_restores": []}})
+    assert any("request a new code first" in s and "references/auth.md step 3" in s for s in steps)

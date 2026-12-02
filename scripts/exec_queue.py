@@ -569,8 +569,9 @@ def _cleanup_steps(order: dict) -> list[str]:
         else:
             steps.append(f"Account{where}: switched from {entry['before']} to {entry.get('after')} and not switched back. Sign "
                          f"{entry['before']} in as in qa-exec-mobile step 2 (`python3 qa.py device account <run> --platform "
-                         f"{platform} --alias \"{entry['before']}\"`, one attempt, the code from the newest message of the test "
-                         f"mailbox app on the device), check the account in the app, then `python3 qa.py device note <run> "
+                         f"{platform} --alias \"{entry['before']}\"`, one attempt; request a new code first and use only a "
+                         "mailbox message received after the request, typed with a delay between keys: references/auth.md "
+                         f"step 3), check the account in the app, then `python3 qa.py device note <run> "
                          f"--platform {platform} --key account --restored{flag}`.")
     for entry in items["api_restores"]:
         text = (f"API restore of {entry['account']} (its state before the run's first write): with {entry['account']} "

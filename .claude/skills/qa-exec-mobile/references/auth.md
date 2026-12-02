@@ -28,9 +28,17 @@ or `device record` while you switch.
    as signed in before the run. The registry file `config/test-accounts.local.json` is closed to executors.
 2. Note which account the app shows now: when it is the identifier of another run account (check it with `device
    account` for that alias), that alias is the account before; any other account is `unknown`.
-3. Sign out in the app (only for this switch) and sign in once with the identifier. When the app sends a one-time code,
-   open the test mailbox app on the same device, read the code from the newest message and go back to the app. Open
-   no other message, folder or app. A password or any other MFA is `human_auth_required`.
+3. Sign out in the app (only for this switch) and sign in once with the identifier. When the app asks for a one-time
+   code (still one attempt):
+   - note the time (`date -u +%Y-%m-%dT%H:%M:%SZ`), then request the code in the app ("Send me a code" or its resend);
+     the newest message before that time holds the code of an earlier sign-in and fails ("Failed to verify email code");
+   - open the test mailbox app on the same device and use only a message received after the noted time; refresh and wait
+     for it up to 2 minutes, then stop with BLOCKED "sign in <alias> on <device>" (no code arrived);
+   - back in the app tap the first code box, wait until the keyboard is open, then type the digits with a delay between
+     keys (`agent-device type ... --delay-ms 400`): typing while the keyboard opens loses the first digits;
+   - check in the snapshot that the field holds every digit before you submit;
+   - the code goes only into the app's field: never into results, notes, carry_over or any other file.
+   Open no other message, folder or app. A password or any other MFA is `human_auth_required`.
 4. `python3 qa.py device note <run> --platform <platform> --key account --before "<alias before>" --after "<alias>"`
    (`--target simulator` for the simulator).
 5. Check the account and role once (gate 31). A failed attempt: the dependent cases are BLOCKED with "sign in <alias>

@@ -55,6 +55,9 @@ needs the tester's consent (`--allow-major`).
 - `postman traffic` skips the proxy tunnel (`CONNECT`) and entries without an HTTP method or a request path.
 - The tester's cases with an API setup: the exec-manual order marks them (`api_setup`) and says what the setup needs;
   `a` in the exec-manual pane runs `qa.py api setup` for the shown case and prints PASS or BLOCKED with the unblock.
+- One-time code sign-in: note the time, request a new code, use only a mailbox message received after it (up to 2
+  minutes), type into the first code box with a delay between keys and check every digit before submitting
+  (`references/auth.md` step 3; cleanup orders point to it).
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

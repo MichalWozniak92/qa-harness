@@ -209,7 +209,7 @@ the decision log follow.
   team (`AGENT_DEVICE_IOS_TEAM_ID`, `AGENT_DEVICE_IOS_BUNDLE_ID`, step 0 C2). `python3 qa.py device health` checks it.
 - Test accounts: one per phone when both platforms change the same kind of account data. Executors switch accounts
   themselves (decision 2026-12-02): one sign-in with the identifier from `python3 qa.py device account`, a one-time code
-  read from the newest message of the test mailbox app on the same device, the account before the run signed back in at
+  requested at that moment and read from a newer message of the test mailbox app on the same device, the account before the run signed back in at
   cleanup. Keep that mailbox app signed in on each test device; a password or any other MFA stays yours (rule 9). The
   simulator needs its own sign-in once after the harness installs its build: on Xcode 27 the simulator window is in `Xcode.app/Contents/Applications/DeviceHub.app` (there is no
   Simulator.app).
