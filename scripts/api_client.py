@@ -94,14 +94,14 @@ class ApiClient:
             status, text, got = err.code, err.read().decode("utf-8", "replace"), dict(err.headers or {})
         response = Response(status, got, text, int((time.time() - started) * 1000))
         if method in WRITE_METHODS:
-            self._log_write(method, path, status)
+            self._log_write(method, path, status, body)
         return response
 
-    def _log_write(self, method: str, path: str, status: int) -> None:
+    def _log_write(self, method: str, path: str, status: int, body=None) -> None:
         if self.run_dir is None:
             return
         line = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "case": self.case, "method": method,
-                "path": path.split("?")[0], "status": status}
+                "path": path.split("?")[0], "status": status, "fields": written_fields(body)}
         with (Path(self.run_dir) / "api-writes.jsonl").open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(line) + "\n")
 
@@ -119,6 +119,21 @@ class ApiClient:
 
     def delete(self, path: str, **kwargs) -> Response:
         return self.request("DELETE", path, **kwargs)
+
+
+def written_fields(body) -> dict:
+    """Top-level scalar fields of a write body: the project's state fields (`QA_API_STATE_FIELDS`) when it lists them,
+    else every scalar field; never a redacted key; identifiers and codes masked (decision 2026-12-02)."""
+    if not isinstance(body, dict):
+        return {}
+    wanted = json.loads(os.environ.get("QA_API_STATE_FIELDS") or "[]")
+    keys = json.loads(os.environ.get("QA_API_REDACT_KEYS") or "[]") or ["password", "token", "secret", "authorization"]
+    pattern = re.compile("|".join(re.escape(k) for k in keys), re.I)
+    fields = {k: v for k, v in body.items() if isinstance(v, (bool, int, float, str, type(None))) and not pattern.search(k)
+              and (not wanted or k in wanted)}
+    from scripts import account_mask
+    text, _ = account_mask.mask_secrets(json.dumps(fields), account_mask.load())
+    return json.loads(text)
 
 
 def redact(value, keys: list[str]):

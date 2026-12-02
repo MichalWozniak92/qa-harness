@@ -48,6 +48,10 @@ needs the tester's consent (`--allow-major`).
   simulator batches gets its setup, and a target whose setup a cleanup undid gets it again.
 - `api restore` (and `api run`) without `--platform` take the platform whose run account the alias is; with none or
   several they refuse and name `--platform` (the request went without its platform headers and got HTTP 400).
+- An API restore record lists the values it wrote (`restored`, field to value, `api.state_fields` when the profile
+  lists them, masked); every API write logs its scalar fields. `device note --account <alias> [--field <api field>]`
+  marks an account-level setting; `device release` counts such a note as restored by a later passed API restore of
+  that account and lists it under `cleanup.info` with the restored value next to the note's before.
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

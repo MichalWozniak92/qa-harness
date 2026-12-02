@@ -150,7 +150,8 @@ For expected results only the requirements registry (rule 58).
    <run> <batch>`, `herdr clear` (or `herdr start`), `herdr prompt`, `herdr wait-any --role exec-<p>`, `state merge`
    (no case status changes; leftovers land on the batch), then `api restore` for anything still open. Then `python3
    qa.py device release <run> --platform <p>` (restores conditions and what scripts set, shuts down a simulator the run
-   booted, lists what is left), account restores through the API (`python3 qa.py api restore <run> --account "<alias>"
+   booted, lists what is left; account-level notes that a later passed API restore covered are listed under `info` with
+   the restored value next to the note's value before, not as leftovers), account restores through the API (`python3 qa.py api restore <run> --account "<alias>"
    --platform <p>` for every account a setup wrote to), `python3 qa.py herdr close <run>`,
    `python3 qa.py cleanup-check <run>` (gate 12: proxy, settings, devices, panes, Proxyman `qa-` rules, created records;
    leftovers go to the tester as a list), `python3 qa.py state step <run> close --status done`. Propose `/rename` and

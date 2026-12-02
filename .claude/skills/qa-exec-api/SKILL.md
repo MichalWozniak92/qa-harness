@@ -43,6 +43,8 @@ the Postman collection, then a probe. A probe shows field names and shapes; it n
      GET that confirms the start state. Only methods listed under Permissions.
    - `restore` (one per account): put back the state saved before the run's first write to that account. Write the
      restore test before any setup test of that account runs: the first setup saves `<account>-before-run` once.
+     Write through the `api` client with a JSON body of the state fields: the restore record lists the values it wrote
+     (`restored`), and `device release` shows them next to the device notes it covers.
    - `api` cases: the case's steps as requests, its expected result as assertions.
 4. Check each test: `python3 qa.py api run <run> automation/api/<file> --dry-run` (collect only, no request). Fix what
    it reports; after two failed attempts mark the test `failed` with the reason.

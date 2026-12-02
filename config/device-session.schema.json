@@ -353,6 +353,17 @@
               "simulator"
             ],
             "description": "iOS: the phone or the simulator of the session (default phone)"
+          },
+          "account": {
+            "type": "string",
+            "description": "Account alias of an account-level setting (stored for the account by the API): a later passed API restore of that account covers it at release"
+          },
+          "field": {
+            "type": "string",
+            "description": "The API field of the setting (api.state_fields), to compare its value before the run with the restored one"
+          },
+          "restored_by": {
+            "type": "string"
           }
         }
       }
@@ -387,6 +398,13 @@
           "items": {
             "type": "string"
           }
+        },
+        "info": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Notes covered by an API restore, with the restored value next to the value before the run"
         }
       }
     },

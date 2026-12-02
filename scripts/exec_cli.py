@@ -100,7 +100,7 @@ def cmd_device(args) -> int:
         _print(devices.account(run_dir, platform, args.alias, ROOT))
     elif op == "note":
         _print(devices.note(run_dir, platform, args.key, args.before, args.after, args.by, args.restored, args.text or "", ROOT,
-                            target))
+                            target, account=args.account, field=args.field))
     elif op == "proxy":
         if args.action == "set":
             _print(proxy_ctl.set_proxy(run_dir, platform, ROOT, force=args.force))
@@ -432,6 +432,8 @@ def register(sub) -> None:
             o.add_argument("--key", required=True); o.add_argument("--before"); o.add_argument("--after")
             o.add_argument("--by", default="executor", choices=["script", "executor", "tester"])
             o.add_argument("--restored", action="store_true"); o.add_argument("--text")
+            o.add_argument("--account", help="alias of the account an account-level setting belongs to (an API restore covers it)")
+            o.add_argument("--field", help="the setting's API field (api.state_fields)")
         elif name == "proxy-confirm":
             o.add_argument("--before"); o.add_argument("--after"); o.add_argument("--restored", action="store_true")
         elif name == "account":

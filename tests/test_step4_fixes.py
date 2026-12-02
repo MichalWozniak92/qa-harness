@@ -258,3 +258,65 @@ def test_restore_takes_the_platform_of_the_run_account(deployed, api_run_dir):
         api_run.resolve_platform(run_json, {"api": API_PROFILE}, None, None)
     assert api_run.resolve_platform(run_json, {"api": {}}, None, None) is None  # no platform headers: nothing to add
     assert api_run.resolve_platform(run_json, {"api": API_PROFILE}, "customer B", "ios") == "ios"
+
+
+# --- 6. restore records list what they wrote; release counts notes the restore covered -----------------------
+
+def test_restore_record_lists_the_written_fields(deployed, api_run_dir, monkeypatch):
+    from scripts import api_client
+    run = api_run_dir
+    monkeypatch.setenv("QA_API_STATE_FIELDS", json.dumps(["orderUpdates", "promotions"]))
+    monkeypatch.setenv("QA_API_REDACT_KEYS", json.dumps(["token"]))
+    assert api_client.written_fields({"orderUpdates": True, "promotions": False, "other": 1, "nested": {"a": 1}}) == \
+        {"orderUpdates": True, "promotions": False}
+    monkeypatch.setenv("QA_API_STATE_FIELDS", "[]")
+    from scripts import account_mask
+    load = account_mask.load
+    monkeypatch.setattr(account_mask, "load", lambda root=None: load(deployed))  # the pytest process reads its own root
+    assert api_client.written_fields({"orderUpdates": True, "refreshToken": "x", "nested": {}, "note": "a@example.com"}) == \
+        {"orderUpdates": True, "note": "[account:customer A]"} and api_client.written_fields(["x"]) == {}
+
+    class WritingPytest(FakePytest):
+        def __call__(self, argv, **kwargs):
+            out = super().__call__(argv, **kwargs)
+            with (Path(self.env["QA_RUN_DIR"]) / "api-writes.jsonl").open("a") as handle:
+                handle.write(json.dumps({"method": "PATCH", "path": "/v1/me/notifications", "status": 204,
+                                         "fields": {"orderUpdates": True, "promotions": True}}) + "\n")
+            return out
+    state.assign_account(run, "android", "customer A", deployed)
+    state.add_consent(run, "api-write:PATCH", "PATCH /v1/me/notifications on staging for customer A", "Tester", root=deployed)
+    _prepare(run, "test_restore_customer_a.py")
+    mcp = FakeMCP(har=har(entry(token=jwt(time.time() + 600), channel="app-android")))
+    result = api_run.restore(run, "customer A", None, deployed, WritingPytest(), mcp)
+    assert result["restored"] == {"orderUpdates": True, "promotions": True}
+    assert json.loads((run / result["record"]).read_text())["restored"] == result["restored"]
+
+
+def test_release_counts_account_notes_a_later_restore_covered(exec_run, deployed):
+    from exec_fakes import FakeDevice
+    from scripts import devices
+    run = exec_run
+    devices.reserve(run, "android", None, deployed, FakeDevice())
+    devices.note(run, "android", "notifications:order_updates", "off", "on", account="customer A", field="orderUpdates", root=deployed)
+    devices.note(run, "android", "notifications:promotions", "off", "on", account="customer A", field="promotions", root=deployed)
+    devices.note(run, "android", "notifications:digest", "on", "off", account="customer A", root=deployed)
+    devices.note(run, "android", "debug_switch", "off", "on", root=deployed)
+    devices.note(run, "android", "notifications:other", "on", "off", account="customer B", root=deployed)
+    (run / "state-checks").mkdir(exist_ok=True)
+    write_json(run / "state-checks/api-android-restore-customer_a.json", {
+        "kind": "restore", "account": "customer A", "status": "PASS", "checked_at": "2999-01-01T00:00:00Z",
+        "record": "state-checks/api-android-restore-customer_a.json", "restored": {"orderUpdates": True, "promotions": False}})
+    write_json(run / "state-checks/api-ios-restore-customer_b.json", {"kind": "restore", "account": "customer B", "status": "BLOCKED",
+                                                                      "checked_at": "2999-01-01T00:00:00Z"})
+    session = devices.release(run, "android", deployed, FakeDevice())
+    cleanup = session["cleanup"]
+    assert cleanup["status"] == "incomplete" and not session["released_at"]
+    assert [l.split(":")[0] for l in cleanup["leftovers"]] == ["debug_switch", "notifications"]  # B was not restored
+    assert "notifications:other" in cleanup["leftovers"][1]
+    order, promo, digest = cleanup["info"]
+    assert "before 'off', restored orderUpdates=true (the note's before was an intermediate value" in order
+    assert "before 'off', restored promotions=false" in promo and "intermediate" not in promo
+    assert "restored orderUpdates=true, promotions=false" in digest
+    entries = {e["key"]: e for e in devices.load_session(run, "android", deployed)["settings"]}
+    assert entries["notifications:order_updates"]["restored"] and entries["notifications:order_updates"]["restored_by"].startswith("API restore")
+    assert not entries["notifications:other"]["restored"]

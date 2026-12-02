@@ -106,6 +106,8 @@ expectation (rule 63).
      --type <type> --case <id> --state created --id <app id>` with the marker `qa-<run_id>` in a free-text field when
      the app allows it (rule 60). An account preference or debug switch: `python3 qa.py device note <run> --platform
      <platform> --key <name> --before <v> --after <v>`, and restore it before the batch ends unless the next case needs it.
+     A setting stored for the account (on the server) also gets `--account "<alias>"` and, when you know it, `--field
+     <API field>`: a later passed API restore of that account covers the note at release.
    - `python3 qa.py collect <run> --case <id> --platform <platform> --start <start> --end <end> --status <status>`
      (`--target simulator` for a case on the simulator). On
      FAIL read `artifacts/<id>/collector-summary.json` (crash, app frames, error lines), never the raw logs.

@@ -557,6 +557,10 @@
         "openapi": {
           "type": "string",
           "description": "Path of the OpenAPI document in the harness folder (e.g. docs/source/openapi.json)"
+        },
+        "state_fields": {
+          "$ref": "#/$defs/stringList",
+          "description": "API fields that hold account state (e.g. notification switches): writes record their values, and an API restore record lists what it restored"
         }
       }
     },

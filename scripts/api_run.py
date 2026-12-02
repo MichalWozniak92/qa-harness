@@ -171,7 +171,7 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
                QA_API_TOKEN=borrowed["token"], QA_API_WRITES=json.dumps(writes), QA_RUN_DIR=str(run_dir), QA_CASE=case or "",
                QA_PLATFORM=platform or "", QA_ACCOUNT=result["account"] or "", QA_UI_STEP_AT=ui_step_at or iso(),
                QA_API_REDACT_KEYS=json.dumps(api.get("redact_keys") or []), QA_FLOW_HEADERS=json.dumps(flow_headers),
-               QA_TOKEN_SUBJECT=borrowed["subject"])
+               QA_TOKEN_SUBJECT=borrowed["subject"], QA_API_STATE_FIELDS=json.dumps(api.get("state_fields") or []))
     key = f"api:{label}:{int(time.time())}"
     if writes and kind in {"setup", "restore", "api"}:
         state.external_write(run_dir, key, "app", f"API {kind} through {result['test']}", environment or "", root=root)
@@ -195,6 +195,8 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
                   errors=counts["errors"], messages=[_mask(m, [borrowed["token"]]) for m in counts["messages"]],
                   token_subject=borrowed["subject"], token_seconds_left=borrowed["seconds_left"], writes=written,
                   output_tail=[line for line in output.splitlines() if line.strip()][-6:])
+    if kind == "restore":  # what the restore wrote, field by field (settings, never identifiers)
+        result["restored"] = {k: v for w in written if 200 <= int(w.get("status") or 0) < 300 for k, v in (w.get("fields") or {}).items()}
     if status == "BLOCKED" and all_skipped:
         skip = next((m for m in counts["skips"] if m), "the test was skipped")
         result.update(reason=f"the test was skipped: {skip}"[:300],

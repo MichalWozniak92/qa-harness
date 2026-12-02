@@ -383,11 +383,14 @@ def _without_secrets(value: str | None, root: Path) -> str | None:
 
 
 def note(run_dir: Path, platform: str, key: str, before: str | None, after: str | None, by: str = "executor",
-         restored: bool = False, text: str = "", root: Path = ROOT, target: str = "phone") -> dict:
+         restored: bool = False, text: str = "", root: Path = ROOT, target: str = "phone", account: str | None = None,
+         field: str | None = None) -> dict:
     """Record a setting the run changed (debug menu switch, OS setting, device condition) or its restoration (rule 14).
     On iOS `target` tells the phone from the simulator of the same session. Values are free text: a test account
-    identifier becomes its alias, also inside a longer value, and a one-time code becomes [code] (decision 2026-12-02)."""
-    before, after, text = (_without_secrets(v, root) for v in (before, after, text))
+    identifier becomes its alias, also inside a longer value, and a one-time code becomes [code] (decision 2026-12-02).
+    An account-level setting (stored for the account by the API) carries `account` (alias) and, when known, its API
+    `field`: a passed API restore of that account after the note covers it at release."""
+    before, after, text, account = (_without_secrets(v, root) for v in (before, after, text, account))
     session = load_session(run_dir, platform, root)
     entry = next((s for s in session["settings"] if s["key"] == key and not s["restored"]
                   and s.get("target", "phone") == target), None)
@@ -397,6 +400,7 @@ def note(run_dir: Path, platform: str, key: str, before: str | None, after: str 
         entry = {"key": key, "before": before, "after": after, "restored": False, "by": by, "at": iso(), "restored_at": None}
         if target != "phone":
             entry["target"] = target
+        entry.update({k: v for k, v in (("account", account), ("field", field)) if v})
         session["settings"].append(entry)
     elif not restored and after is not None:
         entry.update(after=after, by=by, at=iso())  # a later change of the same key: keep the first "before"
@@ -612,6 +616,51 @@ def record(run_dir: Path, platform: str, case: str, action: str, root: Path = RO
 
 # --- release (gate 12) ---------------------------------------------------------------------------
 
+TRUE_WORDS, FALSE_WORDS = {"on", "true", "1", "yes", "enabled"}, {"off", "false", "0", "no", "disabled"}
+
+
+def _same_value(a, b) -> bool:
+    def norm(v):
+        text = str(v).strip().lower()
+        return "true" if text in TRUE_WORDS else "false" if text in FALSE_WORDS else text
+    return norm(a) == norm(b)
+
+
+def covered_by_api_restore(run_dir: Path, session: dict) -> list[str]:
+    """Account-level notes (`account` set) that a passed API restore of that account after the note put back: marked
+    restored, each with an information line showing the restored value next to the note's value before (step 4 demo:
+    release refused on notes the restore had covered, and nobody could see the restored values)."""
+    folder = Path(run_dir) / "state-checks"
+    records = []
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            record = read_json(path)
+        except (OSError, ValueError):
+            continue
+        if record.get("kind") == "restore" and record.get("status") == "PASS" and record.get("account"):
+            records.append(dict(record, record=record.get("record") or f"state-checks/{path.name}"))
+    info = []
+    for entry in session.get("settings", []):
+        if entry.get("restored") or not entry.get("account"):
+            continue
+        later = [r for r in records if r["account"] == entry["account"] and (r.get("checked_at") or "") >= (entry.get("at") or "")]
+        if not later:
+            continue
+        record = max(later, key=lambda r: r.get("checked_at") or "")
+        values = record.get("restored") or {}
+        entry.update(restored=True, restored_at=record.get("checked_at"), restored_by=f"API restore {record['record']}")
+        if entry.get("field") and entry["field"] in values:
+            shown = f"{entry['field']}={json.dumps(values[entry['field']])}"
+            differs = not _same_value(entry.get("before"), values[entry["field"]])
+        else:
+            shown = ", ".join(f"{k}={json.dumps(v)}" for k, v in values.items()) or "values not recorded"
+            differs = False
+        info.append(f"{entry['key']}: restored by the API restore of {entry['account']} ({record['record']}); before "
+                    f"{entry.get('before')!r}, restored {shown}"
+                    + (" (the note's before was an intermediate value, not the state before the run)" if differs else ""))
+    return info
+
+
 def release(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.run, force: bool = False) -> dict:
     """Restore what scripts changed, list what still needs the executor or the tester, unlock the device."""
     from scripts import device_conditions, proxy_ctl, state
@@ -630,12 +679,15 @@ def release(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.r
     session = load_session(run_dir, platform, root)
     if proxy_left:
         leftovers.append(proxy_left)
+    info = covered_by_api_restore(run_dir, session)
+    if info:
+        save_session(run_dir, platform, session, root)
     for entry in session["settings"]:
         if not entry["restored"] and not entry["key"].startswith("condition:"):
             where = f" on the {entry['target']}" if entry.get("target") else ""
             leftovers.append(f"{entry['key']}{where}: restore {entry['before']!r} (changed by {entry['by']} to {entry['after']!r})")
     if leftovers and not force:
-        session["cleanup"] = {"status": "incomplete", "at": iso(), "leftovers": leftovers}
+        session["cleanup"] = {"status": "incomplete", "at": iso(), "leftovers": leftovers, "info": info}
         save_session(run_dir, platform, session, root)
         return session
     sim = session.get("simulator")
@@ -643,7 +695,7 @@ def release(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.r
         if sim.get("booted_by_run"):
             ios.sim_shutdown(runner, sim["udid"])  # gate 12: simulators the run started are closed
         state.unlock_resource(run_dir, f"device:{sim['ref']}", root)
-    session["cleanup"] = {"status": "incomplete" if leftovers else "done", "at": iso(), "leftovers": leftovers}
+    session["cleanup"] = {"status": "incomplete" if leftovers else "done", "at": iso(), "leftovers": leftovers, "info": info}
     session["released_at"] = iso()
     save_session(run_dir, platform, session, root)
     state.unlock_resource(run_dir, f"device:{session['device']['ref']}", root)
