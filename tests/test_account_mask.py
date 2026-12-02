@@ -318,10 +318,10 @@ def test_collector_masks_logs_flows_and_its_summary(exec_run, deployed, monkeypa
 
 
 def test_one_time_codes_are_masked_and_refused(exec_run, deployed):
-    text = "Sign-in code entry: agent-device type 133277-style digits lost the first digits; button at (994, 1969)"
-    assert account_mask.mask_codes(text) == (text.replace("133277", "[code]"), 1)
-    for kept in ["session @e11~s741478 after the code", "run 20261127T130236Z-5d65 code", "phone +48123456789 code",
-                 "Proxy 192.168.31.102:9090 code", "tap at 123456", "version 1234567.8 code", "code box. Then 123456 is the order"]:
+    text = "Sign-in code entry: agent-device type 246810-style digits lost the first digits; button at (120, 640)"
+    assert account_mask.mask_codes(text) == (text.replace("246810", "[code]"), 1)
+    for kept in ["session @e7~s135790 after the code", "run 20261201T100000Z-ab12 code", "phone +48123456789 code",
+                 "Proxy 10.0.0.2:9090 code", "tap at 123456", "version 1234567.8 code", "code box. Then 123456 is the order"]:
         assert account_mask.mask_codes(kept) == (kept, 0), kept
     assert account_mask.mask_secrets(f"{IDENTIFIER} got the OTP 482913", ACCOUNTS) == ("[account:B] got the OTP [code]", 2)
     note = exec_run / "results/exec-android-b1.json"

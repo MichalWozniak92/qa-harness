@@ -11,7 +11,7 @@ from exec_fakes import SIM, FakeIPhone, done
 from scripts import build_sim, devices, provenance
 from scripts.common import HarnessError, write_json_atomic
 
-SHA = "a72f38f4" + "0" * 32
+SHA = "c0ffee12" + "0" * 32
 
 
 class FakeBuild(FakeIPhone):
@@ -76,7 +76,7 @@ def _ios_profile(root, build):
 def test_build_uses_a_worktree_the_template_env_file_and_the_cache(exec_run, deployed, app_repo):
     _ios_profile(deployed, FLUTTER)
     write_json_atomic(exec_run / "build-provenance.json", {"schema_version": 1, "run_id": exec_run.name, "platforms": {
-        "ios": {"app_id": "com.fixture.shop.staging", "version": "1.0.1", "build_number": "22", "commit": "a72f38f4",
+        "ios": {"app_id": "com.fixture.shop.staging", "version": "1.0.1", "build_number": "22", "commit": "c0ffee12",
                 "commit_source": "stated_by_tester", "status": "stated", "checked_at": "2026-12-01T10:00:00Z"}}})
     fake = FakeBuild()
     result = build_sim.build(deployed, exec_run, runner=fake)
@@ -93,14 +93,14 @@ def test_build_uses_a_worktree_the_template_env_file_and_the_cache(exec_run, dep
     assert entry["matches_installed"] and "placeholder" in entry["note"]
     report = json.loads((exec_run / "build-provenance.json").read_text())
     assert report["platforms"]["ios"]["simulator_build"]["commit"] == SHA
-    assert devices.load_session(exec_run, "ios", deployed)["simulator"]["build_source"].startswith("harness build of a72f38f4")
+    assert devices.load_session(exec_run, "ios", deployed)["simulator"]["build_source"].startswith("harness build of c0ffee12")
 
 
 def test_the_testers_env_file_is_used_and_removed(deployed, app_repo):
     _ios_profile(deployed, FLUTTER)
     (app_repo / ".env.staging").write_text("MAPS_KEY=real\n")
     fake = FakeBuild()
-    result = build_sim.build(deployed, None, commit="a72f38f4", runner=fake)
+    result = build_sim.build(deployed, None, commit="c0ffee12", runner=fake)
     assert fake.saw_env == "MAPS_KEY=real\n" and result["env_files"][0]["source"] == "application working copy"
     assert not (deployed / ".cache/worktrees" / SHA / ".env.staging").exists()
 
@@ -108,16 +108,16 @@ def test_the_testers_env_file_is_used_and_removed(deployed, app_repo):
 def test_xcodebuild_path_and_failures(deployed, app_repo):
     _ios_profile(deployed, {"workspace": "ios/App.xcworkspace", "scheme": "Shop", "configuration": "Debug"})
     fake = FakeBuild()
-    result = build_sim.build(deployed, None, commit="a72f38f4", runner=fake)
+    result = build_sim.build(deployed, None, commit="c0ffee12", runner=fake)
     command = next(c for c in fake.calls if c[0] == "xcodebuild")
     assert command[1:3] == ["-workspace", "ios/App.xcworkspace"] and "CODE_SIGNING_ALLOWED=NO" in command
     assert result["app"] == "Shop.app" and result["build_number"] == "7"
     _ios_profile(deployed, FLUTTER)
     with pytest.raises(HarnessError, match="no such module"):
-        build_sim.build(deployed, None, commit="a72f38f4", runner=FakeBuild(fail_build=True), rebuild=True)
+        build_sim.build(deployed, None, commit="c0ffee12", runner=FakeBuild(fail_build=True), rebuild=True)
     _ios_profile(deployed, {"scheme": "Shop"})
     with pytest.raises(HarnessError, match="needs a scheme"):
-        build_sim.build(deployed, None, commit="a72f38f4", runner=FakeBuild())
+        build_sim.build(deployed, None, commit="c0ffee12", runner=FakeBuild())
 
 
 def test_unknown_commit_and_missing_repository(exec_run, deployed, app_repo):
@@ -134,7 +134,7 @@ def test_unknown_commit_and_missing_repository(exec_run, deployed, app_repo):
 def test_env_file_without_template_is_refused(deployed, app_repo):
     _ios_profile(deployed, dict(FLUTTER, env_files=[{"path": ".env.prod"}]))
     with pytest.raises(HarnessError, match="has no template"):
-        build_sim.build(deployed, None, commit="a72f38f4", runner=FakeBuild())
+        build_sim.build(deployed, None, commit="c0ffee12", runner=FakeBuild())
 
 
 def test_simulator_build_of_another_commit_is_refused(exec_run, deployed):

@@ -30,8 +30,8 @@ or `device record` while you switch.
    account` for that alias), that alias is the account before; any other account is `unknown`.
 3. Sign out in the app (only for this switch) and sign in once with the identifier. When the app asks for a one-time
    code (still one attempt):
-   - note the time (`date -u +%Y-%m-%dT%H:%M:%SZ`), then request the code in the app ("Send me a code" or its resend);
-     the newest message before that time holds the code of an earlier sign-in and fails ("Failed to verify email code");
+   - note the time (`date -u +%Y-%m-%dT%H:%M:%SZ`), then request the code in the app (its send or resend button);
+     the newest message before that time holds the code of an earlier sign-in, which the app refuses;
    - open the test mailbox app on the same device and use only a message received after the noted time; refresh and wait
      for it up to 2 minutes, then stop with BLOCKED "sign in <alias> on <device>" (no code arrived);
    - back in the app tap the first code box, wait until the keyboard is open, then type the digits with a delay between

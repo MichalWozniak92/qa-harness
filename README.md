@@ -4,9 +4,10 @@ A QA harness for Claude Code: one superagent that talks to the tester and delega
 role subagents and herdr panes, with switchable modules per project. This repository is the
 **template**; each project gets a clone in a folder of the application repository (for example `qa/`).
 
-> Status: build step 3 (task steps 1-4 and 7: discovery, plan, execution in herdr panes with automation first on one
-> Android phone, closure), proven on a first real project. The iOS executor and API checks arrive in build step 4,
-> verification and reports in step 5; the "Maintenance" section is added by the step that builds it.
+> Status: build step 4 (task steps 1-4 and 7: discovery, plan, execution in herdr panes with automation first on an
+> iPhone with its simulator and an Android phone in parallel, state checks through the API, closure), proven on a first
+> real project. Verification and reports arrive in build step 5; the "Maintenance" section is added by the step that
+> builds it.
 
 ## What it is
 

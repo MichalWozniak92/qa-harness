@@ -63,7 +63,7 @@ to the order's text; setup tests save the state before writing; restore tests ex
 to; the result validates. FAIL: an expected value taken from a probe, a write outside the consent, a missing restore.
 
 ## Definitions
-- Test file names: `test_<case>_<kind>.py` with the case ID in lower case and `_` (e.g. `test_l_8e2872_state.py`),
+- Test file names: `test_<case>_<kind>.py` with the case ID in lower case and `_` (e.g. `test_l_1a2b3c_state.py`),
   `test_restore_<account alias in snake case>.py`; the order prints them.
 - `prepared[]` entry: `{"case": "L-…", "kind": "state|setup|restore|api", "test": "automation/api/…py", "account":
   "<alias>", "status": "ready|failed", "note": "…"}`.
@@ -75,7 +75,7 @@ to; the result validates. FAIL: an expected value taken from a probe, a write ou
  "device": {"name": "API", "os_version": "-", "build": "<environment>"},
  "cases": [], "returned": [], "carry_over": ["GET /v1/me/notifications returns the three switches under preferences"],
  "usage": {"minutes": 8, "tool_calls": 30},
- "prepared": [{"case": "L-8e2872", "kind": "state", "test": "automation/api/test_l_8e2872_state.py",
+ "prepared": [{"case": "L-1a2b3c", "kind": "state", "test": "automation/api/test_l_1a2b3c_state.py",
                "account": "staging customer A", "status": "ready", "note": "collected"}]}
 ```
 Reply line: `api-b<n>: <n> tests ready, <n> failed, <n> API cases <statuses>; result: results/exec-api-b<n>.json`.
@@ -89,7 +89,7 @@ Reply line: `api-b<n>: <n> tests ready, <n> failed, <n> API cases <statuses>; re
 
 ## Example of a good result
 `api-b1: 9 tests ready, 0 failed, 0 API cases; result: results/exec-api-b1.json`, where
-`test_l_8e2872_state.py` reads `GET /v1/me/notifications` and asserts order updates off, promotions on, reminders on,
+`test_l_1a2b3c_state.py` reads `GET /v1/me/notifications` and asserts order updates off, promotions on, reminders on,
 and `test_restore_staging_customer_a.py` puts back the saved `staging_customer_a-before-run` state.
 
 ## For the tester

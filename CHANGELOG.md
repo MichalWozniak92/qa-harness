@@ -4,7 +4,7 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
-## 0.4.0 (in progress, build step 4: second executor and the API in parallel)
+## 0.4.0 (2026-12-02, build step 4: second executor and the API in parallel)
 
 - iOS devices: the physical iPhone through CoreDevice and libimobiledevice (`scripts/ios.py`), health (gate 28),
   reservation with a simulator next to the phone, baseline boot on both, evidence, release that shuts down a simulator
@@ -15,6 +15,21 @@ needs the tester's consent (`--allow-major`).
   worktree, with ignored environment files from the working copy or the committed template, cached per commit and
   recorded in `build-provenance.json`.
 - iOS proxy: the iPhone's Wi-Fi proxy and the application's debug menu proxy are confirmed by the executor.
+- Two platforms in parallel: `exec-ios` next to `exec-android` in herdr panes; shared groups `g<n>` run the same case
+  IDs together, a case with `platform_sequence` runs its platforms one after another, `account:<alias>` locks keep one
+  test account to one executor at a time, `exec plan --repeat` queues a case again with the earlier outcome kept in
+  `previous`; `wait-any` reports a blocked pane once while the other pane works.
+- API executor: the `exec-api` background subagent (`qa-exec-api`) writes pytest tests in the run folder for state
+  checks, API setup and account restore (`qa.py exec api-order`, `qa.py api tokens|run|check|setup|restore`); the
+  session token is borrowed from the app's traffic in Proxyman and never written down; writes only with the run's
+  `api-write` consents; `ui+state` cases merge with their state check (`checked_scope`), a failed check refuses a PASS.
+- `qa.py exec compare`: `platform-comparison.tsv` with the difference of every case classified (none, pending, product,
+  setup); `qa.py postman traffic|accept`: a Postman collection from the API traffic, shown as a change list and sent
+  only after the tester accepts named items.
+- HTTP clients (API, Jira, Postman) never go through the system proxy Proxyman sets; HAR bodies exported as base64 are
+  decoded before masking and parsing; order notes appear in the Markdown order; presets no longer run the state check
+  of a merge.
+- Lucid or Miro without an approved connector: plan B is a PDF export through `qa.py ingest`.
 - Executors switch test accounts themselves (decision 2026-12-02, rules 9 and 14): `qa.py device account` gives one
   account of the run (the registry file is closed to executors by the guard and the pane deny rules), one sign-in with a
   one-time code from the test mailbox on the device, `device note --key account`, the account before the run signed back
@@ -35,7 +50,7 @@ needs the tester's consent (`--allow-major`).
   the last result's carry_over.
 - State checks read only their own platform's traffic: `captured` keeps the flows whose platform headers (and the
   account's `token_match`) match and whose bearer belongs to the borrowed token's account; with no traffic of the
-  platform since the UI step the test is skipped and the check is BLOCKED (a parallel iOS run gave L-d7399f a false
+  platform since the UI step the test is skipped and the check is BLOCKED (a parallel iOS run gave a case a false
   Android FAIL in the demo).
 - `herdr wait-any` checks batch limits only while the pane's batch runs, and counts an idle pane as done only then (an
   idle pane of a merged batch was interrupted again and again and its batch turned `interrupted`); `_handle_limit` and
