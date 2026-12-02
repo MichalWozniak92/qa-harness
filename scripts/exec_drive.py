@@ -118,6 +118,9 @@ def drive(run_dir: Path, root: Path = ROOT, herdr=None, minutes: float = 240, wa
             return _stop(run_dir, root, "exited", merged, event=event)
         result = event.get("result")
         batch = next((b for b in state.load(run_dir, "run.json", root).get("batches", []) if b.get("result") == result), None)
+        if result and result in merged and (batch is None or batch.get("status") != "running"):
+            _log(run_dir, {"event": "already_merged", "result": result})  # a second status event of the same pane
+            continue
         if not result or not (run_dir / result).is_file():
             return _stop(run_dir, root, "no_result", merged, role=event.get("role"), batch=(batch or {}).get("id"),
                          detail="the pane stopped without a result file: read its screen once, then prompt the same order "

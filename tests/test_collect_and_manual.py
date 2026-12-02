@@ -150,6 +150,31 @@ def test_manual_run_statuses(exec_run, deployed, monkeypatch, answers, status, e
     assert case["status"] == status and extra in json.dumps(case)
 
 
+def test_manual_run_drops_a_recording_the_masker_deleted_and_says_so(exec_run, deployed, monkeypatch):
+    """Step 5 demo: the result cited a tester's recording the account masker had deleted (gate 11 went red later)."""
+    fake = FakeDevice()
+    devices.reserve(exec_run, "android", None, deployed, fake)
+    exec_queue.build_queue(exec_run, deployed)
+    from scripts import state
+    for batch in ("android-b1", "android-b2"):
+        state.update_batch(exec_run, batch, {"status": "done"}, deployed)
+    exec_queue.write_order(exec_run, "android-b3", deployed)
+
+    def masker(run_dir, case_id, platform, *args, **kwargs):
+        for video in (run_dir / "recordings").glob("*.mp4"):
+            video.unlink()
+        return {}
+    monkeypatch.setattr(collect_artifacts, "collect", masker)
+    replies, out = iter(["r", "r", "p"]), []
+    result = manual_run.run(exec_run, "android-b3", deployed, prompt_fn=lambda text: next(replies), out=out.append,
+                            runner=fake, popen=Proc)
+    case = result["cases"][0]
+    assert case["status"] == "INCONCLUSIVE" and case["subtype"] == "no_evidence" and case["evidence"] == []
+    assert case["attempts"][-1]["status"] == "INCONCLUSIVE" and any(line.startswith("NOT KEPT:") for line in out)
+    saved = json.loads((exec_run / "results/exec-manual-android-b3.json").read_text())
+    assert saved["cases"][0]["evidence"] == []
+
+
 def test_manual_run_quit_returns_the_case(exec_run, deployed):
     fake = FakeDevice()
     devices.reserve(exec_run, "android", None, deployed, fake)

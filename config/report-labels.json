@@ -59,6 +59,7 @@
     "evidence": "Evidence",
     "evidence_in_parent": "Evidence stays in the parent run",
     "missing": "missing",
+    "folder_not_attached": "folder, not attached",
     "details": "Expected and observed",
     "expected": "Expected",
     "observed": "Observed",

@@ -105,6 +105,29 @@ def test_state_check_runs_with_the_borrowed_token_and_masks_it(deployed, api_run
     assert broken["status"] == "BLOCKED" and "fix the test" in broken["unblock"]
 
 
+def test_state_check_junit_keeps_no_local_path_or_token(deployed, api_run_dir):
+    # pytest writes a skip's location as an absolute path into the JUnit report, which the run report delivers (gate 11)
+    run = api_run_dir
+    state.assign_account(run, "android", "customer A", deployed)
+    test = _prepare(run, "test_l_aaaa02_state.py")
+    token = jwt(time.time() + 600)
+    mcp = FakeMCP(har=har(entry(token=token, channel="app-android")))
+
+    def pytest_run(argv, **kwargs):
+        junit = Path(next(a.split("=", 1)[1] for a in argv if a.startswith("--junitxml=")))
+        junit.write_text('<testsuites><testsuite tests="2" failures="0" errors="0" skipped="1"><testcase name="a"/>'
+                         f'<testcase name="b"><skipped message="Android part">{test}:31: Android part, '
+                         f'{test.resolve()}:31, {deployed}/scripts/api_pytest_plugin.py, {kwargs["env"]["QA_API_TOKEN"]}'
+                         '</skipped></testcase></testsuite></testsuites>')
+        return done("", 0)
+    result = api_run.check(run, "L-aaaa02", "android", root=deployed, runner=pytest_run, mcp_factory=mcp)
+    text = (run / result["junit"]).read_text()
+    assert result["status"] == "PASS"
+    assert str(run) not in text and str(deployed) not in text and str(deployed.resolve()) not in text and token not in text
+    assert text.count("automation/api/test_l_aaaa02_state.py:31") == 2 and "scripts/api_pytest_plugin.py" in text
+    assert "[REDACTED]" in text
+
+
 def test_state_check_blocked_without_test_or_token(deployed, api_run_dir):
     missing = api_run.check(api_run_dir, "L-aaaa03", "ios", root=deployed, runner=FakePytest(), mcp_factory=FakeMCP())
     assert missing["status"] == "BLOCKED" and "not prepared" in missing["reason"] and "unblock" in api_run.render(missing)

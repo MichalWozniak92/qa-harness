@@ -16,7 +16,7 @@ import json
 import re
 from pathlib import Path
 
-from scripts.common import ROOT, iso, now_utc, parse_iso, read_json, write_json_atomic
+from scripts.common import ROOT, HarnessError, iso, now_utc, parse_iso, read_json, write_json_atomic
 
 PROJECTS = Path.home() / ".claude" / "projects"
 
@@ -57,14 +57,22 @@ def message_cost(model: str, usage: dict, table: dict) -> float | None:
     return cost / 1_000_000
 
 
-def transcript_usage(path: Path, table: dict) -> dict:
-    """Sum usage of one transcript; streamed entries repeat a message ID, so the last one per ID counts."""
+def transcript_usage(path: Path, table: dict, since: float | None = None, until: float | None = None) -> dict:
+    """Sum usage of one transcript; streamed entries repeat a message ID, so the last one per ID counts. With `since` or
+    `until` (epoch seconds) only entries inside that window count: a discovered session can work on two runs."""
     messages, times = {}, []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if since is not None or until is not None:
+            try:
+                at = parse_iso(entry["timestamp"]).timestamp()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if (since is not None and at < since) or (until is not None and at >= until):
+                continue
         if entry.get("timestamp"):
             times.append(entry["timestamp"])
         message = entry.get("message") or {}
@@ -154,6 +162,28 @@ def discover_sessions(run: dict, root: Path = ROOT, projects: Path = PROJECTS) -
     return found
 
 
+def _related_runs(run_dir: Path) -> list[Path]:
+    """The other runs of the same task folder (a parent and its retests)."""
+    run_dir = Path(run_dir).resolve()
+    return [p for p in run_dir.parent.iterdir() if p.is_dir() and p != run_dir and (p / "run.json").is_file()] \
+        if run_dir.parent.is_dir() else []
+
+
+def _window(run_dir: Path, run: dict) -> tuple[float | None, float | None]:
+    """A discovered session counts until a retest of this run was created, and for a retest from its creation: a
+    retest's folder and rows name the parent's run ID, and one interactive session often works on both (step 5 demo).
+    A first run keeps the session's work before `qa.py start` (scope, ticket)."""
+    since = parse_iso(run["created_at"]).timestamp() if run.get("parent_run_id") else None
+    children = []
+    for other in _related_runs(run_dir):
+        if other.name.startswith(f"retest_{run['run_id']}_"):
+            try:
+                children.append(parse_iso(read_json(other / "run.json")["created_at"]).timestamp())
+            except (HarnessError, KeyError, ValueError):
+                continue
+    return since, min(children) if children else None
+
+
 def pane_sessions(run_dir: Path) -> list[dict]:
     """Sessions registered by the SessionStart hook of herdr panes (one per batch after /clear, build step 3)."""
     path = Path(run_dir) / "pane-sessions.jsonl"
@@ -179,24 +209,31 @@ def collect(run_dir: Path, root: Path = ROOT, projects: Path = PROJECTS) -> dict
     sessions = list(run.get("sessions", []))
     sessions += [s for s in pane_sessions(run_dir) if s["session_id"] not in {x["session_id"] for x in sessions}]
     known = {s["session_id"] for s in sessions}  # pane sessions live in the same project folder: never "superagent"
+    known |= {s["session_id"] for other in _related_runs(run_dir) for s in pane_sessions(other)}
     sessions += [s for s in discover_sessions(run, root, projects) if s["session_id"] not in known]
+    since, until = _window(run_dir, run)
     spans = []
     for session in sessions:
+        window = {"since": since, "until": until} if session.get("kind") == "discovered" else {}
         path = Path(session["transcript"]) if session.get("transcript") else None
         if path is None:
             matches = list(projects.glob(f"*/{session['session_id']}.jsonl"))
             path = matches[0] if matches else None
         if path is None or not path.is_file():
             continue
+        usage = transcript_usage(path, table, **window)
+        if window and not usage["messages"]:
+            continue
         found += 1
-        usage = transcript_usage(path, table)
         spans.extend(usage.get("intervals") or [])
         _add(roles, session["role"], usage, session["session_id"])
         sub_dir = path.parent / session["session_id"] / "subagents"
         for sub in sorted(sub_dir.glob("agent-*.jsonl")) if sub_dir.is_dir() else []:
             meta_path = sub.with_suffix(".meta.json")
             meta = read_json(meta_path) if meta_path.is_file() else {}
-            sub_usage = transcript_usage(sub, table)
+            sub_usage = transcript_usage(sub, table, **window)
+            if window and not sub_usage["messages"]:
+                continue
             spans.extend(sub_usage.get("intervals") or [])  # a background role works while its main session waits
             _add(roles, meta.get("agentType", "subagent"), sub_usage, sub.stem)
     print_log = run_dir / "usage-print.jsonl"

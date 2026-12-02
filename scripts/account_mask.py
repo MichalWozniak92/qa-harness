@@ -613,7 +613,10 @@ def _duration(path: Path, runner) -> float:
     except (ValueError, IndexError):
         value = 0.0
     if not 0 < value < float("inf"):
-        raise HarnessError("ffprobe found no duration")
+        size = path.stat().st_size if path.is_file() else 0
+        said = " ".join(((proc.stdout or "") + " " + (proc.stderr or "")).split())[:120] or "nothing"
+        raise HarnessError(f"ffprobe found no duration ({size} bytes; ffprobe said: {said}); an empty or unfinished "
+                           "recording")
     return value
 
 

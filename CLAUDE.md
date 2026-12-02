@@ -35,8 +35,9 @@ bans live in hooks and deny rules. This file holds only rules every session need
 14. Missing information is an ASSUMPTION and a question to the right person, never a guess (rules 11, 19).
 15. The tester decides: releases, risk acceptance, defects (the tester reproduces each one first),
     plan acceptance and every publication (rules 22 and 29).
-16. Run harness commands exactly as `python3 qa.py ...` or `python3 scripts/<name>.py ...`: the sandbox
-    exclusion and the guard hooks match that form.
+16. Run harness commands exactly as `python3 qa.py ...` or `python3 scripts/<name>.py ...`, each as a command
+    of its own from the project root (no `cd` before it, no pipe, `;` or `&&`): the sandbox exclusion and the
+    guard hooks match only that form, and inside the sandbox sips, swift and ffmpeg cannot write their temp files.
 
 ## Run folder
 

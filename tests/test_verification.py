@@ -254,6 +254,14 @@ def test_verdict_and_run_results_table(exec_run, deployed):
     assert result["status"] == "BLOCKED" and result["p0"] == "BLOCKED" and result["platforms"] == {"android": "BLOCKED"}
     assert result["requirements"] == {"QAT-123-AC1": "BLOCKED"} and result["run_results_rows"] == 2
     assert "Verdict (gate 10): BLOCKED" in verification.render_verdict(result)
+    timing = state.load(exec_run, "run-results.json", deployed)["timing"]  # rule 16: the comment reads it
+    assert timing["estimated"] != "Not recorded" and "min of case execution (2 rows)" in timing["actual"]
+    plan = {"estimate_minutes": 30, "estimate_basis": "4 cases", "cases": []}
+    run = {"budget": {"usage": {"minutes": 12.34, "measured_at": "2026-12-02T10:00:00Z"}}}
+    assert verification.run_timing({"scenarios": []}, plan, run) == {
+        "estimated": "30 min (plan: 4 cases)", "actual": "12.3 agent minutes in the run (measured 2026-12-02T10:00:00Z)"}
+    assert verification.run_timing({"scenarios": []}, {"cases": []}, {}) == {"estimated": "Not recorded",
+                                                                             "actual": "Not recorded"}
     import sqlite3
     with sqlite3.connect(qa_db.db_path(deployed)) as conn:
         assert conn.execute("SELECT COUNT(*) FROM run_results").fetchone()[0] == 2

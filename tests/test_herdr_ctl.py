@@ -162,6 +162,38 @@ def test_wait_any_reads_the_event_socket(ordered, deployed, tmp_path):
         os.unlink(path)
 
 
+def test_wait_any_ignores_the_idle_event_of_a_merged_batch(ordered, deployed):
+    """Step 5 demo: after a merge the pane goes done -> idle; that event must not report the merged batch again."""
+    fake = FakeHerdr()
+    path = f"/tmp/qa-herdr-idle-{os.getpid()}.sock"
+    if os.path.exists(path):
+        os.unlink(path)
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(path)
+    server.listen(1)
+
+    def serve():
+        conn, _ = server.accept()
+        conn.recv(65536)
+        conn.sendall(b'{"id":"qa-wait","result":{"type":"subscription_started"}}\n')
+        time.sleep(0.1)
+        pane = fake.agents["exec-android"]["pane"]
+        conn.sendall(json.dumps({"event": "pane.agent_status_changed", "data": {"pane_id": pane, "agent_status": "idle"}}).encode() + b"\n")
+        time.sleep(0.6)
+        conn.close()
+    try:
+        h = herdr(fake, HERDR_SOCKET_PATH=path)
+        herdr_ctl.start(ordered, "exec-android", deployed, h)
+        herdr_ctl.prompt(ordered, "exec-android", "orders/exec-android-b1.md", deployed, h, poll=0)
+        fake.agents["exec-android"]["status"] = "working"
+        state.update_batch(ordered, "android-b1", {"status": "done"}, deployed)  # merged by the drive
+        threading.Thread(target=serve, daemon=True).start()
+        assert herdr_ctl.wait_any(ordered, 500, deployed, h, poll=0.1)["event"] == "timeout"
+    finally:
+        server.close()
+        os.unlink(path)
+
+
 def test_session_cost_reads_the_pane_transcript(deployed, tmp_path, monkeypatch):
     from scripts import usage_report
     folder = tmp_path / "projects"

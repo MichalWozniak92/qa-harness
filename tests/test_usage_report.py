@@ -68,6 +68,34 @@ def test_collect_per_role_with_subagents_print_runs_and_budget(run_dir, deployed
     assert "BUDGET EXCEEDED: cost_usd" in text and "unpriced models" in text
 
 
+def test_a_retest_does_not_count_in_its_parent_and_a_shared_session_is_split_by_time(run_dir, deployed, tmp_path):
+    """Step 5 demo: the retest folder and rows name the parent's run ID, so the parent counted every retest session
+    (its panes as "superagent"), and one interactive session that worked on both runs counted twice."""
+    run = state.load(run_dir, "run.json", deployed)
+    run["created_at"] = "2026-12-02T09:00:00Z"
+    (run_dir / "run.json").write_text(json.dumps(run))
+    child = run_dir.parent / f"retest_{run['run_id']}_20261202T100000Z-0001"
+    child.mkdir()
+    (child / "run.json").write_text(json.dumps(dict(run, run_id="20261202T100000Z-0001", created_at="2026-12-02T10:00:00Z",
+                                                    parent_run_id=run["run_id"])))
+    projects = tmp_path / "projects"
+    folder = usage_report.project_slug_dir(str(deployed.resolve()), projects)
+    one = {"input_tokens": 100, "output_tokens": 0}
+    write_transcript(folder / "s-main.jsonl", [
+        assistant("a1", "claude-opus-5-5", one, "2026-12-02T09:30:00Z"),
+        assistant("a2", "claude-opus-5-5", one, "2026-12-02T10:30:00Z"),
+        json.dumps({"type": "user", "timestamp": "2026-12-02T10:31:00Z", "message": {"content": child.name}})])
+    write_transcript(folder / "s-retest-pane.jsonl", [
+        assistant("b1", "claude-haiku-5-5", one, "2026-12-02T10:40:00Z"),
+        json.dumps({"type": "user", "timestamp": "2026-12-02T10:41:00Z", "message": {"content": run["run_id"]}})])
+    (child / "pane-sessions.jsonl").write_text(json.dumps({"session_id": "s-retest-pane", "role": "exec-android"}) + "\n")
+    parent = usage_report.collect(run_dir, deployed, projects)
+    assert parent["roles"]["superagent"]["tokens"] == 100 and "exec-android" not in parent["roles"]
+    assert parent["roles"]["superagent"]["sessions"] == ["s-main"]
+    retest = usage_report.collect(child, deployed, projects)
+    assert retest["roles"]["superagent"]["tokens"] == 100 and retest["roles"]["exec-android"]["tokens"] == 100
+
+
 def test_time_only_plan_b_and_exceeded_budget(run_dir, deployed, tmp_path):
     report = usage_report.collect(run_dir, deployed, tmp_path / "none")
     assert report["source"] == "time_only" and report["totals"]["tokens"] == 0

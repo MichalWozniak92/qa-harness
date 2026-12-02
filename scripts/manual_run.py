@@ -209,6 +209,17 @@ def run(run_dir: Path, batch_id: str, root: Path = ROOT, prompt_fn=input, out=pr
             collect_artifacts.collect(run_dir, case["id"], order["platform"], start, end, status, root, runner)
         except HarnessError as exc:
             out(f"(artifacts not collected: {exc})")
+        gone = [e for e in item["evidence"] if not (run_dir / e).is_file()]
+        if gone:  # the account masker deletes a file it cannot check (decision 2026-12-02); the result must not cite it
+            item["evidence"] = [e for e in item["evidence"] if e not in gone]
+            out(f"NOT KEPT: {', '.join(gone)} (the account masker could not check it; see the collector summary). "
+                "Repeat the case now if this was the only proof.")
+            if item["status"] in {"PASS", "FAIL"} and not item["evidence"]:
+                item.update(status="INCONCLUSIVE", subtype="no_evidence",
+                            reason="the evidence file could not be checked for test account identifiers and was not kept")
+                item["attempts"][-1]["status"] = "INCONCLUSIVE"
+                status = "INCONCLUSIVE"
+            write_json_atomic(result_path, result)
         out(f"{case['id']}: {status}")
     write_json_atomic(result_path, result)
     done_marker(result_path).write_text(iso() + "\n", encoding="utf-8")  # wait-any sees the end without the pane

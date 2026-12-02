@@ -92,6 +92,28 @@ def test_drive_runs_the_groups_and_stops_at_the_testers_batch(queued, deployed, 
     assert '"stop": "manual_batch"' in exec_drive.render(outcome)
 
 
+def test_drive_merges_a_result_once_when_the_pane_reports_it_twice(queued, deployed, monkeypatch):
+    panes = FakePanes(queued, deployed)
+    original, first = panes.wait_any, []
+
+    def twice(*args, **kwargs):
+        if len(first) == 1:  # the pane's done -> idle after the merge: the same result again
+            first.append("again")
+            return dict(first[0])
+        event = original(*args, **kwargs)
+        if not first:
+            first.append(event)
+        return event
+    panes.wait_any = twice
+    _fake(monkeypatch, panes)
+    outcome = exec_drive.drive(queued, deployed)
+    assert outcome["stop"] == "manual_batch" and len(outcome["merged"]) == len(set(outcome["merged"])) == 2
+    log = [json.loads(line) for line in (queued / "orders/drive-log.jsonl").read_text().splitlines()]
+    assert [e["event"] for e in log].count("already_merged") == 1
+    merges = [m["source"] for m in state.load(queued, "run.json", deployed)["merges"] if m["source"].startswith("results/")]
+    assert len(merges) == len(set(merges))
+
+
 def test_drive_stops_on_a_critical_failure_a_block_and_the_budget(queued, deployed, monkeypatch):
     panes = FakePanes(queued, deployed, statuses={"L-aaaa02": "FAIL"})
     _fake(monkeypatch, panes)
@@ -167,6 +189,26 @@ def test_verifier_order_lists_rows_with_the_script_check(exec_run, deployed):
     assert verify_order.build(exec_run, deployed, {("L-aaaa03", "android")})["order"].endswith("verifier-2.md")
 
 
+def test_verifier_order_prepares_the_images_of_undecided_and_failed_rows(exec_run, deployed):
+    """Step 5 demo: the Verifier's own `cd ...; python3 qa.py image prep` ran in the sandbox, where sips cannot write."""
+    from types import SimpleNamespace
+    shot = exec_run / "screenshots" / "L-aaaa03-x-android-s2.png"
+    shot.write_bytes(b"png")
+    calls = []
+    ok = lambda argv, **kw: calls.append(argv) or SimpleNamespace(returncode=0, stdout="", stderr="")
+    row = {"id": "L-aaaa03", "platform": "android", "status": "FAIL", "evidence": [shot.relative_to(exec_run).as_posix(),
+                                                                                    "a11y/tree.json"]}
+    prepared, failed = verify_order._prepare_images(exec_run, row, {"result": "ok"}, ok)
+    assert prepared == ["prepped/L-aaaa03-x-android-s2.png"] and failed == [] and calls[0][0] == "sips"
+    assert verify_order._prepare_images(exec_run, dict(row, status="PASS"), {"result": "ok"}, ok) == ([], [])
+    bad = lambda argv, **kw: SimpleNamespace(returncode=1, stdout="", stderr="Cannot write to file")
+    prepared, failed = verify_order._prepare_images(exec_run, dict(row, status="PASS"), {"result": "undecided"}, bad)
+    assert prepared == [] and "Cannot write to file" in failed[0]
+    lines = verify_order._row_block(exec_run, dict(row, executed_by="agent"), {}, {"result": "undecided"},
+                                    (["prepped/a.png"], ["screenshots/b.png: sips failed"]))
+    assert "- Prepared images (view these): `prepped/a.png`" in lines and any("Image not prepared" in l for l in lines)
+
+
 def test_retest_imports_final_rows_and_marks_the_retested_row(exec_run, deployed):
     _final(exec_run, deployed)
     write_json(exec_run / "proposals/s1.json", {"schema_version": 1, "kind": "status", "role": "verifier", "created_at": iso(),
@@ -189,6 +231,54 @@ def test_retest_imports_final_rows_and_marks_the_retested_row(exec_run, deployed
     imported = [s for s in results["scenarios"] if s.get("imported_from")]
     assert [s["id"] for s in imported] == ["L-aaaa03"] and imported[0]["final"] and imported[0]["evidence"] == []
     assert state.load(run_dir, "run.json", deployed)["mode"] == "retest"
+
+
+def test_retest_brings_a_parent_row_without_a_final_status_so_the_verdict_keeps_its_requirement(exec_run, deployed):
+    """Step 5 demo: a row the retest left out (it waited for a tool) vanished from the retest's verdict."""
+    from scripts import verification
+    _final(exec_run, deployed)
+    results = state.load(exec_run, "run-results.json", deployed)
+    results["scenarios"].append({"id": "L-aaaa04", "platform": "android", "title": "t", "classification": "requirement",
+                                 "requirement_id": "QAT-123-AC9", "status": "BLOCKED", "reason": "needs a proxy rule",
+                                 "executed_by": "agent", "data_mode": "Live", "assertion_scope": "ui", "evidence": [], "final": False})
+    state.save(exec_run, "run-results.json", results, deployed)
+    run_dir = retest.start(deployed, str(exec_run), [("L-aaaa03", "android")], "evidence from another platform")
+    results = state.load(run_dir, "run-results.json", deployed)
+    row = next(s for s in results["scenarios"] if s["id"] == "L-aaaa04")
+    assert row["imported_from"] == exec_run.name and row["final"] is False and row["status"] == "BLOCKED"
+    assert "L-aaaa04 android BLOCKED" in results["limitations"][-1]
+    verdict = verification.compute_verdict(results, state.load(run_dir, "plan.json", deployed),
+                                            state.load(run_dir, "run.json", deployed))
+    assert verdict["requirements"]["QAT-123-AC9"] == "BLOCKED" and verdict["status"] != "PASS"
+    assert any("L-aaaa04 android" in r for r in verdict["reasons"])
+    cases = {c["id"]: c for c in state.load(run_dir, "plan.json", deployed)["cases"]}
+    refused, _, _ = verification.check_update(run_dir, results, cases, {"id": "L-aaaa04", "platform": "android",
+                                                                        "status": "PASS"}, "tester", run_dir.name, deployed)
+    assert "can only decide it as one of" in refused[0]
+    decided, block, _ = verification.check_update(run_dir, results, cases, {
+        "id": "L-aaaa04", "platform": "android", "status": "NOT_RUN", "subtype": "out_of_scope",
+        "reason": "the proxy rule arrives later", "final": True}, "tester", run_dir.name, deployed)
+    assert decided == [] and block["by"] == "tester"
+
+
+def test_maintenance_takes_the_automation_status_from_the_index_and_rewrites_a_stale_draft(exec_run, deployed):
+    """Step 5 demo: the Planner's drafts said automation:none for cases that got a Maestro flow during execution."""
+    from scripts import testcase_files
+    plan = state.load(exec_run, "plan.json", deployed)
+    case = next(c for c in plan["cases"] if c["id"] == "L-aaaa01")
+    stale = dict(case, automation="none", labels=["regression", "automation:none"], setup="first draft setup")
+    stale.pop("automation_ref", None)
+    testcase_files.write_case(exec_run, stale)  # the Planner's draft from before the flow existed
+    case.update(labels=["regression", "automation:none"], automation="none")
+    case.pop("automation_ref", None)
+    state.save(exec_run, "plan.json", plan, deployed)
+    maintenance.changes(exec_run, deployed)
+    item = next(i for i in read_json(exec_run / "testcase-changes.json")["items"] if i["id"] == "L-aaaa01")
+    assert item["automation"] == "full" and "automation:full" in item["tags"] and "automation:none" not in item["tags"]
+    draft = (exec_run / item["draft"]).read_text()
+    assert "**Automation:** full" in draft and "flows/settings/toggles.yaml" in draft and "first draft setup" not in draft
+    other = next(i for i in read_json(exec_run / "testcase-changes.json")["items"] if i["id"] == "L-aaaa03")
+    assert [t for t in other["tags"] if t.startswith("automation:")] == [f"automation:{other['automation']}"]
 
 
 def test_maintenance_change_list_candidates_and_gate_19(exec_run, deployed):

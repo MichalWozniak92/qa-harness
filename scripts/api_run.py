@@ -97,6 +97,18 @@ def _mask(text: str, secrets: list[str]) -> str:
     return text
 
 
+def _sanitize_junit(path: Path, bases: list[Path], secrets: list[str]) -> None:
+    """pytest writes absolute file locations (a skip's place, a traceback) into the JUnit report, which the run report
+    delivers as evidence (gate 11): paths become relative to the run folder or the harness root, secrets are masked."""
+    if not path.is_file():
+        return
+    text = path.read_text(encoding="utf-8", errors="replace")
+    prefixes = {f"{str(form).rstrip('/')}/" for base in bases for form in (Path(base), Path(base).resolve())}
+    for prefix in sorted(prefixes, key=len, reverse=True):  # the run folder before the root it lives in
+        text = text.replace(prefix, "")
+    path.write_text(_mask(text, secrets), encoding="utf-8")
+
+
 def python_for(root: Path) -> str:
     venv = Path(root) / ".venv" / "bin" / "python"
     return str(venv) if venv.is_file() else sys.executable
@@ -180,6 +192,7 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
             "--no-header", f"--junitxml={junit}", "--rootdir", str(test.parent), "-o", "addopts="]
     proc = runner(argv, cwd=str(root), env=env, capture_output=True, text=True, timeout=300)
     output = _mask((proc.stdout or "") + (proc.stderr or ""), [borrowed["token"]])
+    _sanitize_junit(junit, [run_dir, root], [borrowed["token"]])
     counts = _junit(junit)
     written = []
     if (run_dir / "api-writes.jsonl").is_file():

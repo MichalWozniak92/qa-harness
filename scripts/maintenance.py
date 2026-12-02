@@ -35,11 +35,23 @@ def _tags(text: str) -> set[str]:
     return {t.strip() for t in match.group(1).split(",") if t.strip()} if match else set()
 
 
+def _with_automation(case: dict, entry: dict | None) -> dict:
+    """The case as it goes to testomat.io: automation status and flow from the automation index when it lists the case
+    (the Planner's draft may predate the flow), and exactly one `automation:<status>` label that matches."""
+    case = dict(case)
+    if entry:
+        case["automation"] = entry.get("status") or case.get("automation") or "none"
+        if entry.get("path"):
+            case["automation_ref"] = entry["path"]
+    labels = [l for l in case.get("labels") or [] if not str(l).startswith("automation:")]
+    case["labels"] = labels + [f"automation:{case.get('automation') or 'none'}"]
+    return case
+
+
 def _draft(run_dir: Path, case: dict) -> tuple[Path, str]:
-    """The run's draft of the case; written from plan.json when the Planner left none (the plan is the source of truth)."""
-    path = Path(run_dir) / "testcases" / testcase_files.slug(case["suite"]) / f"{case['id']}.test.md"
-    if not path.is_file():
-        path = testcase_files.write_case(Path(run_dir), case)
+    """The run's draft of the case, written again from plan.json (the source of truth: the Planner's first draft misses
+    later plan revisions) so the change list shows what testomat.io will get."""
+    path = testcase_files.write_case(Path(run_dir), case)
     return path, path.read_text(encoding="utf-8")
 
 
@@ -50,14 +62,16 @@ def _diff(before: str, after: str, limit: int = 24) -> list[str]:
 
 
 def changes(run_dir: Path, root: Path = ROOT) -> dict:
-    from scripts import execution_ledger, testomat
+    from scripts import automation_index, execution_ledger, testomat
     run_dir = Path(run_dir).resolve()
     plan = read_json(run_dir / "plan.json")
     if plan["status"] != "accepted":
         raise HarnessError("The change list needs an accepted plan")
     id_map = testomat.id_map(root)
+    index = automation_index.load(root, missing_ok=True).get("entries") or {}
     items, delta = [], []
     for case in plan["cases"]:
+        case = _with_automation(case, index.get(case["id"]))
         draft_path, draft = _draft(run_dir, case)
         project = Path(root) / "testcases" / testcase_files.slug(case["suite"]) / f"{case['id']}.test.md"
         current = project.read_text(encoding="utf-8") if project.is_file() else None
@@ -73,7 +87,7 @@ def changes(run_dir: Path, root: Path = ROOT) -> dict:
         item = {"id": case["id"], "kind": kind, "suite": case["suite"], "title": case["title"],
                 "draft": draft_path.relative_to(run_dir).as_posix(),
                 "testomat_id": (id_map.get(case["id"]) or {}).get("id") if isinstance(id_map.get(case["id"]), dict)
-                else id_map.get(case["id"]), "tags": sorted(_tags(draft))}
+                else id_map.get(case["id"]), "tags": sorted(_tags(draft)), "automation": case.get("automation") or "none"}
         if kind == "update":
             item["diff"] = _diff(current, draft)
             if case.get("automation") in {"full", "partial"}:

@@ -21,6 +21,7 @@ from scripts.common import ROOT, HarnessError, iso, read_json
 
 PRECEDENCE = ["FAIL", "BLOCKED", "INCONCLUSIVE", "NOT_RUN", "PASS", "NOT_APPLICABLE"]
 EXECUTED = {"PASS", "FAIL", "INCONCLUSIVE"}
+NOT_EXECUTED = {"BLOCKED", "NOT_RUN", "NOT_APPLICABLE"}  # statuses that claim no execution in this run
 RUNNERS = {"maestro", "playwright", "api-framework"}
 
 
@@ -53,8 +54,10 @@ def check_update(run_dir: Path, results: dict, cases: dict, update: dict, role: 
     scenario = next((s for s in results["scenarios"] if (s["id"], s["platform"]) == (update["id"], update["platform"])), None)
     if scenario is None:
         return [f"{key} has no executor result yet"], {}, {}
-    if scenario.get("imported_from"):
-        return [f"{key} is imported from run {scenario['imported_from']}; it is verified there"], {}, {}
+    if scenario.get("imported_from") and (scenario.get("final") or update["status"] not in NOT_EXECUTED):
+        return [f"{key} is imported from run {scenario['imported_from']}; it is verified there"
+                + ("" if scenario.get("final") else f"; without a final status there, this run can only decide it as one "
+                   f"of {sorted(NOT_EXECUTED)} (retest it for a result)")], {}, {}
     if scenario.get("final"):
         return [f"{key} already has a final status; a new execution (retest) changes it"], {}, {}
     case = cases.get(update["id"], {})
@@ -161,6 +164,25 @@ def compute_verdict(results: dict, plan: dict, run: dict) -> dict:
     if imported:
         verdict["imported"] = imported
     return verdict
+
+
+def run_timing(results: dict, plan: dict, run: dict) -> dict:
+    """Time estimated and actual for the report and the comment (rule 16), from the files only: the plan's estimate (or
+    the sum of the case estimates), the execution windows of this run's own rows and the run's measured agent minutes."""
+    own = [s for s in results["scenarios"] if not s.get("imported_from")]
+    if plan.get("estimate_minutes"):
+        estimated = f"{plan['estimate_minutes']} min (plan{': ' + plan['estimate_basis'] if plan.get('estimate_basis') else ''})"
+    else:
+        cases = {c["id"]: c for c in plan.get("cases") or []}
+        values = [cases[i]["estimate_minutes"] for i in dict.fromkeys(s["id"] for s in own)
+                  if isinstance((cases.get(i) or {}).get("estimate_minutes"), (int, float))]
+        estimated = f"{sum(values)} min (sum of {len(values)} case estimates)" if values else "Not recorded"
+    minutes = [s["timing"]["minutes"] for s in own if isinstance((s.get("timing") or {}).get("minutes"), (int, float))]
+    parts = [f"{round(sum(minutes), 1)} min of case execution ({len(minutes)} rows)"] if minutes else []
+    usage = (run.get("budget") or {}).get("usage") or {}
+    if isinstance(usage.get("minutes"), (int, float)) and usage["minutes"] > 0:
+        parts.append(f"{round(usage['minutes'], 1)} agent minutes in the run (measured {usage.get('measured_at', '?')})")
+    return {"estimated": estimated, "actual": "; ".join(parts) or "Not recorded"}
 
 
 def record_results_db(db: Path, results: dict, issue: str | None) -> int:

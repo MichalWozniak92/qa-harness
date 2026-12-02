@@ -841,6 +841,7 @@ def verdict(run_dir: Path, root: Path = ROOT, draft: bool = False) -> dict:
                                + ", ".join(open_rows[:10]))
         result = verification.compute_verdict(results, plan, run)
         results["verdict"] = result
+        results["timing"] = verification.run_timing(results, plan, run)
         save(run_dir, "run-results.json", results, root)
         recorded = 0 if draft else verification.record_results_db(qa_db.db_path(root), results, run.get("issue"))
         _record_merge(run, run_dir / "run-results.json", "run-results.json", run_dir,

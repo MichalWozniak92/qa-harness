@@ -282,6 +282,9 @@ def collect_evidence(run_dir: Path, rows: list[dict], accounts: list[dict], extr
             continue  # its evidence stays in the parent run (brief section 7)
         for relative in dict.fromkeys(row.get("evidence") or []):
             entry = entries.get(relative)
+            if entry is None and evidence_path(run_dir, relative).is_dir():
+                # a tool's output folder (Maestro debug output): listed by name, its files are never delivered
+                entry = entries[relative] = {"path": relative, "kind": "folder", "exists": True, "rows": []}
             if entry is None:
                 path = evidence_path(run_dir, relative)
                 kind = evidence_kind(relative)
@@ -438,6 +441,10 @@ def evidence_cell(model: dict, row: dict) -> str:
     items = []
     for relative in dict.fromkeys(row.get("evidence") or []):
         entry, name = model["evidence"][relative], PurePosixPath(relative).name
+        if entry["kind"] == "folder":
+            items.append(f'<span class="muted" data-folder-evidence="{e(relative)}">{e(name)}/ · '
+                         f'{e(labels["folder_not_attached"])}</span>')
+            continue
         if not entry["exists"]:
             items.append(f'<span class="missing" data-missing-evidence="{e(relative)}">{e(name)} · {e(labels["missing"])}</span>')
             continue
@@ -700,7 +707,7 @@ def render(model: dict) -> dict[str, str]:
 def build_manifest(model: dict) -> dict:
     attachments = []
     for relative, entry in model["evidence"].items():
-        if not entry["exists"]:
+        if not entry["exists"] or entry["kind"] == "folder":
             continue
         keys = list(dict.fromkeys(row_key(r) for r in entry["rows"]))
         attachments.append({

@@ -111,6 +111,10 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-12-02 | Pass gate details: a final P0 PASS needs an end state observed by someone other than the clicking agent (a runner, the tester, a passed state check through the API or a passed independent check); a final P1 PASS names one extra layer; the run's verdict aggregates requirement rows and P0 cases per platform and requirement, extended results are reported apart and named in the reasons (rule 3); risk acceptances never change it | Build step 5 (implementation, for Michał's review) | Michał | 2027-03-02 | Gates 8 and 10 | — |
 | 2026-12-02 | The critic eval is a synthetic, product-neutral core set (`evals/critic/cases.json`: one Verifier order with five planted false-evidence rows and two genuine rows, `scripts/eval_critic.py`) instead of decoy tasks in each project's golden tickets; pass^k must be 1 on the decoys before any change of the Verifier's skill, prompt or model | Build step 5 (implementation, for Michał's review) | Michał | 2027-03-02 | Brief section 14 (critic eval), gate 26 | — |
 | 2026-12-02 | Passive check rules for traffic and logs are defaults in `scripts/passive_checks.py` (`config/passive-checks.json` is a project path and only overrides them); the daily summary's "Today" may name issues of the retest queue besides open steps and consents (facts from the database) | Build step 5 (implementation, for Michał's review) | Michał | 2027-03-02 | Section 10 (passive checks), rule 42 | — |
+| 2026-12-02 | The step 5 demo publishes the first project's change list to the project's own testomat.io project (default target, after the tester's consent to the concrete list) instead of the sandbox test project; the sandbox target stays in the core for projects that want a dry publication | Tester's choice after the demo | Michał | 2027-03-02 | Gate 20 | The demo's sandbox publication (row of 2026-12-02) |
+| 2026-12-02 | A retest imports the parent's rows it leaves out as they are, also without a final status, so the verdict keeps their requirement; such a row is decided in the retest only as BLOCKED, NOT_RUN or NOT_APPLICABLE (a tester proposal) or retested later | Step 5 demo: two rows waiting for a step 8 tool vanished from the retest's verdict, which could then have been PASS without them | Michał | 2027-03-02 | Gate 10, retest mode | Final rows only (0.5.0) |
+| 2026-12-02 | Usage of a discovered session counts for a retest from the retest's creation and for its parent until then; pane sessions of another run of the task are never the superagent | Step 5 demo: the parent's budget counted every retest session (its panes as "superagent"), USD 53 instead of 42 | Michał | 2027-03-02 | Run budget (rule 44) | — |
+| 2026-12-02 | Maintenance writes every draft again from the accepted plan, with the automation status and flow from `automation/index.json` and one `automation:<status>` tag; the HTML report and its manifest come before the Reporter, whose order names the manifest and the requirements registry; `qa.py verify order` prepares the images the Verifier must view; `qa.py state verdict` fills time estimated and actual | Step 5 demo findings (version 0.5.1, for Michał's review) | Michał | 2027-03-02 | Rules 16 and 35, gates 7, 11, 19 | Planner drafts kept as they were (0.5.0) |
 | 2026-11-26 | Demo token comparison uses a real run: Michał authorizes the Atlassian connector once (OAuth, read only); the same question runs in `claude -p` with only the Atlassian MCP and in `claude -p` with `qa.py stats`, usage compared from both JSON results | Build step 2, start-of-step questions | Michał | — | — | — |
 | 2026-11-26 | `docs_ingest.py` extracts PDF text page by page with `pdftotext` from poppler, installed with Homebrew with Michał's consent and pinned in `config/tool-versions.json`; plan B is a Swift script with PDFKit through `/usr/bin/swift` | Build step 2, start-of-step questions (recommendation was Swift + PDFKit without an install) | Michał | 2027-02-26 | Tool versions (rule 45) | — |
 | 2026-11-26 | Rubric calibration happens in build step 2: Michał scores 10 test cases from the plan of one real ticket with the test case rubric; `judge.py` computes the agreement and records it here. The other rubrics wait for their outputs | Build step 2, start-of-step questions | Michał | 2027-02-26 | Rubrics and judge (section 14) | — |
@@ -355,6 +359,24 @@ Checks on the build Mac before the demo; model use only where the row says so. S
 | Z5 | testomat.io MCP 3.3.0 shapes for deletion (tools/list with the build key, no API call) | `tests` and `suites` take `command: delete` with `test_id` / `suite_id`; `tests get` reads one back | CONFIRMED | `qa.py testomat delete-sandbox` uses them and reads every ID back |
 | Z6 | `qa.py update --check` at the end of the step | 17 checkable tools current under the 7-day rule, 12 notify-only; swift 6.4.2 pinned (Xcode toolchain), ffprobe 9.1 ships with ffmpeg | CONFIRMED | — |
 
+| Z7 | OCR masking of the step 4 run (`qa.py mask-accounts`, decision of 2026-12-02) | Test account identifiers found and painted in 18 screenshots, 5 prepared images and 2 recordings; nothing deleted; file times kept, so the evidence check gave the same 13 ok and 10 refused afterwards | CONFIRMED | — |
+
+### Demo of step 5 (2026-12-02)
+
+The first project's step 4 run went through the Verifier, then a retest of its rows without a final status ran on both
+phones through `exec drive`, then the report, the Jira comment draft and the change list. Version 0.5.0; the
+fixes below are 0.5.1.
+
+| ID | Check | Result | Status | Consequence |
+| --- | --- | --- | --- | --- |
+| Z8 | Verifier on the step 4 run (Sonnet, background) | One order of 24 rows; the proposal merged whole: 10 final rows, 14 left for a retest, 3 requests (an independent end-state check of a P0 PASS through the API, an iOS repeat, an Android repeat of 8 rows). No image was viewed: the Verifier ran `cd ...; qa.py image prep`, which runs inside the sandbox, where `sips` cannot write its temp file | CHANGED | `verify order` prepares the images of undecided and FAIL rows; CLAUDE.md rule 16 says a command of its own |
+| Z9 | Retest of 12 rows (9 Android, 3 iOS), Haiku panes, 10 final rows imported | Android: 6 retested PASS (the false FAIL among them, now with its own evidence), 2 imported PASS, 3 INCONCLUSIVE (a 2-second error message the agent cannot catch, an offline error screen without proof, the tester's recording deleted by the masker). iOS: 1 retested PASS, 8 imported PASS, 1 INCONCLUSIVE (screen reader case without evidence), 1 BLOCKED (P0 end-state check: the second test account has no local registry entry and the simulator service crashed). Draft verdict BLOCKED. Two parent rows that wait for a step 8 tool were not imported | CHANGED | Rows without a final status are imported as they are |
+| Z10 | `exec drive` with two panes and the tester's pane | 11 batches; stops: manual batch 2, requests 1, queue empty 2; the superagent spoke only at the stops. When a pane went done -> idle after a merge, the same result merged again (2 times, no state damage) | CHANGED | `wait-any` and the drive ignore a settled pane of a merged batch |
+| Z11 | Report, comment draft and gate 11 | Reporter (Haiku, USD 0.05): every template heading, counts match the run; attachments and actual time "not recorded" (no manifest yet, no timing in the results). Gate 11 refused a Maestro debug-output folder cited as evidence and a JUnit report with local paths: the superagent fixed both in the deployment with tests (carried into the template); one problem stays accepted by the tester: the deleted recording is still cited | CHANGED | Report before the Reporter, timing at the verdict, the manual pane drops a deleted file and says so |
+| Z12 | Passive checks on the retest | Traffic: 23 HAR entries, no finding. Logs: one high finding, a JWT inside a logged URL, seen in 6 cases; a hypothesis for the tester | CONFIRMED | The tester decides whether it is a defect |
+| Z13 | Change list for testomat.io (sandbox target) | 12 new cases; the tester deferred the publication: 7 drafts said `automation:none` although the cases got Maestro flows (the Planner's drafts predate the plan revisions) | CHANGED | Drafts written again from the plan with the automation index |
+| Z14 | Cost of the demo | Verification of the step 4 run USD 2.44 (Verifier 0.28); retest USD 12.85 (superagent 10.92, Verifier 0.69, API executor 0.40, phone executors 0.80, Reporter 0.05); critic eval USD 0.07. The superagent is 85% of the retest's cost | CHANGED | Usage windows per run (the parent counted the retest too); superagent cost stays an open item |
+
 ### Open items after step 0
 
 | Item | Who | When |
@@ -399,12 +421,25 @@ Checks on the build Mac before the demo; model use only where the row says so. S
 
 | Item | Who | When |
 | --- | --- | --- |
-| The demo's executor results are unverified (ledger rows `verified: false`); Verifier, Reporter and the handoff | Build agent | Step 5 |
-| Superagent cost during execution: 55% of the run's cost in the demo (X17, Y22); fewer turns between groups | Build agent | Step 5 |
+| The demo's executor results are unverified (ledger rows `verified: false`); Verifier, Reporter and the handoff | Build agent | Done in step 5 (Z8-Z11) |
+| Superagent cost during execution: 55% of the run's cost in the demo (X17, Y22); fewer turns between groups | Build agent | `exec drive` in step 5; still 85% of the retest (Z14), open after step 5 |
 | Proxyman `qa-` rules for HTTP error cases (the demo's HTTP 500 case: out of scope on iOS, the Android FAIL unconfirmed) | Build agent | Step 8 |
-| Newer agent-device 0.21.43 and testomatio-mcp 3.3.0 (`qa.py update --check` of 2026-12-02), not installed | Michał | Before step 5 |
-| Recordings and Maestro's own screenshots are not masked; 27 screenshots of the demo run had no tree to check them | Michał (review); build agent (masking) | Step 5 |
+| Newer agent-device 0.21.43 and testomatio-mcp 3.3.0 (`qa.py update --check` of 2026-12-02), not installed | Michał | Done (0.4.1) |
+| Recordings and Maestro's own screenshots are not masked; 27 screenshots of the demo run had no tree to check them | Michał (review); build agent (masking) | Done in step 5 (OCR, Z3, Z7) |
 | Lucid connector not approved by the Claude organization (plan B: PDF export) | Michał (organization owners) | When approved |
-| claude.ai connectors are not listed by doctor (rule 64) | Build agent | Step 5 |
-| An iOS order with simulator and phone targets has no end-to-end fixture test (`setup_targets` is tested directly) | Build agent | Step 5 |
+| claude.ai connectors are not listed by doctor (rule 64) | Build agent | Done in step 5 (doctor WARN) |
+| An iOS order with simulator and phone targets has no end-to-end fixture test (`setup_targets` is tested directly) | Build agent | Done in step 5 |
 | `captured` cannot tell platforms apart when `api.platform_headers` is empty | Build agent | When a project needs it |
+
+### Open items after step 5
+
+| Item | Who | When |
+| --- | --- | --- |
+| Publication of the first project's change list to its own testomat.io project (the tester's choice instead of the sandbox, row of 2026-12-02) after his consent to the concrete list, and the tag-filtered Regression plan in the testomat.io UI (T5), with the 0.5.1 drafts | Michał and build agent | Before the step 5 merge |
+| Rubric calibration round 2 (M6): the tester scores the sheet, then `judge.py calibrate` on Opus | Michał, then build agent | Before the step 5 merge |
+| `/qa-daily` and `qa.py retest queue` on the first project | Michał and build agent | Before the step 5 merge |
+| Superagent cost: 85% of the retest's cost (Z14) | Build agent | Step 6 |
+| Messages shown for about 2 seconds (an error after a failed save) are not caught by the agent's screenshot; a recording around the step or a Maestro assertion | Build agent | Step 6 (automation) |
+| Why the tester's Android recording had no duration is unknown (the file was deleted); the next one names its bytes and ffprobe's answer | Build agent | When it happens again |
+| Passive checks: severity of URL parameters such as `code` and `session`, and of Google API keys in iOS logs; OCR is not run on screenshots that have a tree (the tree is masked instead) | Michał (review) | Step 6 |
+| The P0 row of the first project's iOS run stays BLOCKED until the second test account has a local registry entry and the simulator service works | Michał (project) | Next retest |

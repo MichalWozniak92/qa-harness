@@ -12,9 +12,10 @@ Usage: python3 qa.py verify order <run> [--case L-x:platform ...]
 """
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
-from scripts import evidence_names, validate_evidence
+from scripts import evidence_names, image_prep, validate_evidence
 from scripts.common import ROOT, HarnessError, read_json, write_json_atomic, write_text_atomic
 
 
@@ -29,7 +30,28 @@ def rows_to_verify(results: dict, only: set[tuple[str, str]] | None = None) -> l
             and (only is None or (s["id"], s["platform"]) in only)]
 
 
-def _row_block(run_dir: Path, scenario: dict, case: dict, check: dict) -> list[str]:
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
+
+
+def _prepare_images(run_dir: Path, scenario: dict, check: dict, runner) -> tuple[list[str], list[str]]:
+    """Images of a row the Verifier must look at (the script could not decide it, or it is a FAIL: gates 7 and 9),
+    prepared here because the superagent's plain `python3 qa.py` call runs outside the sandbox and the Verifier's
+    shell may not (sips writes to the system temp folder)."""
+    if check.get("result") != "undecided" and scenario.get("status") != "FAIL":
+        return [], []
+    prepared, failed = [], []
+    for relative in scenario.get("evidence") or []:
+        source = Path(run_dir) / relative
+        if source.suffix.lower() not in IMAGE_SUFFIXES or not source.is_file():
+            continue
+        try:
+            prepared.append(image_prep.prep(run_dir, source, runner=runner).relative_to(Path(run_dir).resolve()).as_posix())
+        except HarnessError as exc:
+            failed.append(f"{relative}: {exc}")
+    return prepared, failed
+
+
+def _row_block(run_dir: Path, scenario: dict, case: dict, check: dict, images: tuple[list[str], list[str]] = ([], [])) -> list[str]:
     key = f"{scenario['id']} {scenario['platform']}"
     lines = [f"### {key}: {scenario.get('title', case.get('title', ''))}", "",
              f"- Priority {case.get('priority', '?')}, {scenario.get('classification', case.get('classification'))}, basis "
@@ -57,6 +79,10 @@ def _row_block(run_dir: Path, scenario: dict, case: dict, check: dict) -> list[s
         lines.append(f"- Tree digest of `{tree}` (labels and states):")
         lines += [f"  - {line}" for line in digest[:20]]
     lines.append("- Evidence files: " + (", ".join(f"`{e}`" for e in scenario.get("evidence") or []) or "none"))
+    prepared, failed = images
+    if prepared:
+        lines.append("- Prepared images (view these): " + ", ".join(f"`{p}`" for p in prepared))
+    lines += [f"- Image not prepared: {f[:200]}" for f in failed]
     if scenario["status"] in {"FAIL", "INCONCLUSIVE"} or scenario.get("executed_by") in {"maestro", "playwright"}:
         summary = evidence_names.summary_path(run_dir, scenario["id"], scenario["platform"])
         lines.append(f"- Collector summary: `{summary.relative_to(run_dir).as_posix()}`" if summary.is_file()
@@ -67,7 +93,7 @@ def _row_block(run_dir: Path, scenario: dict, case: dict, check: dict) -> list[s
     return lines + [""]
 
 
-def build(run_dir: Path, root: Path = ROOT, only: set[tuple[str, str]] | None = None) -> dict:
+def build(run_dir: Path, root: Path = ROOT, only: set[tuple[str, str]] | None = None, runner=subprocess.run) -> dict:
     run_dir = Path(run_dir).resolve()
     results = read_json(run_dir / "run-results.json")
     plan = read_json(run_dir / "plan.json")
@@ -88,12 +114,17 @@ def build(run_dir: Path, root: Path = ROOT, only: set[tuple[str, str]] | None = 
              f"- `run-results.json` revision {results['revision']} (write your proposal with `base_revision` "
              f"{results['revision']})", "- `evidence-check.json` (the script's checks, summarised per row below)",
              "- `plan.json` cases and `requirements/` entries named as basis; collector summaries of failures",
-             "- Images only through `python3 qa.py image prep <run> <file> [--crop x,y,w,h]`, and only for rows whose "
-             "evidence check is `undecided` or whose assertion is about appearance (gate 7)", "",
+             "- Images: the prepared images listed under a row (rows the script could not decide and FAIL rows). Any "
+             "other image only through `python3 qa.py image prep <run> <file> [--crop x,y,w,h]` run as a command of "
+             "its own from the project root (no `cd`, pipe or `&&`: only that form runs outside the sandbox), and only "
+             "when the assertion is about appearance (gate 7)", "",
              f"## Rows to verify ({len(rows)})", ""]
+    prepared = 0
     for scenario in rows:
         key = (scenario["id"], scenario["platform"])
-        lines += _row_block(run_dir, scenario, cases.get(scenario["id"], {}), checks.get(key, {}))
+        images = _prepare_images(run_dir, scenario, checks.get(key, {}), runner)
+        prepared += len(images[0])
+        lines += _row_block(run_dir, scenario, cases.get(scenario["id"], {}), checks.get(key, {}), images)
     lines += ["## Outputs", "",
               f"- `{proposal}`: kind `status`, role `verifier`, one update per row above (config/proposal.schema.json).",
               "- `requests/<name>.json` (config/request.schema.json): `exec-api` for an independent end-state check of a P0 "
@@ -106,4 +137,4 @@ def build(run_dir: Path, root: Path = ROOT, only: set[tuple[str, str]] | None = 
                                                             "base_revision": results["revision"], "proposal": proposal,
                                                             "rows": [{"id": s["id"], "platform": s["platform"]} for s in rows]})
     return {"order": f"orders/{name}.md", "proposal": proposal, "rows": len(rows), "evidence": report["summary"],
-            "base_revision": results["revision"]}
+            "base_revision": results["revision"], "images_prepared": prepared}

@@ -263,6 +263,19 @@ def test_recordings_missing_files_and_mixed_data(made, deployed):
     assert recording in listed and absent not in listed
 
 
+def test_a_folder_in_the_evidence_is_listed_but_never_attached(made, deployed):
+    # `qa.py exec maestro` returns its debug output as a folder and executors cite it as evidence (gate 11)
+    folder = "artifacts/L-0a0001/ios/maestro-prefix-101500"
+    (made["run"] / folder).mkdir(parents=True)
+    (made["run"] / folder / "maestro.log").write_text("/Users/someone/flow.yaml")  # a folder's files are never delivered
+    edit(results(made), lambda data: row(data, "L-0a0001", "ios")["evidence"].append(folder))
+    out = generate(made, deployed)
+    page = pages(out)["results.html"]
+    assert f'data-folder-evidence="{folder}"' in page and "maestro-prefix-101500/ · folder, not attached" in page
+    listed = {a["localPath"] for a in json.loads((out / gallery.MANIFEST).read_text())["attachments"]}
+    assert not any(path.startswith(folder) for path in listed)
+
+
 def test_imported_rows_without_a_parent_report(made, deployed):
     import shutil
     shutil.rmtree(made["parent"] / "report-v01")

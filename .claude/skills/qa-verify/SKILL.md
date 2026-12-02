@@ -32,8 +32,9 @@ a reply of at most 15 lines.
 - `plan.json` (the case), `requirements/<KEY>.json` (the oracle of the basis ID), `config/statuses.json`.
 - A tree file named in the order, read only when the digest is not enough.
 - `artifacts/<case>/<platform>/collector-summary.json` of a FAIL or INCONCLUSIVE row (never raw logs).
-- An image only through `python3 qa.py image prep <run> <file> [--crop x,y,w,h]`, then the file in `prepped/`, and
-  only when the script says `undecided` or the assertion is about appearance (gate 7).
+- Images: the prepared images the order lists under a row (`prepped/`). Another image only through `python3 qa.py
+  image prep <run> <file> [--crop x,y,w,h]` as a command of its own from the project root (no `cd`, pipe or `&&`),
+  then the file in `prepped/`, and only when the script says `undecided` or the assertion is about appearance (gate 7).
 - `references/pass-gate.md` (the 14 points, the failure interpretation, the final result).
 
 ## Source hierarchy

@@ -142,7 +142,8 @@ For expected results only the requirements registry (rule 58).
      (`python3 qa.py postman accept <run> "<METHOD> <path>" ...`), and only then `python3 qa.py postman sync` sends it.
    `python3 qa.py state step <run> execute --status done --note "<counts per platform, limitations>"`.
 5. **Verification and report.** `python3 qa.py state step <run> verify_report --status in_progress`.
-   - `python3 qa.py verify order <run>` runs the evidence check (gate 27) and writes `orders/verifier-<n>.md`; start
+   - `python3 qa.py verify order <run>` runs the evidence check (gate 27), prepares the images of the rows the script
+     could not decide and of FAIL rows, and writes `orders/verifier-<n>.md`; start
      the `verifier` subagent in the background with it, then `python3 qa.py state merge <run>
      proposals/status-verifier-<n>.json`. A refusal names the broken rule: send it back to the Verifier once with the
      refusal text, then ask the tester. Requests it wrote: `exec-api` for an independent end-state check of a P0 PASS
@@ -153,9 +154,12 @@ For expected results only the requirements registry (rule 58).
    - `python3 qa.py state verdict <run>` (gate 10; refuses while a row is not final) and tell the tester the verdict
      with the reasons. Risk acceptances go to `python3 qa.py state accept-risk`, never into a status.
    - Before each defect draft: `python3 qa.py stats possible_duplicates --param text="<symptom>"` and show the tester up
-     to 5 candidates; the tester decides. Then write `orders/reporter-1.md` (rows, verdict, duplicates, business summary
-     yes or no) and start the `reporter` subagent; afterwards `python3 qa.py handoff-check <run> --generate` until it
-     is green (gate 11), and give the tester the paths of `report-vNN/index.html`, `tracker-handoff/comment.md` and the
+     to 5 candidates; the tester decides. Then `python3 qa.py handoff-check <run> --generate` (the HTML report and its
+     attachment manifest come first, the comment lists only attachments from the manifest), write
+     `orders/reporter-1.md` (rows, verdict, duplicates, business summary yes or no, the paths of
+     `report-vNN/attachment-manifest.json` and `requirements/<KEY>.md`) and start the `reporter` subagent; afterwards
+     `python3 qa.py handoff-check <run>` until it is green (gate 11; `--generate` again only after a row or a draft
+     changed), and give the tester the paths of `report-vNN/index.html`, `tracker-handoff/comment.md` and the
      drafts. The tester reproduces every defect before filing it (rule 22) and tells you the key:
      `python3 qa.py defect link <run> --case <id> --platform <p> --key <KEY-n> --by <tester>`; without a key,
      `python3 qa.py defect suggest <run>` after the next sync lists matches for one choice.
@@ -179,8 +183,11 @@ For expected results only the requirements registry (rule 58).
 
 **Retest.** `python3 qa.py retest start <parent run> --case L-x:<platform> [...] [--of L-x:<platform>=KEY-n]
 --reason "<why>"` creates `retest_<parent>_<run_id>/` with the parent's cases (a reduced plan, imported final rows by
-reference); show the plan view and take the tester's acceptance (gate 4), then steps 4-7 as above: executors start
-with `--retest` (Haiku) through the drive, each retested row carries `retest_of` (Jira defect) or `retest_parent`.
+reference); rows of the parent without a final status that the retest leaves out come along as they are, so the
+verdict still names their requirement: the tester retests them later or decides them in this run as BLOCKED, NOT_RUN
+or NOT_APPLICABLE (a tester proposal). Show the plan view and take the tester's acceptance (gate 4), then steps 4-7 as
+above: executors start with `--retest` (Haiku) through the drive, each retested row carries `retest_of` (Jira defect)
+or `retest_parent`.
 The tester's defects ready for QA: `python3 qa.py retest queue` (first session of the day and with the daily summary).
 
 ## Exclusions

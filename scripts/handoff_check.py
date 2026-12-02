@@ -240,6 +240,8 @@ def _rows_and_evidence(results: dict, pages: dict[str, Page], run_dir: Path, rep
             except HarnessError as exc:
                 problems.append(f"{label}: {exc}")
                 continue
+            if path.is_dir():
+                continue  # a tool's output folder: listed by name in the report, never attached
             if not path.is_file() or path.stat().st_size == 0:
                 problems.append(f"{label}: evidence {relative} is missing or empty")
 

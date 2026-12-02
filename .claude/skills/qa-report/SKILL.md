@@ -26,8 +26,11 @@ not write either. The superagent gives you the possible duplicates of each failu
 ## Sources
 
 - The order: issue, verdict, rows to report, duplicates found for each FAIL, whether a business summary is wanted.
-- `run-results.json` (statuses, classification, executed_by, checked scope, build, open_risks, limitations, timing),
-  `plan.json`, `risk-acceptance.json`, `config/qa-comment-template.md`, `build-provenance.json`.
+- `run-results.json` (statuses, classification, executed_by, checked scope, build, open_risks, limitations, timing,
+  verdict with the result per requirement), `plan.json`, `risk-acceptance.json`, `config/qa-comment-template.md`,
+  `build-provenance.json`.
+- `report-vNN/attachment-manifest.json` of the latest report (the only attachments the comment may list) and
+  `requirements/<KEY>.md` (the wording of each requirement), both named in the order.
 - For defect drafts: the `qa-bug-report` skill (`.claude/skills/qa-bug-report/SKILL.md`) and its sources.
 
 ## Source hierarchy

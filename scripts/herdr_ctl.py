@@ -406,8 +406,8 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
                     if pane["role"] in blocked and status != "blocked":
                         blocked.discard(pane["role"])
                         _state().update_pane(run_dir, pane["role"], {"blocked_since": None}, root, pane["pane_id"])
-                    if status in SETTLED | {"blocked"}:
-                        return _settled_event(run_dir, root, pane["role"], status)
+                    if status == "blocked" or (status in SETTLED and _cache_running(run_dir, root, pane["role"])):
+                        return _settled_event(run_dir, root, pane["role"], status)  # done -> idle of a merged batch is no news
                 if name == "poll":
                     for agent in agents:
                         status = agent_info(herdr, agent["role"])["agent_status"]

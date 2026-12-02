@@ -95,16 +95,21 @@ def _import_rows(run_dir: Path, root: Path, parent_results: dict, retested: set[
         results["open_risks"] = list(parent_results.get("open_risks") or [])
         results["parent_run_id"] = parent_results["run_id"]
         imported = 0
+        not_final = []
         for row in parent_results["scenarios"]:
-            if (row["id"], row["platform"]) in retested or not row.get("final"):
+            if (row["id"], row["platform"]) in retested or not row.get("status"):
                 continue
             entry = {k: row[k] for k in IMPORT_KEEP if k in row}
-            entry.update(evidence=[], imported_from=parent_results["run_id"], status_source="imported", final=True)
+            # a row without a final status comes along as it is, so the verdict still names its requirement (gate 10)
+            entry.update(evidence=[], imported_from=parent_results["run_id"], status_source="imported",
+                         final=bool(row.get("final")))
             results["scenarios"].append(entry)
             imported += 1
-        not_final = [f"{r['id']} {r['platform']}" for r in parent_results["scenarios"]
-                     if (r["id"], r["platform"]) not in retested and not r.get("final")]
+            if not row.get("final"):
+                not_final.append(f"{row['id']} {row['platform']} {row['status']}")
         if not_final:
-            results["limitations"].append("rows of the parent run without a final status were not imported: " + ", ".join(not_final))
+            results["limitations"].append("rows of the parent run without a final status, imported as they are (retest "
+                                          "them, or decide them here as BLOCKED, NOT_RUN or NOT_APPLICABLE): "
+                                          + ", ".join(not_final))
         state.save(run_dir, "run-results.json", results, root)
     return imported

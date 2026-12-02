@@ -352,17 +352,21 @@ checked by a read; the UIDs stay in `postman/remote.json`, so the next sync repl
    `python3 qa.py device release` (also restores conditions and shuts down a simulator the run booted),
    `python3 qa.py herdr close`, `python3 qa.py cleanup-check <run>` (gate 12; anything left is listed for you). Then
    `/rename` and `/clear` before the next ticket.
-5. Verification and report: `python3 qa.py verify order <run>` runs the evidence check and writes the Verifier's order;
+5. Verification and report: `python3 qa.py verify order <run>` runs the evidence check, prepares the images of the
+   rows the script could not decide and of FAIL rows, and writes the Verifier's order;
    the Verifier's proposal merges with `python3 qa.py state merge` (a PASS the script refuses never merges; a P0 PASS
-   needs an independent end-state check, gate 8); `python3 qa.py state verdict <run>` computes the run's verdict;
-   before each defect draft you see up to 5 possible duplicates from the database; the Reporter writes
-   `tracker-handoff/comment.md` and `defect-handoff/bug-draft-<case>.md`; `python3 qa.py handoff-check <run> --generate`
-   writes `report-vNN/` (coverage, requirement and extended results with "Executed by", open points with "Open risks"
-   verbatim, known and accepted with risk acceptances). You reproduce each defect, file it yourself and give the key:
+   needs an independent end-state check, gate 8); `python3 qa.py state verdict <run>` computes the run's verdict and
+   the time estimated and actual; before each defect draft you see up to 5 possible duplicates from the database;
+   `python3 qa.py handoff-check <run> --generate` writes `report-vNN/` (coverage, requirement and extended results with
+   "Executed by", open points with "Open risks" verbatim, known and accepted with risk acceptances) and its attachment
+   manifest; then the Reporter writes `tracker-handoff/comment.md` (attachments from that manifest only) and
+   `defect-handoff/bug-draft-<case>.md`, and `python3 qa.py handoff-check <run>` checks them (gate 11). You reproduce
+   each defect, file it yourself and give the key:
    `python3 qa.py defect link <run> --case <id> --platform <p> --key <KEY-n> --by <you>` (or pick a match from
    `python3 qa.py defect suggest <run>` after a sync).
 6. Maintenance: `python3 qa.py maintenance changes <run>` writes `testcase-changes.md` (new and updated cases with a
-   diff), `regression-delta.md` and the automation candidates; you decide each candidate
+   diff; each draft is written again from the accepted plan, with the automation status and flow from
+   `automation/index.json`), `regression-delta.md` and the automation candidates; you decide each candidate
    (`python3 qa.py maintenance candidate <run> <case> accepted|rejected|deferred --by <you>`) and accept the change list
    (`python3 qa.py state consent <run> --action testomatio-publish --scope all|L-x,...`); `/qa-publish-tests` pulls the
    target again, holds back cases changed upstream since the task started, pushes the rest with check-tests, reads
@@ -373,7 +377,9 @@ checked by a read; the UIDs stay in `postman/remote.json`, so the next sync repl
 **Retest.** `python3 qa.py retest start <run> --case L-x:<platform> [--of L-x:<platform>=KEY-n] --reason "<why>"`
 creates `task-<KEY>/retest_<parent run>_<run id>/` with the parent's cases (you accept the reduced plan), imports the
 parent's other final results by reference and runs the executors on Haiku; each retested row carries `retest_of` (the
-Jira defect) or `retest_parent` (a result without a defect). `python3 qa.py retest queue` lists your defects in
+Jira defect) or `retest_parent` (a result without a defect). A parent row without a final status that you leave out
+comes along as it is, so the verdict still names its requirement; retest it later or decide it in the retest as
+BLOCKED, NOT_RUN or NOT_APPLICABLE. `python3 qa.py retest queue` lists your defects in
 `retest_statuses` with the run and evidence where each was found (`defect_links`).
 
 **Daily summary.** `/qa-daily` runs `python3 qa.py daily`: facts since the previous working day collected by a script
@@ -504,6 +510,12 @@ flowchart LR
   interpretation); nothing merged. A PASS the evidence check refuses becomes INCONCLUSIVE/no_evidence or a retest.
 - **`handoff-check` fails.** It lists every problem: missing evidence, a secret or local path in delivered data, the
   "Open risks" section changed, a stale report (regenerate with `--generate`), a defect draft that fails the validator.
+- **The Verifier saw no images.** Its `qa.py image prep` ran inside the sandbox (a `cd` or a pipe in front of the
+  command), where `sips` cannot write its temp file: `qa.py verify order` prepares the images the Verifier needs;
+  any other image is prepared by `python3 qa.py image prep <run> <file>` as a command of its own.
+- **A recording was not kept.** The account masker deletes a file it cannot check (an empty or unfinished recording:
+  the collector note names the bytes and what ffprobe said); the manual pane says so at once and the case becomes
+  INCONCLUSIVE/no_evidence when nothing else proves it: repeat the case while the phone is still set up.
 - **OCR masking unavailable.** `swift` (Xcode toolchain) or `ffmpeg`/`ffprobe` cannot run: screenshots without a tree
   and recordings stay unchecked and are listed in the collector notes; fix the toolchain and run
   `python3 qa.py mask-accounts <run>`.

@@ -91,6 +91,16 @@ def test_missing_evidence_fails_the_check(deployed, tmp_path):
     assert check(made, deployed) == [f"L-0a0001 (android): evidence {demo.MISSING} is missing or empty"]
 
 
+def test_a_folder_in_the_evidence_keeps_the_report_green(made, deployed):
+    folder = "artifacts/L-0a0001/ios/maestro-prefix-101500"
+    (made["run"] / folder).mkdir(parents=True)
+    (made["run"] / folder / "result.json").write_text("{}")
+    edit(made["run"] / "run-results.json", lambda data: next(
+        r for r in data["scenarios"] if r["id"] == "L-0a0001" and r["platform"] == "ios")["evidence"].append(folder))
+    generate(made, deployed)
+    assert check(made, deployed) == []
+
+
 def test_evidence_changed_or_removed_after_generation(made, deployed):
     report = generate(made, deployed)
     (made["run"] / demo.MISSING).unlink()

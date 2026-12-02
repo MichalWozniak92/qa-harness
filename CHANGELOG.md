@@ -4,6 +4,31 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.1 (2026-12-02, build step 5: fixes from the demo on the first project)
+
+- Run report: a folder cited as evidence (the Maestro debug output) is listed as "folder, not attached", never put in
+  the manifest and no longer fails gate 11; API check, setup and restore JUnit reports keep no local path and no token
+  (pytest writes a skip's absolute location into them). Found and fixed by the superagent during the demo.
+- `exec drive` merged a result twice when a pane went done -> idle after the merge: `wait-any` reports a settled pane
+  only while its batch runs, and the drive skips a result it already merged (`already_merged` in the drive log).
+- Retest: a parent row without a final status that the retest leaves out is imported as it is (not final), so the
+  verdict keeps its requirement; such a row can be decided in the retest only as BLOCKED, NOT_RUN or NOT_APPLICABLE.
+- Maintenance: every draft is written again from the accepted plan (the Planner's first draft missed later plan
+  revisions), with the automation status and flow from `automation/index.json` and exactly one `automation:<status>`
+  tag.
+- `qa.py state verdict` fills the time estimated and actual in `run-results.json` (rule 16; the comment said "not
+  recorded").
+- Run budget: a discovered session counts for a retest from its creation and for the parent until then, and another
+  run's pane sessions are never the superagent (the parent counted every retest session too).
+- `qa.py verify order` prepares the images of undecided and FAIL rows (the Verifier's own `cd ...; qa.py image prep`
+  ran in the sandbox, where sips cannot write); CLAUDE.md rule 16 and `qa-verify` say to run `qa.py` as a command of
+  its own.
+- Report order: `handoff-check --generate` before the Reporter, whose order names the attachment manifest and the
+  requirements registry; `handoff-check` without `--generate` checks the comment afterwards.
+- Manual pane: a file the account masker deleted is dropped from the result at once with a message to the tester (a
+  PASS left without evidence becomes INCONCLUSIVE/no_evidence); the masker's "no duration" note names the bytes and
+  what ffprobe said.
+
 ## 0.5.0 (2026-12-02, build step 5: Verifier and Reporter)
 
 - Evidence names carry the platform (`<case>-<run_id>-<platform>-<label>`, `scripts/evidence_names.py`) and the
