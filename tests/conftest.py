@@ -150,6 +150,18 @@ def write_flows(root: Path) -> None:
 
 
 @pytest.fixture
+def api_run_dir(exec_run, deployed):
+    """exec_run with the api module on and two test accounts (aliases customer A and B, placeholder identifiers)."""
+    from api_fakes import API_PROFILE
+    data = json.loads((deployed / "config/project.json").read_text())
+    set_profile(deployed, api=API_PROFILE, modules=sorted(set(data["modules"]) | {"api"}))
+    write_json(deployed / "config/test-accounts.local.json", {"accounts": [
+        {"alias": "customer A", "identifier": "a@example.com", "role": "customer"},
+        {"alias": "customer B", "identifier": "b@example.com", "role": "customer", "token_match": {"X-Tenant-Channel": "app-ios"}}]})
+    return exec_run
+
+
+@pytest.fixture
 def ordered(exec_run, deployed):
     """exec_run with the Android phone reserved, the queue built and the order of android-b1 written."""
     from exec_fakes import FakeDevice

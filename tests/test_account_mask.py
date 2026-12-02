@@ -298,7 +298,7 @@ def test_collector_masks_logs_flows_and_its_summary(exec_run, deployed, monkeypa
     from conftest import set_profile
     from exec_fakes import FakeMCP
     from scripts import collect_artifacts, proxy_ctl
-    from test_collect_and_manual import _window
+    from exec_fakes import case_window as _window
     set_profile(deployed, env_dependencies=[{"service": "Gateway", "environment": "staging", "mode": "real", "owner": "x",
                                              "check": {"type": "http_get", "url": "https://gateway.staging.example.com/health"}}],
                 platforms={"android": {"app_ids": {"staging": "com.fixture.shop.staging"}, "proxy_method": "system"}})

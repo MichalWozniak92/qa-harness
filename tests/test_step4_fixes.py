@@ -8,7 +8,7 @@ import pytest
 from conftest import write_json
 from exec_fakes import FakeMCP, done
 from scripts import api_run, api_token, state
-from test_api import API_PROFILE, HOST, FakePytest, _prepare, entry, har, jwt
+from api_fakes import API_PROFILE, HOST, FakePytest, entry, har, jwt, prepare_test as _prepare
 
 
 # --- 1. state checks read only their own platform's traffic ---------------------------------------------
@@ -59,17 +59,6 @@ def test_a_check_without_traffic_of_its_platform_is_blocked(deployed, api_run_di
     assert "debug proxy on" in result["unblock"]
     assert json.loads(fake.env["QA_FLOW_HEADERS"]) == {"x-tenant-channel": "app-android"}
     assert fake.env["QA_TOKEN_SUBJECT"] == api_token.subject_ref(api_token.jwt_claims(token))
-
-
-@pytest.fixture
-def api_run_dir(exec_run, deployed):
-    from conftest import set_profile
-    data = json.loads((deployed / "config/project.json").read_text())
-    set_profile(deployed, api=API_PROFILE, modules=sorted(set(data["modules"]) | {"api"}))
-    write_json(deployed / "config/test-accounts.local.json", {"accounts": [
-        {"alias": "customer A", "identifier": "a@example.com", "role": "customer"},
-        {"alias": "customer B", "identifier": "b@example.com", "role": "customer", "token_match": {"X-Tenant-Channel": "app-ios"}}]})
-    return exec_run
 
 
 # --- 2 and 10. herdr: limits only for a running batch; a finished script pane is closed --------------------
@@ -340,7 +329,7 @@ def test_postman_traffic_skips_the_proxy_tunnel_and_requests_without_a_path():
 def test_the_tester_runs_the_api_setup_with_a_key(exec_run, deployed, monkeypatch):
     from exec_fakes import FakeDevice
     from scripts import collect_artifacts, devices, exec_queue, manual_run
-    from test_collect_and_manual import Proc
+    from exec_fakes import Proc
     plan = state.load(exec_run, "plan.json", deployed)
     for case in plan["cases"]:
         if case["id"] == "L-aaaa04":
@@ -379,7 +368,7 @@ def test_the_api_key_on_a_case_without_api_setup(exec_run, deployed, monkeypatch
     from exec_fakes import FakeDevice
     from scripts import collect_artifacts, devices, exec_queue, manual_run
     from scripts.common import HarnessError
-    from test_collect_and_manual import Proc
+    from exec_fakes import Proc
     fake = FakeDevice()
     monkeypatch.setattr(collect_artifacts.time, "time", lambda: fake.epoch)
     devices.reserve(exec_run, "android", None, deployed, fake)

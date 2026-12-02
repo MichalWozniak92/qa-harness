@@ -358,3 +358,24 @@ def herdr_client(fake, **env):
     """A herdr_ctl.Herdr that talks to a FakeHerdr from inside a herdr pane."""
     from scripts import herdr_ctl
     return herdr_ctl.Herdr(runner=fake, env={"HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p1", **env})
+
+
+class Proc:
+    """A background recorder process (screenrecord, devicectl capture) that ends at once."""
+
+    def __init__(self, *a, **k):
+        pass
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        pass
+
+
+def case_window(fake) -> tuple[str, str]:
+    """A case window around the fake device's log lines (one second before, five after its epoch)."""
+    from datetime import datetime, timezone
+    start = datetime.fromtimestamp(fake.epoch - 1, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    end = datetime.fromtimestamp(fake.epoch + 5, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return start, end

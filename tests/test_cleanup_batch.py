@@ -243,7 +243,8 @@ def test_cleanup_order_carries_only_the_last_result(cleanup_run, deployed):
 
 def test_restore_records_are_kept_per_account(cleanup_run, deployed):
     import time
-    from test_api import API_PROFILE, FakeMCP, FakePytest, _prepare, entry, har, jwt
+    from api_fakes import API_PROFILE, FakePytest, entry, har, jwt, prepare_test as _prepare
+    from exec_fakes import FakeMCP
     run = cleanup_run
     data = json.loads((deployed / "config/project.json").read_text())
     set_profile(deployed, api=API_PROFILE, modules=sorted(set(data["modules"]) | {"api"}))

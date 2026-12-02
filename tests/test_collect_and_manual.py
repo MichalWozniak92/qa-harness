@@ -5,7 +5,7 @@ import json
 import pytest
 
 from conftest import set_profile
-from exec_fakes import PNG, FakeDevice, FakeMCP
+from exec_fakes import PNG, FakeDevice, FakeMCP, Proc, case_window as _window
 from scripts import collect_artifacts, devices, exec_queue, image_prep, manual_run, proxy_ctl
 from scripts.common import HarnessError
 
@@ -14,13 +14,6 @@ HAR = {"log": {"entries": [{"request": {"url": "https://gateway.staging.example.
                                          "cookies": [{"name": "s", "value": "1"}], "queryString": [{"name": "access_token", "value": "abc"}]},
                              "response": {"headers": [{"name": "Set-Cookie", "value": "s=2"}],
                                           "content": {"text": '{"refresh_token": "r1", "name": "Anna"}'}}}]}}
-
-
-def _window(fake):
-    from datetime import datetime, timezone
-    start = datetime.fromtimestamp(fake.epoch - 1, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    end = datetime.fromtimestamp(fake.epoch + 5, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return start, end
 
 
 def test_collect_summarises_logs_crash_and_flows(exec_run, deployed, monkeypatch):
@@ -105,17 +98,6 @@ def test_image_prep_shrinks_and_crops_inside_the_run(exec_run):
         image_prep.prep(exec_run, outside, runner=fake)
     with pytest.raises(HarnessError, match="does not exist"):
         image_prep.prep(exec_run, exec_run / "none.png", runner=fake)
-
-
-class Proc:
-    def __init__(self, *a, **k):
-        pass
-
-    def wait(self, timeout=None):
-        return 0
-
-    def kill(self):
-        pass
 
 
 def test_manual_run_guides_the_tester_and_writes_the_result(exec_run, deployed, monkeypatch):
