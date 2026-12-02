@@ -374,7 +374,7 @@ def collect(root: Path = ROOT, today: date | datetime | str | None = None, *, da
         "schema_version": 1,
         "date": day.isoformat(),
         "window": {"start": start.isoformat(), "end": end.isoformat()},
-        "language": data.get("artifact_language") or "en",
+        "language": data.get("daily_language") or data.get("artifact_language") or "en",  # the tester's summary
         "tickets": tickets,
         "retest_queue": _retest(root, data, path, jira),
         "database": database,

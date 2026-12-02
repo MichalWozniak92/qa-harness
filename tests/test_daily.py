@@ -400,6 +400,10 @@ def test_other_language_uses_the_model_headings(deployed, data, db, runs):
     assert result["text"].startswith("**Wczoraj**") and "**Blokery**\n- Brak." in result["text"]
     english = daily.render(summary, "en")
     assert "**Yesterday**" in english and "- Nothing to report." in english
+    # step 5 demo: the tester wants the daily in Polish while Jira comments stay English (artifact_language)
+    runner = runner_for(payload(summary))
+    result = daily.run(deployed, MONDAY, runner, data=dict(data, artifact_language="en", daily_language="pl"))
+    assert result["text"].startswith("**Wczoraj**")
 
 
 def test_nothing_to_report_needs_no_model_call(deployed, data, capsys):

@@ -2,7 +2,7 @@
 
 `daily_digest.collect()` gathers the facts without a model. One isolated `claude -p` call (`claude_print.py`: no
 tools, no session context, a small `--max-budget-usd`) with `prompts/daily.md` turns them into three sections,
-Yesterday, Today and Blockers, in the profile's `artifact_language`: at most 6 bullets, each a ticket key and one
+Yesterday, Today and Blockers, in the profile's `daily_language` (else `artifact_language`): at most 6 bullets, each a ticket key and one
 sentence, no harness jargon. The script checks every bullet against the facts: the key must be in the facts,
 Yesterday only for tickets worked on in the window, Today only for tickets with an open run step, a decision or
 consent waiting, or a retest waiting, Blockers only for tickets with a blocker or an open question. A refused answer

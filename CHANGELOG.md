@@ -4,6 +4,11 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.3 (2026-12-02, build step 5: daily summary language)
+
+- Profile key `daily_language` (null: `artifact_language`): the daily summary is for the tester and may be in their
+  language while Jira comments, defect drafts and reports keep `artifact_language`.
+
 ## 0.5.2 (2026-12-02, build step 5: first publication to a real testomat.io project)
 
 - Publication pushed nothing and exited 0: `check-tests push` without `--files` takes only `**/*.test.md`, and the push

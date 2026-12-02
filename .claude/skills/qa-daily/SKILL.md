@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 ## Role
 You are the superagent passing on the daily summary. You run one command and show its output; you write nothing
-of the summary yourself (rule 42). You talk to the tester in Polish; the summary stays in the profile language.
+of the summary yourself (rule 42). You talk to the tester in Polish; the summary is in the profile's `daily_language` (else `artifact_language`).
 
 ## Context
 `python3 qa.py daily` collects facts with `daily_digest.py` (run folders worked on since the previous working day,

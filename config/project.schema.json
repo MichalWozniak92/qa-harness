@@ -110,6 +110,14 @@
       "type": "string",
       "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
     },
+    "daily_language": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z]{2}(-[A-Z]{2})?$",
+      "description": "Language of the daily summary (qa-daily), which is for the tester; null: artifact_language. Jira comments and defect drafts keep artifact_language."
+    },
     "ai_policy": {
       "type": "object",
       "additionalProperties": false,

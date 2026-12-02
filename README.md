@@ -447,7 +447,7 @@ or Postman.
 | `artifact_keep_on_pass` | `critical` (default), `none` or `all`: which artifacts stay after a validated PASS. |
 | `run_budget`, `scenario_limit`, `batch_limits`, `context_threshold_pct`, `context_threshold_tokens` | Task limits (rules 44, 56, 65); a pane batch ends at 60% of the window or 150,000 tokens, whichever comes first. `run_budget` is the lite budget (a full run gets 1.5x): tokens count input, cache writes and output (cache reads only through the list-price cost), minutes count the time the run's sessions worked. |
 | `figma_export`, `figma_links`, `miro_links`, `lucid_links` | Design and board sources (`figma_export: manual` by default). |
-| `retention_days`, `allowed_remote_pattern`, `artifact_language`, `eval_k` | Retention, remote check, artifact language, eval repetitions. |
+| `retention_days`, `allowed_remote_pattern`, `artifact_language`, `daily_language`, `eval_k` | Retention, remote check, artifact language (Jira comments, defect drafts, reports), the daily summary's language (null: the artifact language), eval repetitions. |
 
 ## Data flow
 
