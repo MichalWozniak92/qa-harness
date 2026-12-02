@@ -122,3 +122,68 @@ def test_a_finished_manual_script_pane_is_closed_in_the_run(ordered, deployed):
     assert any(c[1:3] == ["pane", "close"] for c in fake.calls)
     assert herdr_ctl.wait_any(ordered, 50, deployed, h, poll=0.01)["event"] == "none"
     assert herdr_ctl.close(ordered, None, deployed, h) == []  # nothing left to close at closure
+
+
+# --- 3. repeat requests survive a rebuild until a newer result merges ---------------------------------------
+
+def _merge_pass(run, root, batch_id, case_id):
+    from scripts import exec_queue
+    from scripts.common import iso
+    order = exec_queue.write_order(run, batch_id, root)
+    now = iso()
+    write_json(run / order["result_path"], {
+        "schema_version": 1, "run_id": run.name, "batch": order["batch"], "executor": "exec-android", "platform": "android",
+        "device": {"name": "Pixel 7", "os_version": "17", "build": "1.0.1 (22)"}, "returned": [], "carry_over": [], "usage": {},
+        "cases": [{"id": c["id"], "status": "PASS", "executed_by": "agent", "evidence": ["screenshots/none.png"],
+                   "attempts": [{"start": now, "end": now, "status": "PASS"}]} for c in order["cases"] if c["id"] == case_id]
+        + [{"id": c["id"], "status": "NOT_RUN", "subtype": "batch_limit", "reason": "x", "executed_by": "agent", "evidence": [],
+            "attempts": []} for c in order["cases"] if c["id"] != case_id]})
+    return state.merge_result(run, run / order["result_path"], root)
+
+
+def _queued(queue, case_id):
+    return [b["id"] for b in queue if case_id in b["cases"] and b["status"] == "pending"]
+
+
+def test_repeat_requests_are_kept_until_a_newer_result_merges(exec_run, deployed):
+    from exec_fakes import FakeDevice
+    from scripts import devices, exec_queue
+    from scripts.common import HarnessError
+    run = exec_run
+    devices.reserve(run, "android", None, deployed, FakeDevice())
+    exec_queue.build_queue(run, deployed)
+    _merge_pass(run, deployed, "android-b1", "L-aaaa01")
+    assert not _queued(exec_queue.build_queue(run, deployed), "L-aaaa01")
+    first = exec_queue.build_queue(run, deployed, repeat=["L-aaaa01"], by="Tester")
+    assert _queued(first, "L-aaaa01")
+    requests = state.load(run, "run.json", deployed)["repeats"]
+    assert [(r["case"], r["platform"], r["by"], r["cleared_at"]) for r in requests] == [("L-aaaa01", "android", "Tester", None)]
+    rebuilt = exec_queue.build_queue(run, deployed)  # no --repeat this time
+    assert _queued(rebuilt, "L-aaaa01")
+    assert len(state.load(run, "run.json", deployed)["repeats"]) == 1  # asked again: still one request
+    exec_queue.build_queue(run, deployed, repeat=["L-aaaa01:android"])
+    assert len(state.load(run, "run.json", deployed)["repeats"]) == 1
+    batch = _queued(exec_queue.build_queue(run, deployed), "L-aaaa01")[0]
+    _merge_pass(run, deployed, batch, "L-aaaa01")
+    cleared = state.load(run, "run.json", deployed)["repeats"][0]
+    assert cleared["cleared_at"] and cleared["cleared_by"].startswith("results/exec-android-b")
+    assert not _queued(exec_queue.build_queue(run, deployed), "L-aaaa01")
+    exec_queue.build_queue(run, deployed, repeat=["L-aaaa01"])
+    dropped = exec_queue.build_queue(run, deployed, drop=["L-aaaa01"], by="Tester")
+    assert not _queued(dropped, "L-aaaa01")
+    assert state.load(run, "run.json", deployed)["repeats"][-1]["cleared_by"] == "dropped by Tester"
+    with pytest.raises(HarnessError, match="not in plan.json"):
+        exec_queue.build_queue(run, deployed, repeat=["L-ffff99"])
+
+
+def test_a_result_older_than_the_request_does_not_clear_it(exec_run, deployed):
+    run = exec_run
+    write_json(run / "x.json", {})
+    request = {"case": "L-aaaa01", "platform": "android", "requested_at": "2026-12-02T10:00:00Z", "by": "t", "cleared_at": None,
+               "cleared_by": None}
+    holder = {"repeats": [dict(request)]}
+    item = {"id": "L-aaaa01", "attempts": [{"start": "2026-12-02T09:59:00Z"}]}
+    state._clear_repeats(holder, [item], "android", None, "results/x.json")
+    assert holder["repeats"][0]["cleared_at"] is None
+    state._clear_repeats(holder, [dict(item, attempts=[])], "android", {"started_at": "2026-12-02T10:05:00Z"}, "results/y.json")
+    assert holder["repeats"][0]["cleared_by"] == "results/y.json"

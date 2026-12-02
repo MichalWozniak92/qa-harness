@@ -41,6 +41,8 @@ needs the tester's consent (`--allow-major`).
   idle pane of a merged batch was interrupted again and again and its batch turned `interrupted`); `_handle_limit` and
   `exec finalize` refuse a finished batch. A finished exec-manual script pane is closed in `run.json` (the pane entry
   now records its batch) instead of staying `open` until `herdr close`.
+- `exec plan --repeat` requests are kept in `run.json` (`repeats[]`: case, platform, requested_at, by) until a newer
+  result of the case on the platform merges; a rebuild without the flag keeps them; `--drop-repeat` withdraws one.
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

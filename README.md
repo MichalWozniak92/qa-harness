@@ -317,7 +317,8 @@ checked by a read; the UIDs stay in `postman/remote.json`, so the next sync repl
      executor in the background; its state checks run later inside the batches (`python3 qa.py api check`) with a
      session token borrowed from the app's own traffic (keep the app open with the proxy on);
    - marks cases that this run cannot execute (`python3 qa.py exec skip ... --reason`), builds the queue
-     (`python3 qa.py exec plan <run>`, `--repeat L-x:<platform>` to run a case again) and runs group by group
+     (`python3 qa.py exec plan <run>`, `--repeat L-x:<platform>` to run a case again, kept until its newer result
+     merges; `--drop-repeat` withdraws it) and runs group by group
      (`python3 qa.py exec next <run>`): budget check, `exec order` for every platform of the group, `herdr start` or
      `herdr clear`, `herdr prompt`, `herdr wait-any`, `state merge`, `exec quick-stop` (gate 18), `status`;
    - when a pane shows a question (login, MFA, permission, a locked iPhone), herdr notifies you and the superagent tells

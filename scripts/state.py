@@ -496,6 +496,8 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
         _record_merge(run, source, "run-results.json", run_dir,
                       f"{len(result['cases'])} cases, {len(result['returned'])} returned, {appended} ledger rows (unverified)")
         rel = source.relative_to(run_dir).as_posix()
+        merged_batch = next((b for b in run.get("batches", []) if b.get("result") == rel), None)
+        _clear_repeats(run, result["cases"], result["platform"], merged_batch, rel)
         for batch in run.get("batches", []):
             if batch.get("result") == rel:
                 batch.update(status="done" if not result["returned"] else "interrupted", finished_at=iso())
@@ -526,6 +528,39 @@ def _merge_cleanup(run_dir: Path, run: dict, source: Path, result: dict, root: P
 
 
 # --- execution queue, panes and stop (build step 3) ----------------------------------------------
+
+def open_repeats(run: dict) -> set[tuple[str, str]]:
+    return {(r["case"], r["platform"]) for r in run.get("repeats", []) if not r.get("cleared_at")}
+
+
+def request_repeats(run_dir: Path, pairs: set[tuple[str, str]], by: str, drop: set[tuple[str, str]] | None = None,
+                    root: Path = ROOT) -> set[tuple[str, str]]:
+    """Record `exec plan --repeat` requests (and `--drop-repeat` drops) in run.json; returns the open requests."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        requests = run.setdefault("repeats", [])
+        now = iso()
+        for case, platform in sorted(pairs):
+            if (case, platform) not in open_repeats(run):
+                requests.append({"case": case, "platform": platform, "requested_at": now, "by": by, "cleared_at": None,
+                                 "cleared_by": None})
+        for request in requests:
+            if not request.get("cleared_at") and (request["case"], request["platform"]) in (drop or set()):
+                request.update(cleared_at=now, cleared_by=f"dropped by {by}")
+        save(run_dir, "run.json", run, root)
+        return open_repeats(run)
+
+
+def _clear_repeats(run: dict, items: list[dict], platform: str, batch: dict | None, result_name: str) -> None:
+    """A repeat request is answered by a result of the case on the platform executed after the request."""
+    for item in items:
+        attempts = item.get("attempts") or []
+        executed = attempts[0]["start"] if attempts else (batch or {}).get("started_at") or iso()
+        for request in run.get("repeats", []):
+            if not request.get("cleared_at") and request["case"] == item["id"] and request["platform"] == platform \
+                    and executed >= request["requested_at"]:
+                request.update(cleared_at=iso(), cleared_by=result_name)
+
 
 def set_batches(run_dir: Path, batches: list[dict], root: Path = ROOT) -> None:
     with locked(run_dir):

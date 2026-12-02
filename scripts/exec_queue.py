@@ -68,17 +68,25 @@ def _repeat_set(repeat: list[str] | None, platforms: list[str]) -> set[tuple[str
 
 
 def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = None,
-                repeat: list[str] | None = None) -> list[dict]:
+                repeat: list[str] | None = None, drop: list[str] | None = None, by: str = "superagent") -> list[dict]:
     """Batches for the cases without a result. Build step 4: the platforms run the same case IDs in shared groups
     (`group`): a group starts when every batch of the earlier groups is finished (brief section 8). A case with a
     `platform_sequence` runs on its platforms one after another, and two platforms never use the same test account in
     one group (rule 39), so such parts move to the next group. `repeat` ("L-x" or "L-x:android") queues cases that
-    already have a result again (e.g. to add a state check); the earlier outcome stays in `previous`."""
+    already have a result again (e.g. to add a state check); the earlier outcome stays in `previous`. Repeat requests
+    are kept in run.json until a newer result of the case on the platform merges, so a rebuild without `--repeat`
+    keeps them; `drop` ("L-x" or "L-x:ios") withdraws them."""
     run, plan = _plan_and_run(run_dir, root)
     data = profile_mod.load(root)
     size = (data.get("exec") or {}).get("max_cases_per_batch", 10)
     platforms = platforms or run["platforms"]
-    again = _repeat_set(repeat, platforms)
+    planned = {(c["id"], p) for c in plan["cases"] for p in c["platforms"]}
+    unknown = [item for item in (repeat or []) + (drop or []) if not any(c == item.partition(":")[0] for c, _ in planned)]
+    if unknown:
+        raise HarnessError(f"not in plan.json: {', '.join(unknown)}")
+    again = _state().request_repeats(run_dir, _repeat_set(repeat, platforms) & planned, by,
+                                     _repeat_set(drop, run["platforms"]) & planned, root)
+    run = _state().load(run_dir, "run.json", root)
     done = {k: v for k, v in results_index(run_dir, root).items() if k not in again or v.get("final")}
     cleanups = [b for b in run.get("batches", []) if b.get("kind") == "cleanup" and b["status"] in {"pending", "ordered"}]
     queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"}]

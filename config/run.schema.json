@@ -714,6 +714,53 @@
       "additionalProperties": {
         "type": "string"
       }
+    },
+    "repeats": {
+      "type": "array",
+      "description": "Repeat requests of `exec plan --repeat` (build step 4 demo): kept until a newer result of the case on the platform merges or `--drop-repeat` drops it, so a rebuild never loses them",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "case",
+          "platform",
+          "requested_at",
+          "by"
+        ],
+        "properties": {
+          "case": {
+            "type": "string",
+            "pattern": "^L-[0-9a-f]{6,12}$"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android",
+              "web",
+              "api"
+            ]
+          },
+          "requested_at": {
+            "$ref": "#/$defs/timestamp"
+          },
+          "by": {
+            "type": "string"
+          },
+          "cleared_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cleared_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the merged result that answered it, or who dropped it"
+          }
+        }
+      }
     }
   }
 }

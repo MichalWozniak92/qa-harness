@@ -108,7 +108,8 @@ For expected results only the requirements registry (rule 58).
    - Queue: `python3 qa.py exec plan <run>` (agent batches of at most 10 cases by the plan's batch numbers, shared
      groups `g<n>` so the platforms run the same case IDs together, then one exec-manual batch per platform for the
      tester's cases). `--repeat L-x[:platform]` queues a case that already has a result again (the earlier outcome is
-     kept in `previous`).
+     kept in `previous`); the request stays in `run.json` until a newer result of the case on that platform merges, so
+     a later `exec plan` keeps it without repeating the flag. `--drop-repeat L-x[:platform]` withdraws it.
    - Collect logins, MFA and consents for the whole run into one question before the first batch (brief section 4).
    - Per group (`python3 qa.py exec next <run>` lists the batches of the next group; every platform's batch of a group
      is ordered and prompted before you wait, and the next group starts only when the whole group is merged):

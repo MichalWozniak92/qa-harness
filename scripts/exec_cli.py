@@ -123,7 +123,7 @@ def cmd_exec(args) -> int:
     run_dir = _run(args.run)
     op = args.op
     if op == "plan":
-        queue = exec_queue.build_queue(run_dir, ROOT, args.platform, args.repeat)
+        queue = exec_queue.build_queue(run_dir, ROOT, args.platform, args.repeat, args.drop_repeat, args.by)
         _print("\n".join(f"{b['id']} {b['executor']} {b['status']}{' ' + b['group'] if b.get('group') else ''}: "
                          f"{', '.join(b['cases'])}" for b in queue) or "Nothing to run.")
     elif op == "next":
@@ -440,7 +440,10 @@ def register(sub) -> None:
     s = sub.add_parser("exec", help="Execution queue: plan, next, order (gate 21), cleanup, maestro, skip, finalize, quick-stop")
     ops = s.add_subparsers(dest="op", required=True)
     o = ops.add_parser("plan"); o.add_argument("run"); o.add_argument("--platform", action="append")
-    o.add_argument("--repeat", action="append", help="L-x or L-x:<platform>: queue a case with a result again")
+    o.add_argument("--repeat", action="append", help="L-x or L-x:<platform>: queue a case with a result again (kept in "
+                   "run.json until a newer result merges)")
+    o.add_argument("--drop-repeat", action="append", help="L-x or L-x:<platform>: withdraw an open repeat request")
+    o.add_argument("--by", default="superagent", help="who asked for the repeat (recorded in run.json)")
     o = ops.add_parser("next"); o.add_argument("run"); o.add_argument("--platform")
     o = ops.add_parser("api-order"); o.add_argument("run"); o.add_argument("--case", action="append")
     o = ops.add_parser("compare"); o.add_argument("run")
