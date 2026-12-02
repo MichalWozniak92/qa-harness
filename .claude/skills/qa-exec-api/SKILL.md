@@ -14,7 +14,8 @@ the observation comes from the runner and not from the agent that tapped the scr
 The harness root is your working directory; the order names the run folder (`<run>`). Tests live in
 `<run>/automation/api/` and use the harness pytest plugin, loaded by the wrapper: fixtures `api` (the client with the
 base URL, static headers, borrowed token and the consented writes), `captured` (the app's own requests since the UI
-step, sanitized), `save_payload` and `qa_case`. The token never appears in your context. Run every
+step, sanitized, only of the check's platform and account; with no traffic of that platform the check is BLOCKED, so
+an empty list means the app sent nothing matching), `save_payload` and `qa_case`. The token never appears in your context. Run every
 `python3 qa.py ...` command alone (no pipes or redirects). Read `references/api.md` once per order.
 
 ## Goal

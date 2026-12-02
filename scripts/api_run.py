@@ -73,6 +73,7 @@ def _junit(path: Path) -> dict:
     suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
     counts = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
     counts["messages"] = [(f.get("message") or "")[:300] for f in root.iter() if f.tag in {"failure", "error"}][:5]
+    counts["skips"] = [(f.get("message") or "")[:300] for f in root.iter() if f.tag == "skipped"][:3]
     return counts
 
 
@@ -147,13 +148,16 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
         return result
     headers = dict(api.get("headers") or {})
     headers.update((api.get("platform_headers") or {}).get(platform or "", {}))
+    flow_headers = {k.lower(): v for k, v in ((api.get("platform_headers") or {}).get(platform or "") or {}).items()}
+    flow_headers.update({k.lower(): v for k, v in ((account or {}).get("token_match") or {}).items()})
     writes = consented_writes(run)
     junit = run_dir / "junit" / f"{case or 'api'}-{run['run_id']}-api-{kind}{per_account}-{platform or 'api'}.xml"
     junit.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, PYTHONPATH=str(root), QA_API_BASE_URL=api["base_urls"][environment], QA_API_HEADERS=json.dumps(headers),
                QA_API_TOKEN=borrowed["token"], QA_API_WRITES=json.dumps(writes), QA_RUN_DIR=str(run_dir), QA_CASE=case or "",
                QA_PLATFORM=platform or "", QA_ACCOUNT=result["account"] or "", QA_UI_STEP_AT=ui_step_at or iso(),
-               QA_API_REDACT_KEYS=json.dumps(api.get("redact_keys") or []))
+               QA_API_REDACT_KEYS=json.dumps(api.get("redact_keys") or []), QA_FLOW_HEADERS=json.dumps(flow_headers),
+               QA_TOKEN_SUBJECT=borrowed["subject"])
     key = f"api:{label}:{int(time.time())}"
     if writes and kind in {"setup", "restore", "api"}:
         state.external_write(run_dir, key, "app", f"API {kind} through {result['test']}", environment or "", root=root)
@@ -170,13 +174,19 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
         state.external_write(run_dir, key, status="done" if proc.returncode == 0 else "failed",
                              result=f"{len(written)} writes: " + ", ".join(f"{w['method']} {w['path']} {w['status']}" for w in written)[:300],
                              root=root)
-    status = "PASS" if proc.returncode == 0 and counts["tests"] and not counts["failures"] and not counts["errors"] else (
-        "FAIL" if counts["failures"] else "BLOCKED")
+    all_skipped = bool(counts["tests"]) and counts["skipped"] >= counts["tests"]
+    status = "PASS" if proc.returncode == 0 and counts["tests"] and not counts["failures"] and not counts["errors"] \
+        and not all_skipped else ("FAIL" if counts["failures"] else "BLOCKED")
     result.update(status=status, junit=junit.relative_to(run_dir).as_posix(), tests=counts["tests"], failures=counts["failures"],
                   errors=counts["errors"], messages=[_mask(m, [borrowed["token"]]) for m in counts["messages"]],
                   token_subject=borrowed["subject"], token_seconds_left=borrowed["seconds_left"], writes=written,
                   output_tail=[line for line in output.splitlines() if line.strip()][-6:])
-    if status == "BLOCKED":
+    if status == "BLOCKED" and all_skipped:
+        skip = next((m for m in counts["skips"] if m), "the test was skipped")
+        result.update(reason=f"the test was skipped: {skip}"[:300],
+                      unblock="turn the app's debug proxy on for that platform, repeat the UI step and run the check again"
+                      if "no captured traffic" in skip else "remove the skip or fix its condition and run the check again")
+    elif status == "BLOCKED":
         result.update(reason="the test did not run to an assertion (collection error, no test or an error before the check)",
                       unblock="fix the test in automation/api/ of the run folder and run it again")
     write_json_atomic(out, result)

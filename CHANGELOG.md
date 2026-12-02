@@ -33,6 +33,10 @@ needs the tester's consent (`--allow-major`).
   results, orders and `qa.py mask-accounts`; `device note` values get aliases instead of identifiers; API restore
   records and JUnit files are kept per account (`api-<platform>-restore-<alias>.json`); a cleanup order carries only
   the last result's carry_over.
+- State checks read only their own platform's traffic: `captured` keeps the flows whose platform headers (and the
+  account's `token_match`) match and whose bearer belongs to the borrowed token's account; with no traffic of the
+  platform since the UI step the test is skipped and the check is BLOCKED (a parallel iOS run gave L-d7399f a false
+  Android FAIL in the demo).
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

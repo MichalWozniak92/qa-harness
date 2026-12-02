@@ -5,7 +5,10 @@ Fixtures:
 - `qa_case`: the case, platform, account and the time of the UI step the state check follows (rule 59).
 - `captured`: the app's own requests to the API host since the UI step, from Proxyman, sanitized (secret headers,
   queries and JSON fields redacted): `captured("PATCH", "/v1/me/notifications")` returns a list of
-  {method, path, status, started, request, response} with parsed JSON bodies, oldest first.
+  {method, path, status, started, request, response} with parsed JSON bodies, oldest first. Only the check's platform
+  (its `api.platform_headers`, plus the account's `token_match`) and, when a flow's bearer is readable, the account of
+  the borrowed token: two platforms running the same case in parallel never see each other's traffic. With no traffic
+  of the platform at all since the UI step the test is skipped, and api_run.py reports the check as BLOCKED.
 - `save_payload`: writes a sanitized JSON body to `payloads/real/<case>-<name>.json` in the run folder as evidence.
 
 The model writes the test (its assertion comes from the case's expected result and state check, rule 63); the runner
@@ -54,7 +57,21 @@ def _parse(part: dict | None):
         return text
 
 
-def flows_since(since: str | None, host: str, mcp_factory=None) -> list[dict]:
+def _keep(entry: dict, wanted: dict, subject: str | None) -> bool:
+    """A flow of the check's platform (and account): every wanted header matches; a readable bearer has the subject."""
+    from scripts.api_token import jwt_claims, subject_ref
+    headers = {h.get("name", "").lower(): h.get("value", "") for h in (entry.get("request") or {}).get("headers") or []}
+    if any(headers.get(k) != v for k, v in wanted.items()):
+        return False
+    auth = headers.get("authorization", "")
+    if subject and subject != "sub-unknown" and auth.lower().startswith("bearer "):
+        claims = jwt_claims(auth.split(None, 1)[1].strip())
+        return not claims.get("sub") or subject_ref(claims) == subject
+    return True
+
+
+def flows_since(since: str | None, host: str, mcp_factory=None, wanted: dict | None = None,
+                subject: str | None = None) -> list[dict]:
     from scripts import account_mask
     from scripts.collect_artifacts import sanitize_har
     from scripts.proxy_ctl import _mcp
@@ -66,6 +83,10 @@ def flows_since(since: str | None, host: str, mcp_factory=None) -> list[dict]:
             answer = client.call("export_flows", {"format": "har", "path": str(target), "host_filter": host, "since": start})
         if answer.get("is_error") or not target.is_file():
             return []
+        raw = json.loads(target.read_text(encoding="utf-8"))  # filtered before sanitizing: the bearer names the account
+        log = raw.setdefault("log", {})
+        log["entries"] = [e for e in log.get("entries") or [] if _keep(e, {k.lower(): v for k, v in (wanted or {}).items()}, subject)]
+        target.write_text(json.dumps(raw), encoding="utf-8")
         sanitize_har(target)
         account_mask.mask_file(target, account_mask.load())  # identifiers never reach a test
         har = json.loads(target.read_text(encoding="utf-8"))
@@ -81,14 +102,23 @@ def flows_since(since: str | None, host: str, mcp_factory=None) -> list[dict]:
     return sorted(flows, key=lambda f: f["started"] or "")
 
 
+NO_TRAFFIC = "no captured traffic"
+
+
 @pytest.fixture
 def captured():
     host = urlsplit(os.environ.get("QA_API_BASE_URL", "")).hostname or ""
     since = os.environ.get("QA_UI_STEP_AT")
+    platform = os.environ.get("QA_PLATFORM") or "this platform"
+    wanted = json.loads(os.environ.get("QA_FLOW_HEADERS") or "{}")
+    subject = os.environ.get("QA_TOKEN_SUBJECT") or None
 
     def select(method: str | None = None, path: str | None = None) -> list[dict]:
-        return [f for f in flows_since(since, host) if (method is None or f["method"] == method.upper())
-                and (path is None or f["path"] == path)]
+        flows = flows_since(since, host, wanted=wanted, subject=subject)
+        if not flows:  # nothing of this platform at all: no verdict on another platform's data
+            pytest.skip(f"{NO_TRAFFIC} of {platform} since {since}: turn the app's debug proxy on, repeat the UI step "
+                        "and run the check again")
+        return [f for f in flows if (method is None or f["method"] == method.upper()) and (path is None or f["path"] == path)]
     return select
 
 
