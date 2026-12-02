@@ -669,6 +669,8 @@ def finalize(run_dir: Path, batch_id: str, subtype: str, reason: str, root: Path
     batch = next((b for b in run.get("batches", []) if b["id"] == batch_id), None)
     if batch is None or not batch.get("order"):
         raise HarnessError(f"Batch {batch_id} has no order")
+    if batch["status"] in FINISHED:
+        raise HarnessError(f"Batch {batch_id} is {batch['status']} (its result is merged); nothing to finalize")
     order = read_json(run_dir / batch["order"].replace(".md", ".json"))
     path = run_dir / order["result_path"]
     if path.is_file():

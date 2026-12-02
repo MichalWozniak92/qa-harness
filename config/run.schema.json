@@ -535,6 +535,13 @@
                 "format": "date-time"
               }
             ]
+          },
+          "batch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Script panes (exec-manual): the batch the pane runs, so its end closes the right pane"
           }
         }
       }

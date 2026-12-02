@@ -208,6 +208,7 @@ def test_wait_any_reports_a_blocked_pane_once_and_waits_for_the_other(ordered, d
     h = herdr(fake)
     herdr_ctl.start(ordered, "exec-android", deployed, h)
     herdr_ctl.start(ordered, "exec-ios", deployed, h)
+    herdr_ctl.prompt(ordered, "exec-android", "orders/exec-android-b1.md", deployed, h, poll=0)  # its batch runs
     fake.agents["exec-android"]["status"] = "working"
     fake.agents["exec-ios"]["status"] = "blocked"
     assert herdr_ctl.wait_any(ordered, 1000, deployed, h, poll=0.01) == {

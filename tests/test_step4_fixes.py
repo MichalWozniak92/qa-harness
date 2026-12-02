@@ -70,3 +70,55 @@ def api_run_dir(exec_run, deployed):
         {"alias": "customer A", "identifier": "a@example.com", "role": "customer"},
         {"alias": "customer B", "identifier": "b@example.com", "role": "customer", "token_match": {"X-Tenant-Channel": "app-ios"}}]})
     return exec_run
+
+
+# --- 2 and 10. herdr: limits only for a running batch; a finished script pane is closed --------------------
+
+from test_herdr_ctl import ordered, herdr as herdr_of  # noqa: E402,F401  (fixture and helper)
+
+
+def test_an_idle_pane_of_a_finished_batch_is_never_limited(ordered, deployed):
+    from exec_fakes import FakeHerdr
+    from scripts import exec_queue, herdr_ctl
+    from scripts.common import HarnessError
+    fake = FakeHerdr()
+    h = herdr_of(fake)
+    h.socket_path = lambda: None
+    herdr_ctl.start(ordered, "exec-android", deployed, h)
+    herdr_ctl.prompt(ordered, "exec-android", "orders/exec-android-b1.md", deployed, h, poll=0)
+    cache_path = herdr_ctl.pane_cache(deployed, "exec-android")
+    cache = json.loads(cache_path.read_text())
+    cache["prompted_at"] = "2026-01-01T00:00:00Z"
+    write_json(cache_path, cache)
+    state.update_batch(ordered, "android-b1", {"status": "done"}, deployed)  # merged
+    fake.agents["exec-android"]["status"] = "idle"
+    assert herdr_ctl.limit_exceeded(deployed, "exec-android", h, ordered) is None
+    assert herdr_ctl.limit_exceeded(deployed, "exec-android", h) == "time limit " + str(cache["limits"]["minutes"]) + " min"
+    assert herdr_ctl.wait_any(ordered, 60, deployed, h, poll=0.01)["event"] == "timeout"
+    assert state.load(ordered, "run.json", deployed)["batches"][0]["status"] == "done"
+    with pytest.raises(HarnessError, match="not running"):
+        herdr_ctl._handle_limit(ordered, deployed, "exec-android", "time limit", h)
+    with pytest.raises(HarnessError, match="nothing to finalize"):
+        exec_queue.finalize(ordered, "android-b1", "batch_limit", "late", deployed)
+    assert not any(c[1:3] == ["agent", "send-keys"] for c in fake.calls)
+
+
+def test_a_finished_manual_script_pane_is_closed_in_the_run(ordered, deployed):
+    from exec_fakes import FakeHerdr
+    from scripts import exec_queue, herdr_ctl, manual_run
+    for batch in ("android-b1", "android-b2"):
+        state.update_batch(ordered, batch, {"status": "done"}, deployed)
+    exec_queue.write_order(ordered, "android-b3", deployed)
+    fake = FakeHerdr()
+    h = herdr_of(fake)
+    h.socket_path = lambda: None
+    herdr_ctl.start_script(ordered, "exec-manual", "python3 qa.py manual x --batch android-b3", deployed, h, batch="android-b3")
+    pane = next(p for p in state.load(ordered, "run.json", deployed)["panes"] if p["role"] == "exec-manual")
+    assert pane["batch"] == "android-b3" and pane["status"] == "open"
+    manual_run.done_marker(ordered / "results/exec-manual-android-b3.json").write_text("t")
+    assert herdr_ctl.wait_any(ordered, 50, deployed, h, poll=0.01)["event"] == "done"
+    pane = next(p for p in state.load(ordered, "run.json", deployed)["panes"] if p["role"] == "exec-manual")
+    assert pane["status"] == "closed" and pane["closed_at"]
+    assert any(c[1:3] == ["pane", "close"] for c in fake.calls)
+    assert herdr_ctl.wait_any(ordered, 50, deployed, h, poll=0.01)["event"] == "none"
+    assert herdr_ctl.close(ordered, None, deployed, h) == []  # nothing left to close at closure

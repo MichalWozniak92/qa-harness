@@ -201,7 +201,7 @@ def cmd_herdr(args) -> int:
         _print(herdr_ctl.start(run_dir, args.role, ROOT, retest=args.retest, from_pane=args.pane))
     elif op == "start-manual":
         command = f"python3 qa.py manual {run_dir} --batch {args.batch}"
-        result = herdr_ctl.start_script(run_dir, "exec-manual", command, ROOT, from_pane=args.pane)
+        result = herdr_ctl.start_script(run_dir, "exec-manual", command, ROOT, from_pane=args.pane, batch=args.batch)
         result["tell_the_tester"] = ("The exec-manual pane shows each case; answer with one letter after '>': "
                                      "c screenshot, r start/stop recording, p PASS, f FAIL, b BLOCKED, s skip, o note, q stop. "
                                      "A PASS needs a screenshot or recording. The pane closes itself at the end.")

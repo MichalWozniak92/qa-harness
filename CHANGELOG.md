@@ -37,6 +37,10 @@ needs the tester's consent (`--allow-major`).
   account's `token_match`) match and whose bearer belongs to the borrowed token's account; with no traffic of the
   platform since the UI step the test is skipped and the check is BLOCKED (a parallel iOS run gave L-d7399f a false
   Android FAIL in the demo).
+- `herdr wait-any` checks batch limits only while the pane's batch runs, and counts an idle pane as done only then (an
+  idle pane of a merged batch was interrupted again and again and its batch turned `interrupted`); `_handle_limit` and
+  `exec finalize` refuse a finished batch. A finished exec-manual script pane is closed in `run.json` (the pane entry
+  now records its batch) instead of staying `open` until `herdr close`.
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

@@ -158,7 +158,7 @@ def start(run_dir: Path, role: str, root: Path = ROOT, herdr: Herdr | None = Non
 
 
 def start_script(run_dir: Path, role: str, command: str, root: Path = ROOT, herdr: Herdr | None = None,
-                 from_pane: str | None = None) -> dict:
+                 from_pane: str | None = None, batch: str | None = None) -> dict:
     """A pane that runs a script without a model (exec-manual, brief section 8); the pane exits with the script."""
     herdr = herdr or Herdr()
     run_dir = Path(run_dir).resolve()
@@ -169,7 +169,7 @@ def start_script(run_dir: Path, role: str, command: str, root: Path = ROOT, herd
     pane = herdr.call(*split)["pane"]["pane_id"]
     herdr.call("pane", "run", pane, f"{command}; exit")
     _state().add_pane(run_dir, {"role": role, "pane_id": pane, "agent_name": None, "kind": "script", "created_at": iso(),
-                                "closed_at": None, "status": "open", "session_id": None}, root)
+                                "closed_at": None, "status": "open", "session_id": None, "batch": batch}, root)
     return {"pane_id": pane, "status": "started"}
 
 
@@ -274,11 +274,15 @@ def _session_cost(root: Path, session_id: str | None) -> float:
     return usage_report.transcript_usage(path, usage_report.prices(root))["cost_usd"]
 
 
-def limit_exceeded(root: Path, role: str, herdr: Herdr) -> str | None:
+def limit_exceeded(root: Path, role: str, herdr: Herdr, run_dir: Path | None = None) -> str | None:
+    """Time or cost over the limits of the pane's batch, only while that batch runs: the cache keeps `prompted_at` after
+    the batch is done, and an idle pane was interrupted again and again in the step 4 demo."""
     path = pane_cache(root, role)
     if not path.is_file():
         return None
     cache = read_json(path)
+    if run_dir is not None and not _batch_running(_state().load(Path(run_dir), "run.json", root), cache.get("batch_id", "")):
+        return None
     limits = cache.get("limits") or {}
     elapsed = (time.time() - parse_iso(cache["prompted_at"]).timestamp()) / 60
     if limits.get("minutes") and elapsed > float(limits["minutes"]):
@@ -322,8 +326,10 @@ def _events(client: socket.socket, buffer: bytearray, seconds: float) -> list[di
 
 def _handle_limit(run_dir: Path, root: Path, role: str, reason: str, herdr: Herdr) -> dict:
     from scripts import exec_queue
-    interrupt(run_dir, role, root, herdr, hard=True)
     cache = read_json(pane_cache(root, role))
+    if not _batch_running(_state().load(Path(run_dir), "run.json", root), cache["batch_id"]):
+        raise HarnessError(f"{cache['batch_id']} is not running; a limit applies only to a running batch")
+    interrupt(run_dir, role, root, herdr, hard=True)
     exec_queue.finalize(run_dir, cache["batch_id"], "batch_limit", f"stopped by herdr_ctl: {reason} (rule 65)", root)
     _state().update_batch(run_dir, cache["batch_id"], {"status": "interrupted", "note": reason}, root)
     return {"event": "limit", "role": role, "reason": reason, "batch": cache["batch_id"], "result": cache["result"]}
@@ -359,7 +365,7 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
     agents = [p for p in panes if p["kind"] == "agent"]
     scripts_ = [p for p in panes if p["kind"] == "script"]
     started = time.monotonic()
-    finished = _script_done(run_dir, run, scripts_)
+    finished = _script_done(run_dir, run, scripts_, root, herdr)
     if finished:
         return finished
     for pane in agents:  # an event before the subscription would be lost: read the current state first
@@ -410,13 +416,13 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
                         if agent["role"] in blocked and status != "blocked":
                             blocked.discard(agent["role"])
                             _state().update_pane(run_dir, agent["role"], {"blocked_since": None}, root)
-                        if status in SETTLED | {"blocked"}:
+                        if status == "blocked" or (status in SETTLED and _cache_running(run_dir, root, agent["role"])):
                             return _settled_event(run_dir, root, agent["role"], status)
-            finished = _script_done(run_dir, run, scripts_)
+            finished = _script_done(run_dir, run, scripts_, root, herdr)
             if finished:
                 return finished
             for agent in agents:
-                reason = limit_exceeded(root, agent["role"], herdr)
+                reason = limit_exceeded(root, agent["role"], herdr, run_dir)
                 if reason:
                     return _handle_limit(run_dir, root, agent["role"], reason, herdr)
     finally:
@@ -425,18 +431,34 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
     return {"event": "timeout", "waited_ms": timeout_ms}
 
 
-def _script_done(run_dir: Path, run: dict, panes: list[dict]) -> dict | None:
+def _script_done(run_dir: Path, run: dict, panes: list[dict], root: Path = ROOT, herdr: Herdr | None = None) -> dict | None:
     """A script pane (exec-manual) is done when its batch result has the completion marker manual_run.py writes; the
-    pane's exit event alone was missed in the first demo (two wait-any timeouts after the tester had finished)."""
+    pane's exit event alone was missed in the first demo (two wait-any timeouts after the tester had finished). The
+    script exits its pane, so the pane is closed in run.json too (step 4 demo: it stayed `open` until `herdr close`).
+    A pane started with its batch is matched to that batch; an older pane entry without one to any manual batch."""
     from scripts.manual_run import done_marker
     for pane in panes:
         for batch in run.get("batches", []):
-            if batch["executor"] == "exec-manual" and batch.get("result") and batch["status"] in {"ordered", "running"}:
-                result = Path(run_dir) / batch["result"]
-                if done_marker(result).is_file():
+            if batch["executor"] != "exec-manual" or not batch.get("result") or pane.get("batch") not in (None, batch["id"]):
+                continue
+            result = Path(run_dir) / batch["result"]
+            if not done_marker(result).is_file():
+                continue
+            if batch["status"] in {"ordered", "running"} or pane.get("batch") == batch["id"]:
+                if herdr is not None:
+                    herdr.call("pane", "close", pane["pane_id"], ok_errors=("pane_not_found", "not_found"))
+                _state().update_pane(Path(run_dir), pane["role"], {"status": "closed", "closed_at": iso()}, root)
+                if batch["status"] in {"ordered", "running"}:
                     return {"event": "done", "role": pane["role"], "status": "script finished", "result": batch["result"],
                             "result_exists": result.is_file()}
     return None
+
+
+def _cache_running(run_dir: Path, root: Path, role: str) -> bool:
+    """An idle pane counts as done only while the batch it was prompted with runs (polling saw an idle pane of a merged
+    batch as done again and again)."""
+    cache = pane_cache(root, role)
+    return cache.is_file() and _batch_running(_state().load(Path(run_dir), "run.json", root), read_json(cache).get("batch_id", ""))
 
 
 def _batch_running(run: dict, batch_id: str) -> bool:
