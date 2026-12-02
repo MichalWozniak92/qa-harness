@@ -161,6 +161,9 @@ def _normalized(method: str, path: str) -> tuple[str, str]:
     return method.upper(), re.sub(r":[A-Za-z_][A-Za-z0-9_]*", ":id", re.sub(r"\{[^}]+\}", ":id", path.split("?")[0]))
 
 
+HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+
+
 def from_har(entries: list[dict], host: str, keep_headers: set[str], rules: dict | None = None,
              redact_keys: list[str] | None = None) -> list[dict]:
     """Requests of one API host from HAR entries: grouped by path template, one per method and template, bodies and
@@ -175,7 +178,10 @@ def from_har(entries: list[dict], host: str, keep_headers: set[str], rules: dict
         url = urlsplit(request.get("url", ""))
         if url.hostname != host:
             continue
-        method, path = request.get("method", "GET").upper(), template_path(url.path)
+        method = str(request.get("method") or "").upper()
+        if method not in HTTP_METHODS or not url.path:  # a proxy tunnel (CONNECT) or no request path: not an API request
+            continue
+        path = template_path(url.path)
         if (method, path) in seen:
             continue
         seen.add((method, path))

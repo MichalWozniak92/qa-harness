@@ -52,6 +52,7 @@ needs the tester's consent (`--allow-major`).
   lists them, masked); every API write logs its scalar fields. `device note --account <alias> [--field <api field>]`
   marks an account-level setting; `device release` counts such a note as restored by a later passed API restore of
   that account and lists it under `cleanup.info` with the restored value next to the note's before.
+- `postman traffic` skips the proxy tunnel (`CONNECT`) and entries without an HTTP method or a request path.
 
 ## 0.3.4 (2026-12-01, build step 3 closure)
 

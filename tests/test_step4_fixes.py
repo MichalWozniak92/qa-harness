@@ -320,3 +320,16 @@ def test_release_counts_account_notes_a_later_restore_covered(exec_run, deployed
     entries = {e["key"]: e for e in devices.load_session(run, "android", deployed)["settings"]}
     assert entries["notifications:order_updates"]["restored"] and entries["notifications:order_updates"]["restored_by"].startswith("API restore")
     assert not entries["notifications:other"]["restored"]
+
+
+# --- 7. the proxy tunnel is not a request ----------------------------------------------------------------
+
+def test_postman_traffic_skips_the_proxy_tunnel_and_requests_without_a_path():
+    from scripts import postman_build
+    entries = [{"startedDateTime": "2026-12-01T10:00:00Z", "request": {"method": "CONNECT", "url": f"https://{HOST}:443/", "headers": []}},
+               {"startedDateTime": "2026-12-01T10:00:01Z", "request": {"method": "GET", "url": f"https://{HOST}", "headers": []}},
+               {"startedDateTime": "2026-12-01T10:00:02Z", "request": {"method": "BREW", "url": f"https://{HOST}/v1/x", "headers": []}},
+               {"startedDateTime": "2026-12-01T10:00:03Z", "request": {"url": f"https://{HOST}/v1/y", "headers": []}},
+               entry("PATCH", body={"orderUpdates": True}, started="2026-12-01T10:00:04Z")]
+    items = postman_build.from_har(entries, HOST, set())
+    assert [i["request"]["method"] for i in items] == ["PATCH"]
