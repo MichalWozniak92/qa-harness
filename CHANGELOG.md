@@ -21,6 +21,8 @@ needs the tester's consent (`--allow-major`).
   tester's notes; `python3 qa.py knowledge list|propose|propose-file|pending|accept|retire`. Executor orders carry the
   entries of their cases' areas under Device; Requirements and Planner orders name them.
 - CLAUDE.md imports the `project-context` skill, so every superagent session starts with it.
+- A run's close step done sets the run `closed`: before, closed tickets stayed `active`, a new run of the ticket was
+  refused and the guard still counted the closed run's consents (testomat.io publication among them).
 - Carried from a deployment (a real ticket): account masking touches only JSON string values (a 6-8 digit number in
   an order no longer becomes `[code]`), `exec plan` keeps exec-api batch numbers, `exec api-order --case <id>` writes an
   end-state state test for a UI-only case (gate 8), the handoff check ignores "pass" in attachment names and code spans,

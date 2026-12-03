@@ -90,6 +90,18 @@ def test_steps_status_consents_and_failed_fixes(run_dir, deployed):
     assert state.failed_fix(run_dir, deployed) == 1 and state.failed_fix(run_dir, deployed) == 2
 
 
+def test_the_close_step_closes_the_run_and_its_consents(run_dir, deployed):
+    from scripts import guards, run_folder
+    state.add_consent(run_dir, "testomatio-publish", "all", "Tester", root=deployed)
+    assert guards.consented(deployed, "testomatio-publish")
+    state.set_step(run_dir, "close", "in_progress", root=deployed)
+    assert state.load(run_dir, "run.json", deployed)["status"] == "active"
+    state.set_step(run_dir, "close", "done", root=deployed)
+    assert state.load(run_dir, "run.json", deployed)["status"] == "closed"
+    assert not guards.consented(deployed, "testomatio-publish")  # a closed run's consents no longer count
+    assert run_folder.create_run(deployed, "QAT-123") != run_dir  # the next run of the ticket can start
+
+
 def test_external_writes_are_planned_before_they_run(run_dir, deployed):
     with pytest.raises(HarnessError, match="never planned"):
         state.external_write(run_dir, "k1", status="done", root=deployed)

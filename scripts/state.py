@@ -89,6 +89,10 @@ def set_step(run_dir: Path, step_id: str, status: str, note: str | None = None, 
             step["note"] = note
         if output:
             step.setdefault("outputs", []).append(output)
+        if step_id == "close" and status == "done" and run.get("status") in {"active", "paused"}:
+            # the run ends with its close step: a later run of the ticket can start, and the run's consents stop
+            # counting for the guard (decision 2026-12-03: two closed tickets stayed active)
+            run["status"] = "closed"
         save(run_dir, "run.json", run, root)
         return step
 
