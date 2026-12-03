@@ -207,3 +207,21 @@ def test_a_tester_note_also_proposes_app_knowledge(exec_run, areas, monkeypatch,
     assert qa.main(["state", "tester-note", str(exec_run), "--text", "Settings opens from the Account tab",
                     "--by", "Tester", "--area", "account-settings", "--kind", "navigation"]) == 0
     assert knowledge.pending(areas, exec_run)[-1]["area"] == "account-settings"
+
+
+def test_a_proposal_is_validated_without_a_merge(deployed, run_dir, capsys):
+    from scripts import validate_proposal
+    from scripts.common import iso as now
+    path = run_dir / "proposals/requirements-QAT-9.json"
+    document = _registry({"reference": {"requirement": "QAT-9-AC4", "code": ["lib/sheet.dart:2@abcdef1 (Sheet.loading)"]}})
+    write_json(path, {"schema_version": 1, "kind": "requirements", "role": "requirements", "created_at": now(),
+                      "summary": "s", "payload": document})
+    assert validate_proposal.main([str(path)]) == 0 and "would merge" in capsys.readouterr().out
+    document["requirements"][1]["reference"]["requirement"] = "QAT-9-AC9"
+    write_json(path, {"schema_version": 1, "kind": "requirements", "role": "requirements", "created_at": now(),
+                      "summary": "s", "payload": document})
+    assert validate_proposal.main([str(path)]) == 1 and "not an accepted requirement" in capsys.readouterr().out
+    write_json(path, {"kind": "nope"})
+    assert validate_proposal.main([str(path)]) == 1
+    assert validate_proposal.main([]) == 2 and validate_proposal.main([str(run_dir / "missing.json")]) == 2
+    assert not (run_dir / "requirements-pending").exists()  # nothing written

@@ -15,6 +15,8 @@ needs the tester's consent (`--allow-major`).
 - Rule 58, reference behaviour: when an accepted requirement names an existing behaviour as its model ("the same as on
   X"), Requirements reads it from the code and proposes derived requirements with `reference` (the referring ID and code
   citations, checked at the merge) instead of a question per state; a question only when the code does not settle it.
+- `python3 qa.py validate proposal <file>`: the merge's own checks of a role's proposal (schema, registry rules, rule 58
+  references with their code citations) without writing; Requirements runs it on its proposal.
 - App knowledge: `docs/app-knowledge.json` (view `docs/app-knowledge.md`) with facts about using the app per area,
   accepted by the tester. Executors propose `knowledge[]` in their results (copied to the run's
   `knowledge-proposals.json` at the merge), the superagent proposes what the tester explains, discovery seeds it from the

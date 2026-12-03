@@ -273,7 +273,7 @@ DESIGN = {"boundaries": "scripts.test_design.boundaries", "pairwise": "scripts.t
           "decision-table": "scripts.test_design.decision_table", "computed": "scripts.test_design.computed",
           "timebox": "scripts.test_design.timebox"}
 VALIDATE = {"citations": "scripts.validate_citations", "testcases": "scripts.validate_testcases",
-            "bug": "scripts.validate_bug_report", "test-plan": None}
+            "bug": "scripts.validate_bug_report", "test-plan": None, "proposal": "scripts.validate_proposal"}
 
 
 def _module_main(name: str, argv: list[str]) -> int:
@@ -462,7 +462,7 @@ def parser() -> argparse.ArgumentParser:
         s.add_argument("rest", nargs=argparse.REMAINDER)
         s.set_defaults(handler=cmd_passthrough)
 
-    s = sub.add_parser("validate", help="Validators: citations (gate 15), testcases (gate 14), test-plan, bug")
+    s = sub.add_parser("validate", help="Validators: citations (gate 15), testcases (gate 14), test-plan, bug, proposal")
     s.add_argument("kind", choices=list(VALIDATE))
     s.add_argument("rest", nargs=argparse.REMAINDER)
     s.set_defaults(handler=cmd_validate)

@@ -65,7 +65,8 @@ exception: a reference behaviour (below), where an accepted requirement points a
    superagent compares only the differences.
 6. Registry proposal, change list and questions grouped by addressee.
 7. Check: `python3 qa.py validate citations <run>/requirements-review.md --run <run>` (gate 15), the same
-   for `requirements-digest.md`; fix every error and run it again until it passes.
+   for `requirements-digest.md`, and `python3 qa.py validate proposal <run>/proposals/requirements-<KEY>.json` (the
+   merge's own checks, references included, without writing); fix every error and run them again until they pass.
 
 ## Exclusions
 
