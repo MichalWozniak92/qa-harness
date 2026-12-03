@@ -153,6 +153,17 @@ def test_copies_builds_texts_and_mock_proof(exec_run, deployed):
         "id_save", "Saved", "Done"]
 
 
+def test_a_count_placeholder_in_a_quoted_text_matches_any_number():
+    tree = {validate_evidence._norm(t) for t in ("Show results (3)", "1,250 items", "Size M", "Show results")}
+    assert validate_evidence._in_tree("Show results (N)", tree)
+    assert validate_evidence._in_tree("N1 items", tree)
+    assert validate_evidence._in_tree("Size M", tree)  # the literal text wins before the placeholder
+    assert not validate_evidence._in_tree("Show results (M) found", tree)
+    assert not validate_evidence._in_tree("Filters (N)", tree)
+    assert validate_evidence._placeholder_pattern("Show results") is None
+    assert validate_evidence._placeholder_pattern("NM pairs") is None  # letters inside a word are not placeholders
+
+
 def test_ledger_hash_finds_evidence_of_an_earlier_run(exec_run, deployed):
     evidence = _tree(exec_run, "L-aaaa03")
     digest = validate_evidence.sha(exec_run / evidence[0])
@@ -262,6 +273,17 @@ def test_verdict_and_run_results_table(exec_run, deployed):
         "estimated": "30 min (plan: 4 cases)", "actual": "12.3 agent minutes in the run (measured 2026-12-02T10:00:00Z)"}
     assert verification.run_timing({"scenarios": []}, {"cases": []}, {}) == {"estimated": "Not recorded",
                                                                              "actual": "Not recorded"}
+    cut = {"title": "Offline save", "risk": "Untested: offline save may lose the change", "area": "area-x",
+           "weight": "medium"}
+    line = "Offline save: Untested: offline save may lose the change (area area-x, weight medium)"
+    assert verification.open_risks({"open_risks": ["from the parent run"]}, {"cut_cases": [cut, cut]}) == [
+        "from the parent run", line]  # rule 56: cut risks reach "Open risks" once, recorded items stay first
+    assert verification.open_risks({}, {}) == []
+    state_plan = state.load(exec_run, "plan.json", deployed)
+    state_plan["cut_cases"] = [cut]
+    state.save(exec_run, "plan.json", state_plan, deployed)
+    state.verdict(exec_run, deployed)
+    assert state.load(exec_run, "run-results.json", deployed)["open_risks"] == [line]
     import sqlite3
     with sqlite3.connect(qa_db.db_path(deployed)) as conn:
         assert conn.execute("SELECT COUNT(*) FROM run_results").fetchone()[0] == 2

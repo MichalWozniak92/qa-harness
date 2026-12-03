@@ -44,9 +44,41 @@ def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
-def _norm(text: str) -> str:
+def _fold(text: str) -> str:
     text = text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
-    return re.sub(r"\s+", " ", text.replace("&amp;", "&")).strip().lower()
+    return re.sub(r"\s+", " ", text.replace("&amp;", "&")).lower()
+
+
+def _norm(text: str) -> str:
+    return _fold(text).strip()
+
+
+# A count placeholder in a quoted text ('Show results (N)', 'N1 items'): planners write N, M, N1, N2 for a number the
+# executor reads at run time, so the tree holds a digit there, never the letter.
+PLACEHOLDER = re.compile(r"(?<![A-Za-z0-9])[NM][0-9]?(?![A-Za-z0-9])")
+NUMBER = r"\d+(?:[.,  ]\d{3})*(?:[.,]\d+)?"
+
+
+def _placeholder_pattern(text: str) -> re.Pattern | None:
+    """The quoted text as a pattern in which every count placeholder matches a number; None without a placeholder."""
+    text = text.strip()
+    if not PLACEHOLDER.search(text):
+        return None
+    parts, last = [], 0
+    for match in PLACEHOLDER.finditer(text):
+        parts += [re.escape(_fold(text[last:match.start()])), NUMBER]
+        last = match.end()
+    parts.append(re.escape(_fold(text[last:])))
+    return re.compile("".join(parts))
+
+
+def _in_tree(text: str, texts: set[str]) -> bool:
+    """The literal text first; a text with a count placeholder also matches the same text with any number in its place."""
+    norm = _norm(text)
+    if any(norm in node for node in texts):
+        return True
+    pattern = _placeholder_pattern(text)
+    return bool(pattern) and any(pattern.search(node) for node in texts)
 
 
 def assertion_texts(case: dict) -> list[str]:
@@ -316,7 +348,7 @@ def _check_agent(run_dir: Path, scenario: dict, case: dict, files: list[Path], w
         problems.append("the result has no start and end time, so the capture time cannot be checked")
     wanted = assertion_texts(case)
     if valid_stems:
-        present = [t for t in wanted if any(_norm(t) in node for node in texts)]
+        present = [t for t in wanted if _in_tree(t, texts)]
         absent = [t for t in wanted if t not in present]
         if wanted and not present:
             problems.append("no text the expected result asserts is in the tree: " + "; ".join(wanted[:4]))

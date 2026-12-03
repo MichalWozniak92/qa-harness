@@ -166,6 +166,22 @@ def compute_verdict(results: dict, plan: dict, run: dict) -> dict:
     return verdict
 
 
+def cut_case_risk(case: dict) -> str:
+    """One "Open risks" line for a case cut from the plan, in the words of the plan view (rules 21 and 56)."""
+    return f"{case['title']}: {case['risk']} (area {case['area']}, weight {case['weight']})"
+
+
+def open_risks(results: dict, plan: dict) -> list[str]:
+    """Rule 56: every cut case's remaining risk goes into "Open risks". Items already recorded (a retest copies its
+    parent's) stay first and unchanged; a cut case's line is added once (rule 21: never reworded or dropped)."""
+    risks = list(results.get("open_risks") or [])
+    for case in plan.get("cut_cases") or []:
+        line = cut_case_risk(case)
+        if line not in risks:
+            risks.append(line)
+    return risks
+
+
 def run_timing(results: dict, plan: dict, run: dict) -> dict:
     """Time estimated and actual for the report and the comment (rule 16), from the files only: the plan's estimate (or
     the sum of the case estimates), the execution windows of this run's own rows and the run's measured agent minutes."""

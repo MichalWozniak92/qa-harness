@@ -73,8 +73,9 @@ def render_plan_view(plan: dict, issue: str | None) -> str:
                          f"{', '.join(case['platforms'])} | {case['automation']} | {case['executor']} | {case.get('status') or '-'} |")
         lines.append("")
     lines += ["## Open risks", ""]
+    from scripts.verification import cut_case_risk  # one wording for the plan view and run-results.json (rule 21)
     cut = plan.get("cut_cases") or []
-    lines += [f"- {c['title']}: {c['risk']} (area {c['area']}, weight {c['weight']})" for c in cut] or ["- None recorded."]
+    lines += [f"- {cut_case_risk(c)}" for c in cut] or ["- None recorded."]
     return "\n".join(lines) + "\n"
 
 
