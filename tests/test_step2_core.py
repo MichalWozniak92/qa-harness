@@ -89,6 +89,7 @@ def test_citations_quotes_pages_comments_logs_and_code(tmp_path, app_repo):
         validate_citations.validate(tmp_path / "nope.md")
 
 
+@pytest.mark.app_repo
 def test_citations_cli_and_default_app_repo(tmp_path, capsys, deployed):
     doc = tmp_path / "f.md"
     doc.write_text("| ID | Quote + location |\n| --- | --- |\n| F1 | none |\n")

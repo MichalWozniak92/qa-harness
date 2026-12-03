@@ -200,6 +200,7 @@ flowchart TB
 | lucid-mcp | remote | lucid | remote MCP https://mcp.lucid.app/mcp/readonly |
 | pytest | 9.2.0 | core | `.venv/bin/python -m pytest --version` |
 | pytest-cov | 7.1.0 | core | `.venv/bin/python -m pip show pytest-cov` |
+| pytest-xdist | 3.8.0 | core | `.venv/bin/python -m pip show pytest-xdist` |
 | coverage | 7.17.5 | core | `.venv/bin/python -m coverage --version` |
 <!-- requirements:end -->
 
@@ -238,8 +239,11 @@ the decision log follow.
    git clone <template remote> qa-harness && cd qa-harness
    python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
    git config core.hooksPath .githooks
-   .venv/bin/python -m pytest
+   .venv/bin/python -m pytest -n auto
    ```
+   `-n auto` runs the suite in parallel with pytest-xdist (about 2 minutes instead of 10); the pre-commit hook and
+   `qa.py upgrade` do it themselves when the venv has it. Tests never look up the application repository around the
+   harness unless marked `app_repo`, so they behave the same in the template and in a deployment.
 3. herdr and its Claude Code integration: `brew install herdr && herdr integration install claude`, then set
    `[ui.toast] delivery = "system"` in `~/.config/herdr/config.toml` so herdr can notify you.
 4. Developer Tools security for XCUITest runners on the physical iPhone: check with
@@ -498,7 +502,9 @@ flowchart LR
 ## Maintenance
 
 - **Template updates:** `python3 qa.py upgrade` merges the core paths of `config/core-paths.txt` from the template,
-  runs the tests and `doctor`, and commits only when both pass; project files are never touched.
+  runs the tests (in parallel with pytest-xdist) and `doctor`, and commits only when both pass; project files are never
+  touched. A new pin in `requirements-dev.txt` makes `doctor` fail until you run `.venv/bin/pip install -r
+  requirements-dev.txt` in the deployment.
 - **Tools:** `python3 qa.py update --check` lists newer stable releases of the pinned tools (7-day rule); you decide,
   the build agent or you install, the pin and the tests follow. Claude Code never updates itself in a harness session.
 - **Skill, prompt or role-model changes:** only with golden-ticket results (`python3 qa.py eval run`, `eval compare`

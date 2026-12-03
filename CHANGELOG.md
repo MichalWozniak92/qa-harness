@@ -15,6 +15,10 @@ needs the tester's consent (`--allow-major`).
 - Rule 58, reference behaviour: when an accepted requirement names an existing behaviour as its model ("the same as on
   X"), Requirements reads it from the code and proposes derived requirements with `reference` (the referring ID and code
   citations, checked at the merge) instead of a question per state; a question only when the code does not settle it.
+- Faster and steadier tests: pytest-xdist 3.8.0 in `requirements-dev.txt` (installed with the tester's consent); the
+  pre-commit hook and `qa.py upgrade` run the suite in parallel when the venv has it (about 2 minutes instead of 10),
+  `doctor` names missing dev packages. An autouse fixture keeps tests from looking up the application repository around
+  the harness unless marked `app_repo`, so a test that passes in the template passes in a deployment too.
 - `python3 qa.py validate proposal <file>`: the merge's own checks of a role's proposal (schema, registry rules, rule 58
   references with their code citations) without writing; Requirements runs it on its proposal.
 - App knowledge: `docs/app-knowledge.json` (view `docs/app-knowledge.md`) with facts about using the app per area,

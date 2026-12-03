@@ -1,7 +1,8 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --cov=scripts --cov=qa --cov-report=term-missing:skip-covered --cov-fail-under=80"
-markers = ["slow: tests that run git or subprocesses heavily (skipped by the pre-commit hook)"]
+markers = ["slow: tests that run git or subprocesses heavily (skipped by the pre-commit hook)",
+           "app_repo: the test looks up the application repository around the harness (off by default, conftest)"]
 
 [tool.coverage.run]
 branch = false

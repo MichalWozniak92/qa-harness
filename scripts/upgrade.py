@@ -64,9 +64,16 @@ def major_change(old: str, new: str) -> bool:
     return a[0] != b[0] if a[0] or b[0] else a[1] != b[1]
 
 
-def default_checks(root: Path) -> list[list[str]]:
+def parallel_flags(python: str, runner=subprocess.run) -> list[str]:
+    """`-n auto` when the venv has pytest-xdist: the whole suite in about 2 minutes instead of 10 (decision 2026-12-03)."""
+    proc = runner([python, "-c", "import xdist"], capture_output=True, text=True)
+    return ["-n", "auto"] if proc.returncode == 0 else []
+
+
+def default_checks(root: Path, runner=subprocess.run) -> list[list[str]]:
     python = str(Path(root) / ".venv/bin/python") if (Path(root) / ".venv/bin/python").is_file() else sys.executable
-    return [[python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"], [sys.executable, "qa.py", "doctor", "--versions"]]
+    return [[python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--no-cov", *parallel_flags(python, runner)],
+            [sys.executable, "qa.py", "doctor", "--versions"]]
 
 
 def upgrade(root: Path = ROOT, allow_major: bool = False, checks: list[list[str]] | None = None,

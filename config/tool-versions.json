@@ -336,6 +336,18 @@
       "latest_source": "pypi:pytest-cov",
       "notes": "Harness test suite only, installed in the repo .venv from requirements-dev.txt (decision 2026-11-26, build step 1). Runtime code stays standard library only."
     },
+    "pytest-xdist": {
+      "package": "pytest-xdist",
+      "pinned": "3.8.0",
+      "installed": "3.8.0 (.venv)",
+      "version_command": ".venv/bin/python -m pip show pytest-xdist",
+      "update_policy": "auto_stable",
+      "required_by": [
+        "core"
+      ],
+      "latest_source": "pypi:pytest-xdist",
+      "notes": "Parallel harness test suite (-n auto in the pre-commit hook and qa.py upgrade; about 2 minutes instead of 10), installed in the repo .venv from requirements-dev.txt with the tester's consent (decision 2026-12-03). Runtime code stays standard library only."
+    },
     "coverage": {
       "package": "coverage",
       "pinned": "7.17.5",

@@ -115,6 +115,16 @@ def test_settings_workspace_hooks_venv_and_herdr(deployed, tmp_path):
     subprocess.run(["git", "-C", str(deployed), "config", "core.hooksPath", ".githooks"], check=True)
     assert doctor.check_git_hooks(deployed)[0][0] == "OK"
     assert doctor.check_dev_venv(deployed)[0][0] == "WARN"
+    (deployed / ".venv/bin").mkdir(parents=True)
+    (deployed / ".venv/bin/python").write_text("")
+    (deployed / "requirements-dev.txt").write_text("# dev\npytest==9.2.0\npytest-xdist==3.8.0\n")
+    seen = []
+    def venv(argv, **kwargs):
+        seen.append(argv[3:])
+        return subprocess.CompletedProcess(argv, 0, "pytest-xdist\n", "")
+    status, _, detail = doctor.check_dev_venv(deployed, venv)[0]
+    assert status == "WARN" and "missing pytest-xdist" in detail and seen == [["pytest", "pytest-xdist"]]
+    assert doctor.check_dev_venv(deployed, lambda argv, **k: subprocess.CompletedProcess(argv, 0, "", ""))[0][0] == "OK"
     assert statuses(doctor.check_herdr(home))["herdr notifications"] == "WARN"
     (home / ".config/herdr").mkdir(parents=True)
     (home / ".config/herdr/config.toml").write_text('[ui.toast]\n# comment\ndelivery = "system"\n')

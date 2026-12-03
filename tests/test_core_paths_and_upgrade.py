@@ -153,3 +153,11 @@ def test_upgrade_needs_the_template_remote_and_valid_versions(deployed):
     with pytest.raises(HarnessError):
         upgrade.major_change("x", "1.0")
     assert upgrade.default_checks(deployed)[1][-2:] == ["doctor", "--versions"]
+
+
+def test_upgrade_tests_run_in_parallel_when_the_venv_has_xdist(deployed):
+    import subprocess as sp
+    ok = lambda *a, **k: sp.CompletedProcess(a, 0, "", "")
+    missing = lambda *a, **k: sp.CompletedProcess(a, 1, "", "No module named xdist")
+    assert upgrade.default_checks(deployed, ok)[0][-3:] == ["--no-cov", "-n", "auto"]
+    assert upgrade.default_checks(deployed, missing)[0][-1] == "--no-cov"

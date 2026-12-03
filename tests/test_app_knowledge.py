@@ -159,6 +159,7 @@ def _registry(extra=None):
     return {"schema_version": 1, "source_key": "QAT-9", "source_type": "ticket", "requirements": [accepted, derived]}
 
 
+@pytest.mark.app_repo
 def test_a_reference_names_an_accepted_requirement_and_code_that_resolves(deployed):
     subprocess.run(["git", "init", "-q", str(deployed.parent)], check=True)
     (deployed.parent / "lib").mkdir()
@@ -209,10 +210,8 @@ def test_a_tester_note_also_proposes_app_knowledge(exec_run, areas, monkeypatch,
     assert knowledge.pending(areas, exec_run)[-1]["area"] == "account-settings"
 
 
-def test_a_proposal_is_validated_without_a_merge(deployed, run_dir, capsys, monkeypatch):
-    from scripts import validate_citations, validate_proposal
-    # the citation is fictional: a deployment's own application repository must not be asked for it
-    monkeypatch.setattr(validate_citations, "default_app_repo", lambda root: None)
+def test_a_proposal_is_validated_without_a_merge(deployed, run_dir, capsys):
+    from scripts import validate_proposal
     from scripts.common import iso as now
     path = run_dir / "proposals/requirements-QAT-9.json"
     document = _registry({"reference": {"requirement": "QAT-9-AC4", "code": ["lib/sheet.dart:2@abcdef1 (Sheet.loading)"]}})

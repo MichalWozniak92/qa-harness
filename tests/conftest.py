@@ -22,6 +22,17 @@ def _isolated_git(monkeypatch):
     """Tests run git in temporary repositories; inside a git hook these variables would aim them at the real index."""
     for name in GIT_ENV:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_application_repository(request, monkeypatch):
+    """Tests behave the same in the template and in a deployment, where the harness sits inside a real application
+    repository: code citations are not looked up there unless a test marks itself `app_repo` (0.5.7: two tests passed in
+    the template and failed at a deployment's upgrade, about 45 minutes of reruns)."""
+    if request.node.get_closest_marker("app_repo"):
+        return
+    from scripts import validate_citations
+    monkeypatch.setattr(validate_citations, "default_app_repo", lambda root: None)
 CORE_COPY = ["config", ".claude", "migrations", "VERSION", "qa.py", "scripts", "prompts", "templates"]
 
 

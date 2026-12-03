@@ -237,10 +237,18 @@ def check_git_hooks(root: Path) -> list:
     return [("WARN", "git hooks", "run: git config core.hooksPath .githooks")]
 
 
-def check_dev_venv(root: Path) -> list:
-    ok = (Path(root) / ".venv/bin/python").is_file()
-    return [("OK" if ok else "WARN", "test venv", ".venv present" if ok else
-             "python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt")]
+def check_dev_venv(root: Path, runner=subprocess.run) -> list:
+    python = Path(root) / ".venv/bin/python"
+    if not python.is_file():
+        return [("WARN", "test venv", "python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt")]
+    wanted = [line.split("==")[0].strip() for line in (Path(root) / "requirements-dev.txt").read_text(encoding="utf-8").splitlines()
+              if line.strip() and not line.startswith("#")] if (Path(root) / "requirements-dev.txt").is_file() else []
+    code = "import importlib.metadata as m, sys\nfor n in sys.argv[1:]:\n    try: m.version(n)\n    except m.PackageNotFoundError: print(n)"
+    proc = runner([str(python), "-c", code, *wanted], capture_output=True, text=True, timeout=60)
+    missing = proc.stdout.split()
+    if missing:  # e.g. pytest-xdist after 0.5.7: the hook and upgrade then run the suite serially (10 minutes)
+        return [("WARN", "test venv", f"missing {', '.join(missing)}: .venv/bin/pip install -r requirements-dev.txt")]
+    return [("OK", "test venv", ".venv has requirements-dev.txt")]
 
 
 def check_herdr(home: Path = HOME) -> list:
