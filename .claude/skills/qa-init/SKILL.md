@@ -89,9 +89,20 @@ Rounds of at most 4 questions, each with 2-4 options and your recommendation fir
 12. **Capabilities**: `python3 qa.py capabilities`; show blocked and partial actions with what unblocks them.
 Record every step with `python3 qa.py state step <run> <step> --status done`.
 
+**Refresh (`--refresh`, decision 2026-12-03).** When `doctor` warns that the code map is behind, or after a large
+change: (1) `python3 qa.py start --mode discovery` for a new discovery run; (2) `python3 qa.py app-repo sync <run>` (exit
+3: the tester brings the repository up to date first) and read its changed areas; (3) re-ingest only materials whose
+hash changed (`python3 qa.py ingest`); (4) order the `static-analysis` subagent in discovery mode at the synced commit,
+with the current `docs/code-map.md`, `config/areas.json` and the changed areas as inputs, for a full map at the new
+commit that keeps the area codes unless a module was added, split or removed; (5) `python3 qa.py validate citations
+<run>/code-map.md --run <run>`; (6) show the tester new, removed or renamed areas and changed critical paths in one
+question; (7) `python3 qa.py state promote <run> code-map`, `areas --by <tester>` when the areas changed, and
+`project-context`; (8) `python3 qa.py doctor` shows the code map current. Give the cost estimate before step 4.
+
 ## Exclusions
 No secrets in any file. No reading of client material before the data policy. No writes to Jira, testomat.io,
-Postman or the application repository (except the `.git/info/exclude` line written by `qa.py init`).
+Postman or the application repository (except the `.git/info/exclude` line written by `qa.py init` and the
+fast-forward pull of `python3 qa.py app-repo sync`, decision 2026-12-03).
 
 ## Criteria
 PASS: every output in Goal exists, `python3 qa.py doctor` shows no FAIL for enabled modules, every module the
