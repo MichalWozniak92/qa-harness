@@ -127,6 +127,8 @@ def cmd_state(args) -> int:
         print(json.dumps(budget))
     elif op == "account":
         print(json.dumps(state.assign_account(run_dir, args.platform, args.alias, ROOT)))
+    elif op == "tester-note":
+        print(json.dumps(state.add_tester_note(run_dir, args.text, args.by, args.platform, ROOT)))
     return 0
 
 
@@ -386,6 +388,10 @@ def parser() -> argparse.ArgumentParser:
     o.add_argument("run"); o.add_argument("--draft", action="store_true")
     o = ops.add_parser("account"); o.add_argument("run"); o.add_argument("--platform", required=True)
     o.add_argument("--alias", required=True, help="test account alias from config/test-accounts.local.json")
+    o = ops.add_parser("tester-note", help="A fact the tester gave (discount code, store, switch) that every later "
+                       "executor order carries, also those of exec drive; never identifiers or one-time codes")
+    o.add_argument("run"); o.add_argument("--text", required=True); o.add_argument("--by", required=True)
+    o.add_argument("--platform", help="only the orders of this platform (default: every platform)")
     s.set_defaults(handler=cmd_state)
 
     s = sub.add_parser("budget", help="Usage per role and the run budget check (gate 23); exit 3 when exceeded")

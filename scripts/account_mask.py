@@ -102,6 +102,21 @@ def mask_secrets(text: str, accounts: list[dict]) -> tuple[str, int]:
     return text, first + second
 
 
+def mask_json(value, accounts: list[dict], codes: bool = True):
+    """mask_secrets (or mask_text when codes is False) on every string of a JSON value; keys, numbers and the structure
+    stay as they are. Returns (masked copy, replacements). Masking the serialized text instead turned a JSON number next
+    to a code word into [code] and broke the document (decision 2026-12-03)."""
+    if isinstance(value, str):
+        return mask_secrets(value, accounts) if codes else mask_text(value, accounts)
+    if isinstance(value, dict):
+        pairs = [(key, mask_json(item, accounts, codes)) for key, item in value.items()]
+        return {key: masked for key, (masked, _) in pairs}, sum(n for _, (_, n) in pairs)
+    if isinstance(value, list):
+        items = [mask_json(item, accounts, codes) for item in value]
+        return [masked for masked, _ in items], sum(n for _, n in items)
+    return value, 0
+
+
 def contains(text: str, accounts: list[dict]) -> list[str]:
     """Aliases whose identifier appears in the text (for validators: the alias, never the identifier)."""
     pattern, forms = _pattern(accounts)
@@ -758,9 +773,9 @@ def mask_run(run_dir: Path, root: Path = ROOT, runner=subprocess.run) -> dict:
     with state.locked(run_dir):
         results = run_dir / "run-results.json"
         if results.is_file():
-            text, n = mask_secrets(json.dumps(state.load(run_dir, "run-results.json", root)), accounts)
+            masked, n = mask_json(state.load(run_dir, "run-results.json", root), accounts)
             if n:
-                state.save(run_dir, "run-results.json", json.loads(text), root)
+                state.save(run_dir, "run-results.json", masked, root)
                 summary["state_files"].append("run-results.json")
                 summary["replacements"] += n
     return summary

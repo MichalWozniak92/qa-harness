@@ -343,8 +343,36 @@ def test_api_order_and_its_validation(deployed, api_run_dir):
     write_json(run / "orders/exec-api-b1.json", twin)
     problems = validate_orders.check(run, run / "orders/exec-api-b1.md", deployed)
     assert any("must be automation/api/test_" in p for p in problems) and any("exec-api-b" in p for p in problems)
-    with pytest.raises(HarnessError, match="No case of the plan"):
-        exec_queue.write_api_order(run, deployed, ["L-aaaa01"])
+    with pytest.raises(HarnessError, match="not in plan.json: L-zzzz99"):
+        exec_queue.write_api_order(run, deployed, ["L-zzzz99"])
+
+
+def test_api_order_for_an_independent_end_state_check_of_a_ui_case(deployed, api_run_dir):
+    # Gate 8: the Verifier asks for an independent end-state check of a P0 PASS whose case is UI only
+    run = api_run_dir
+    state.assign_account(run, "android", "customer A", deployed)
+    order = exec_queue.write_api_order(run, deployed, ["L-aaaa01"])
+    case = order["cases"][0]
+    assert case["id"] == "L-aaaa01" and case["kinds"] == ["state"] and case["end_state"] is True
+    assert case["tests"] == {"state": "automation/api/test_l_aaaa01_state.py"}
+    md = (run / f"orders/exec-api-b{order['batch']}.md").read_text()
+    assert "Independent end-state check (gate 8)" in md and "python3 qa.py api check" in md
+    assert validate_orders.check(run, run / f"orders/exec-api-b{order['batch']}.md", deployed) == []
+
+
+def test_api_orders_keep_their_numbers_when_the_queue_is_rebuilt(deployed, api_run_dir):
+    # Decision 2026-12-03: exec plan dropped the ordered api-b2 batch, the next api-order was numbered b2 again and overwrote it
+    run = api_run_dir
+    plan = state.load(run, "plan.json", deployed)
+    plan["cases"][2].update(assertion_scope="ui+state", state_check="GET shows promotions off")
+    state.save(run, "plan.json", plan, deployed)
+    first = exec_queue.write_api_order(run, deployed)
+    exec_queue.build_queue(run, deployed)
+    second = exec_queue.write_api_order(run, deployed)
+    assert (first["batch"], second["batch"]) == (1, 2)
+    assert json.loads((run / "orders/exec-api-b1.json").read_text())["batch_id"] == "api-b1"
+    batches = state.load(run, "run.json", deployed)["batches"]
+    assert [b["id"] for b in batches if b["executor"] == "exec-api"] == ["api-b1", "api-b2"]
 
 
 def test_api_order_needs_the_module(exec_run, deployed):

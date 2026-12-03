@@ -348,7 +348,8 @@ def check_comment(text: str, results: dict, manifest: dict, rejected: list[dict]
     verdict = results.get("verdict") or {}
     if verdict.get("status") != "PASS":
         outcome = expected[0] if expected else None  # the first section states the outcome: no PASS there
-        words = {m.group(0) for heading, part in sections for m in CLAIM.finditer(part)
+        # File names and code spans are not claims: attachments keep their exact names (template), e.g. "x-ios-pass.png"
+        words = {m.group(0) for heading, part in sections for m in CLAIM.finditer(FILE_TOKEN.sub(" ", part))
                  if m.group(0) != "PASS" or heading in (None, outcome)}
         if words:
             problems.append(f"says {', '.join(sorted(words))} but the verdict is {verdict.get('status') or 'not computed'}: "

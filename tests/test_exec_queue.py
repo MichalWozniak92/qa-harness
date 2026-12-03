@@ -257,6 +257,32 @@ def test_finalize_preset_status_and_quick_stop(exec_run, deployed, reserved):
         exec_queue.finalize(exec_run, "android-b3", "batch_limit", "x", deployed)
 
 
+def test_an_order_with_a_code_word_next_to_a_number_stays_valid(exec_run, deployed, reserved):
+    # Decision 2026-12-03: the carry-over "Discount code ..." followed the limits and the code masking replaced the token threshold
+    exec_queue.build_queue(exec_run, deployed)
+    order = exec_queue.write_order(exec_run, "android-b1", deployed, carry=["Discount code SAVE20 was removed"])
+    assert isinstance(order["limits"]["context_threshold_tokens"], int)
+    assert order["carry_over"][-1] == "Discount code SAVE20 was removed"
+
+
+def test_tester_notes_reach_every_later_order(exec_run, deployed, reserved):
+    # Decision 2026-12-03: exec drive writes its orders without --note, so a discount code the tester gave never reached them
+    notes = state.add_tester_note(exec_run, "Discount code on staging: SAVE20 (20% off)", "Tester", root=deployed)
+    state.add_tester_note(exec_run, "The iPhone keeps its proxy", "Tester", platform="android", root=deployed)
+    assert [n["text"] for n in notes] == ["Discount code on staging: SAVE20 (20% off)"]
+    exec_queue.build_queue(exec_run, deployed)
+    order = exec_queue.write_order(exec_run, "android-b1", deployed, notes=["one batch only"])
+    assert order["notes"] == ["one batch only", "From the tester (Tester): Discount code on staging: SAVE20 (20% off)",
+                              "From the tester (Tester): The iPhone keeps its proxy"]
+    assert "SAVE20" in (exec_run / "orders/exec-android-b1.md").read_text()
+    with pytest.raises(HarnessError, match="not a platform of this run"):
+        state.add_tester_note(exec_run, "x", "Tester", platform="ios", root=deployed)
+    with pytest.raises(HarnessError, match="one-time code"):
+        state.add_tester_note(exec_run, "the sign-in code 482913", "Tester", root=deployed)
+    with pytest.raises(HarnessError, match="needs text"):
+        state.add_tester_note(exec_run, "  ", "Tester", root=deployed)
+
+
 def test_returned_cases_go_back_into_the_queue(exec_run, deployed, reserved):
     exec_queue.build_queue(exec_run, deployed)
     exec_queue.write_order(exec_run, "android-b1", deployed)

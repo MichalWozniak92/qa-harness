@@ -330,6 +330,14 @@ def test_a_pass_verdict_allows_pass_claims_and_jira_wiki_headings(deployed):
     problems = hc.check_comment(markdown, comment_results("BLOCKED"), {}, [], deployed, "markdown", (), [])
     assert has(problems, "says PASS, complete, passed, verified but the verdict is BLOCKED")
     assert has(problems, "'iOS: PASS' differs from the platform verdict BLOCKED")
+    named = markdown.replace("Attachments\nNone", "Attachments\n- `L-0a0001-ios-pass.png` - the final screen\n"
+                             "- L-0a0001-ios-pass.json - its tree")
+    assert named != markdown
+    manifest = {"attachments": [{"filename": "L-0a0001-ios-pass.png"}, {"filename": "L-0a0001-ios-pass.json"}]}
+    blocked = named.replace("QA result: PASS, every check passed and is complete", "QA result: BLOCKED") \
+        .replace("iOS: PASS - L-0a0001 verified", "iOS: BLOCKED - L-0a0001")
+    assert not has(hc.check_comment(blocked, comment_results("BLOCKED"), manifest, [], deployed, "markdown", (), []),
+                   "but the verdict is BLOCKED")  # 'pass' inside an attachment file name is not a claim
     rejected = [{"title": "short", "fingerprint": "f00dfeed01"}]
     assert has(hc.check_comment(markdown + "\nf00dfeed01\n", comment_results(), {}, rejected, deployed, "markdown", (), []),
                "names the rejected finding 'short'")

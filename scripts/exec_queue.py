@@ -89,7 +89,9 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
     run = _state().load(run_dir, "run.json", root)
     done = {k: v for k, v in results_index(run_dir, root).items() if k not in again or v.get("final")}
     cleanups = [b for b in run.get("batches", []) if b.get("kind") == "cleanup" and b["status"] in {"pending", "ordered"}]
-    queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"}]
+    # The queue rebuilds only front batches; API batches are written by write_api_order and are never rebuilt here
+    # (dropping an ordered api-b<n> made the next API order reuse its number and overwrite it; decision 2026-12-03).
+    queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"} or b["executor"] == "exec-api"]
     # Only a running batch holds its cases; cases of interrupted or finished batches without a result (returned[],
     # no result file) go back into the queue (brief section 8).
     taken = {(c, b["platform"]) for b in queue if b["status"] == "running" for c in b["cases"]}
@@ -405,6 +407,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         accounts = sorted({a["before"] for a in items["accounts"] if a.get("before") and a["before"] != "unknown"}
                           | {r["account"] for r in items["api_restores"]})
         notes = ([batch["note"]] if batch.get("note") else []) + list(notes or [])
+    notes = list(notes or []) + [f"From the tester ({n['by']}): {n['text']}" for n in run.get("tester_notes", [])
+                                 if n.get("platform") in (None, batch["platform"])]
     targets = {c["target"] for c in cases} or {"phone"}
     needed = [] if batch["executor"] == "exec-manual" or is_cleanup else setup_targets(run_dir, session, batch["platform"], targets)
     if batch["executor"] != "exec-manual":
@@ -435,7 +439,7 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         order.update(kind="cleanup", cleanup_items=items)
     from scripts import account_mask
     known = account_mask.load(root)  # identifiers never reach an order (decision 2026-12-02)
-    order = json.loads(account_mask.mask_secrets(json.dumps(order), known)[0])
+    order = account_mask.mask_json(order, known)[0]
     stem = f"orders/{Path(order['result_path']).stem}"
     write_json_atomic(run_dir / f"{stem}.json", order)
     write_text_atomic(run_dir / f"{stem}.md", account_mask.mask_secrets(render_order(order), known)[0])
@@ -643,9 +647,16 @@ def write_api_order(run_dir: Path, root: Path = ROOT, case_ids: list[str] | None
     environment = run.get("environment") or data.get("default_environment")
     api = data.get("api") or {}
     wanted = set(case_ids or [])
+    unknown = sorted(wanted - {c["id"] for c in plan["cases"]})
+    if unknown:
+        raise HarnessError(f"not in plan.json: {', '.join(unknown)}")
     cases, accounts = [], set()
     for case in plan["cases"]:
         kinds = api_work(case)
+        # A named case without API work is the Verifier's request for an independent end-state check (gate 8)
+        end_state = not kinds and case["id"] in wanted
+        if end_state:
+            kinds = ["state"]
         if not kinds or (wanted and case["id"] not in wanted):
             continue
         front = [p for p in run["platforms"] if p in case["platforms"] and p != "api"]
@@ -653,11 +664,13 @@ def write_api_order(run_dir: Path, root: Path = ROOT, case_ids: list[str] | None
         accounts |= {a for a in per_platform.values() if a}
         cases.append({"id": case["id"], "title": case["title"], "kinds": kinds, "platforms": front, "accounts": per_platform,
                       "setup": case.get("setup"), "state_check": case.get("state_check"), "expected": case["expected"],
-                      "basis": case["basis"], "steps": case["steps"],
+                      "basis": case["basis"], "steps": case["steps"], "end_state": end_state,
                       "tests": {k: api_run.test_path(run_dir, case["id"], k).relative_to(run_dir).as_posix() for k in kinds}})
     if not cases:
         raise HarnessError("No case of the plan needs the API executor (no ui+state, API setup or api platform)")
-    number = 1 + sum(1 for b in run.get("batches", []) if b["executor"] == "exec-api")
+    written = [int(m.group(1)) for p in (run_dir / "orders").glob("exec-api-b*.json")
+               if (m := re.fullmatch(r"exec-api-b(\d+)\.json", p.name))]
+    number = 1 + max([b["number"] for b in run.get("batches", []) if b["executor"] == "exec-api"] + written + [0])
     batch_id = f"api-b{number}"
     result_path = f"results/exec-api-b{number}.json"
     order = {"schema_version": 1, "run_id": run["run_id"], "batch_id": batch_id, "batch": number, "executor": "exec-api",
@@ -703,6 +716,11 @@ def render_api_order(order: dict) -> str:
                   f"- Basis: {case['basis']}"]
         if case.get("state_check"):
             lines.append(f"- State check: {case['state_check']}")
+        if case.get("end_state"):
+            lines.append("- Independent end-state check (gate 8), requested by the Verifier: the case ran with UI evidence "
+                         "only. Write a GET-only state test that reads the server state its expected result implies on the "
+                         "same account, run it once per platform with `python3 qa.py api check <run> --case "
+                         f"{case['id']} --platform <platform>` and report the record path in the result.")
         if "setup" in case["kinds"]:
             lines.append(f"- Setup: {case['setup']}")
         lines += [f"- Expected (UI): {case['expected']}",

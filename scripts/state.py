@@ -179,6 +179,30 @@ def assign_account(run_dir: Path, platform: str, alias: str, root: Path = ROOT) 
         return run["accounts"]
 
 
+def add_tester_note(run_dir: Path, text: str, by: str, platform: str | None = None, root: Path = ROOT) -> list[dict]:
+    """A fact the tester gives during the run (a discount code, a store, a switch) that every later executor order of the
+    platform (all platforms without one) carries as a note, also the orders `exec drive` writes without --note
+    (decision 2026-12-03). Never an account identifier or a one-time code (rule 9)."""
+    from scripts import account_mask
+    text = (text or "").strip()
+    if not text:
+        raise HarnessError("A tester note needs text")
+    if account_mask.contains(text, account_mask.load(root)):
+        raise HarnessError("A tester note names a test account by its alias, never by its identifier (rule 9)")
+    if account_mask.mask_codes(text)[1]:
+        raise HarnessError("A tester note never holds a one-time code (rule 9)")
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        if platform and platform not in run.get("platforms", []):
+            raise HarnessError(f"{platform} is not a platform of this run")
+        entry = {"text": text, "by": by, "at": iso()}
+        if platform:
+            entry["platform"] = platform
+        run.setdefault("tester_notes", []).append(entry)
+        save(run_dir, "run.json", run, root)
+        return run["tester_notes"]
+
+
 def unlock_resource(run_dir: Path, resource: str, root: Path = ROOT) -> None:
     with locked(run_dir):
         run = _run(run_dir, root)
@@ -402,9 +426,9 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
     result = read_json(source)
     check(result, "config/exec-result.schema.json", source.name, root)
     from scripts import account_mask
-    masked, count = account_mask.mask_secrets(json.dumps(result), account_mask.load(root))
+    masked, count = account_mask.mask_json(result, account_mask.load(root))
     if count:  # identifiers and one-time codes never reach run-results.json or later orders (decision 2026-12-02)
-        result = json.loads(masked)
+        result = masked
         write_json_atomic(source, result)
     data = profile_mod.load(root, require_project=False)
     retries = (data.get("exec") or {}).get("agent_failure_retries", 1)

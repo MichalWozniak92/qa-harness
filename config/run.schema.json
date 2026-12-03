@@ -715,6 +715,34 @@
         "type": "string"
       }
     },
+    "tester_notes": {
+      "type": "array",
+      "description": "Facts the tester gave during the run (qa.py state tester-note): every later executor order of the platform carries them as notes, also the orders exec drive writes (decision 2026-12-03); never identifiers or one-time codes",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "by",
+          "at"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "repeats": {
       "type": "array",
       "description": "Repeat requests of `exec plan --repeat` (build step 4 demo): kept until a newer result of the case on the platform merges or `--drop-repeat` drops it, so a rebuild never loses them",

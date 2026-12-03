@@ -330,6 +330,19 @@ def test_collector_masks_logs_flows_and_its_summary(exec_run, deployed, monkeypa
     assert not any(IDENTIFIER in p.read_text(errors="ignore") for p in folder.rglob("*") if p.is_file())
 
 
+def test_json_masking_keeps_numbers_and_structure():
+    # A JSON number next to a code word in a sibling string is data, not a one-time code: masking the serialized text
+    # turned "context_threshold_tokens": 150000 into [code] and broke a cleanup order (decision 2026-12-03).
+    value = {"limits": {"context_threshold_tokens": 150000},
+             "carry_over": ["Discount code SAVE20 was removed", f"{IDENTIFIER} got the OTP 482913"], "count": 3}
+    masked, count = account_mask.mask_json(value, ACCOUNTS)
+    assert masked == {"limits": {"context_threshold_tokens": 150000},
+                      "carry_over": ["Discount code SAVE20 was removed", "[account:B] got the OTP [code]"], "count": 3}
+    assert count == 2 and value["carry_over"][1].startswith(IDENTIFIER)  # the input stays as it was
+    assert account_mask.mask_json(value, ACCOUNTS, codes=False) == (
+        dict(value, carry_over=["Discount code SAVE20 was removed", "[account:B] got the OTP 482913"]), 1)
+
+
 def test_one_time_codes_are_masked_and_refused(exec_run, deployed):
     text = "Sign-in code entry: agent-device type 246810-style digits lost the first digits; button at (120, 640)"
     assert account_mask.mask_codes(text) == (text.replace("246810", "[code]"), 1)

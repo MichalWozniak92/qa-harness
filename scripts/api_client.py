@@ -132,8 +132,7 @@ def written_fields(body) -> dict:
     fields = {k: v for k, v in body.items() if isinstance(v, (bool, int, float, str, type(None))) and not pattern.search(k)
               and (not wanted or k in wanted)}
     from scripts import account_mask
-    text, _ = account_mask.mask_secrets(json.dumps(fields), account_mask.load())
-    return json.loads(text)
+    return account_mask.mask_json(fields, account_mask.load())[0]
 
 
 def redact(value, keys: list[str]):
