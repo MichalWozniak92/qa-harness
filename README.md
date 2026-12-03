@@ -118,6 +118,10 @@ flowchart TB
   edits of state files, keychain reads from the shell, Jira and testomat.io writes outside the rules, and,
   in panes, tool-call loops and context or tool-call limits. A post-write hook validates JSON files against
   their schemas at once.
+- **Permissions:** `python3 qa.py ...` runs without a permission click, the tester's decisions included (consent,
+  plan acceptance, budget limits, request decisions, publication, upgrade): the superagent asks the question first
+  and records the answer with `--by`, and the guard refuses those commands to subagents and panes. Only `git push`
+  and Jira writes still ask.
 
 ## Repository layout
 

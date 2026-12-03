@@ -4,6 +4,17 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.6 (2026-12-03, after build step 5: no permission clicks for harness commands)
+
+- `python3 qa.py ...` runs without a permission prompt, the tester's decisions included (consent, plan acceptance,
+  budget limits, request decisions, maintenance candidates, proxy, testomat.io publication, upgrade): one allow rule
+  replaces the per-subcommand list and the ask rules, and the guard no longer asks. The guard still refuses these
+  commands to subagents and panes; CLAUDE.md rule 15 tells the superagent to record a decision only after the tester
+  gave it. `git push` and Jira writes still ask.
+- Carried from a deployment: a count placeholder (N, M, N1, ...) in a quoted expected text matches a number in the
+  accessibility tree at gate 27, and the verdict writes every cut case's remaining risk into `open_risks` (rule 56),
+  so the report and the comment no longer say "None recorded" when the plan cut cases.
+
 ## 0.5.5 (2026-12-03, build step 5: sandboxed harness calls)
 
 - The guard refuses `python3 qa.py` and `agent-device` in any position of a chain (`cd <root> && ...`, `X=...; ...`,

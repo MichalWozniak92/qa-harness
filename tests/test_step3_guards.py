@@ -66,11 +66,12 @@ def test_quoted_text_is_not_shell_syntax(deployed):
     assert guards.unquoted("a 'b|c' \"d $(e)\"") == "a '' \"$\""
 
 
-def test_stop_and_plan_reopening_ask_the_tester(deployed):
+def test_stop_and_plan_reopening_belong_to_the_superagent(deployed):
     for command in ("python3 qa.py stop runs/x", "python3 qa.py state reopen-plan runs/x --by T --reason r",
                     "python3 qa.py state budget-limits runs/x --by T --cost-usd 9"):
         payload, env = bash(command)
-        assert guards.pre_tool_use(payload, deployed, env).kind == "ask"
+        assert guards.pre_tool_use(payload, deployed, env) is None
+        assert guards.pre_tool_use(payload, deployed, {"QA_ROLE": "exec-ios"}).kind == "deny"
 
 
 def test_images_reach_a_model_only_prepared(deployed):

@@ -140,6 +140,10 @@ def test_settings_disable_auto_memory_forks_and_keep_roles_away_from_secrets():
     # setting, since CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION takes precedence over promptSuggestionEnabled.
     assert project["promptSuggestionEnabled"] is True and "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION" not in project["env"]
     assert project["permissions"]["defaultMode"] == "auto"  # decision 2026-11-26, build step 1
+    # Decision 2026-12-03: harness commands never stop for a permission click, tester decisions included (the
+    # superagent asks first and the guard keeps them away from roles and panes); git push still asks.
+    assert "Bash(python3 qa.py:*)" in project["permissions"]["allow"]
+    assert not [r for r in project["permissions"]["ask"] if "qa.py" in r] and "Bash(git push:*)" in project["permissions"]["ask"]
     deny = project["permissions"]["deny"]
     for rule in ("Agent(fork)", "Bash(security find-generic-password:*)", "Read(./.local/**)", "Read(**/source/raw/**)",
                  "Read(./.env.local)", "Edit(./.claude/hooks/**)", "Edit(./scripts/secrets_exec.py)"):

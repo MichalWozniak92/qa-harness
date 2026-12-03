@@ -242,11 +242,11 @@ def test_hook_entry_points():
     assert proc.returncode == 0 and proc.stdout
 
 
-def test_tester_decisions_always_ask_and_roles_cannot_record_them(deployed):
+def test_tester_decisions_need_no_prompt_and_roles_cannot_record_them(deployed):
+    # Decision 2026-12-03: the superagent records the tester's answer without a permission prompt.
     for command in ("python3 qa.py state consent r1 --action subagent:x --scope s --by Tester",
                     "python3 qa.py state accept-plan r1 --by Tester", "python3 qa.py init --answers a.json",
-                    "python3 qa.py postman sync"):
-        decision = call(deployed, "Bash", {"command": command})
-        assert decision.kind == "ask" and "tester confirms" in decision.reason
+                    "python3 qa.py postman sync", "python3 qa.py state budget-limits --help"):
+        assert call(deployed, "Bash", {"command": command}) is None
         assert denied(call(deployed, "Bash", {"command": command}, agent_id="a", agent_type="planner"), "belong to the superagent")
     assert call(deployed, "Bash", {"command": "python3 qa.py state show r1"}) is None

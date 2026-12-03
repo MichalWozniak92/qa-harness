@@ -277,10 +277,10 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
                 return deny("Writing in .claude/agents/ needs consent and goes through the Write tool (rule 43).")
             if any(p.rstrip("/") in command for p in PROTECTED_PATHS):
                 return deny("Protected harness files change only in the template repository.")
-    if harness and TESTER_CONFIRMS.match(command.strip()):
-        if role != "superagent":
-            return deny("Consents, acceptances, run status, init, upgrade and external syncs belong to the superagent and the tester.")
-        return Decision("ask", "The tester confirms this decision themselves (consent, acceptance or run status).")
+    # The superagent records these after the tester's answer, without a permission prompt (decision 2026-12-03:
+    # the prompt repeated the answer); roles and panes never record them.
+    if harness and TESTER_CONFIRMS.match(command.strip()) and role != "superagent":
+        return deny("Consents, acceptances, run status, init, upgrade and external syncs belong to the superagent and the tester.")
     decision = check_device_command(command, role)
     if decision:
         return decision
