@@ -122,7 +122,7 @@ def test_cli(areas, run_dir, monkeypatch, capsys):
                                  text="Search opens from the magnifier on Home", source="tester"))
     assert "nothing added" in capsys.readouterr().out
     seed = areas.parent / "seed.json"
-    seed.write_text(json.dumps({"proposals": [{"area": "search", "kind": "data", "text": "The term cake returns results"}]}))
+    seed.write_text(json.dumps({"proposals": [{"area": "search", "kind": "data", "text": "The term lamp returns results"}]}))
     project_cli.cmd_knowledge(ns(op="propose-file", file=str(seed), run=str(run_dir), source="notes"))
     assert "1 proposals added" in capsys.readouterr().out
     seed.write_text(json.dumps({"x": 1}))
@@ -133,12 +133,12 @@ def test_cli(areas, run_dir, monkeypatch, capsys):
     with pytest.raises(HarnessError, match="Name the proposals"):
         project_cli.cmd_knowledge(ns(op="accept", run=str(run_dir), by="T", all=False, id=None, reject=None, edit=None))
     project_cli.cmd_knowledge(ns(op="accept", run=str(run_dir), by="T", all=True, id=None, reject=None,
-                                 edit=["P-2=The term cake returns at least one result"]))
+                                 edit=["P-2=The term lamp returns at least one result"]))
     assert json.loads(capsys.readouterr().out)["accepted"][1] == {"proposal": "P-2", "entry": "K-2"}
     project_cli.cmd_knowledge(ns(op="list", area=["search"], platform=None, json=True))
     assert [e["id"] for e in json.loads(capsys.readouterr().out)] == ["K-1", "K-2"]
     project_cli.cmd_knowledge(ns(op="list", area=None, platform="ios", json=False))
-    assert "K-2 [search, data]: The term cake returns at least one result" in capsys.readouterr().out
+    assert "K-2 [search, data]: The term lamp returns at least one result" in capsys.readouterr().out
     project_cli.cmd_knowledge(ns(op="retire", entry="K-1", reason="moved", by="T"))
     assert "K-1 retired" in capsys.readouterr().out
 
