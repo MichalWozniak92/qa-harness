@@ -417,8 +417,9 @@ def test_defect_link_and_suggest(exec_run, deployed, monkeypatch):
     assert linked["manifest_entries"] == 1 and linked["defect_links_rows"] == 1
     assert read_json(manifest)["attachments"][0]["jira_key"] == "QAT-50"
     (exec_run / "defect-handoff" / "bug-draft.md").write_text("# Settings: toggle resets after reopening\n")
+    import contextlib
     import sqlite3
-    with sqlite3.connect(qa_db.db_path(deployed)) as conn:
+    with contextlib.closing(sqlite3.connect(qa_db.db_path(deployed))) as conn, conn:
         conn.execute("INSERT INTO jira_issues (key, issue_type, status, reporter, created_at, updated_at, title, content_hash) "
                      "VALUES ('QAT-51', 'Bug', 'To Do', 'acc-1', '2099-01-01', '2099-01-01', 'Settings toggle resets after reopening', 'h')")
     found = defect_link.suggest(exec_run, deployed, reporter="acc-1", sync=False)

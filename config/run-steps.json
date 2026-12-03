@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Step templates for run.json per run kind (brief section 3). qa.py start copies them; qa.py state step updates them.",
+  "description": "Step templates for run.json per run kind (brief section 3). qa.py start copies them; qa.py state step updates them. A task run closes with its close step; a run of a kind without a close step closes when every step is done or skipped. refresh_skipped: the discovery steps that qa.py start --refresh (/qa-init --refresh) creates as skipped.",
   "kinds": {
     "task": [
       {"id": "scope", "name": "Scope: platforms, plan level, time box", "owner": "superagent"},
@@ -31,6 +31,7 @@
       {"id": "static_analysis", "name": "Static analysis findings with references", "owner": "static-analysis"}
     ]
   },
+  "refresh_skipped": ["stage", "data_policy", "integrations"],
   "modes": {
     "lite": "task",
     "full": "task",

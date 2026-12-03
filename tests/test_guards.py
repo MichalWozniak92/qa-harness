@@ -209,12 +209,12 @@ def test_context_threshold_from_statusline_metrics_and_transcript(deployed, tmp_
     assert guards.statusline({"session_id": "s4"}, deployed) == "? · ctx ?%"
 
 
-def test_role_detection_and_session_start():
+def test_role_detection_and_session_start(tmp_path):
     assert guards.role_of({}, {}) == "superagent"
     assert guards.role_of({"agent_id": "a"}, {}) == "subagent:unknown"
     assert guards.role_of({}, {"QA_ROLE": "exec-web"}) == "pane:exec-web"
     assert guards.session_start({"source": "fork"})["continue"] is False
-    assert guards.session_start({"source": "clear"}) is None
+    assert guards.session_start({"source": "clear"}, tmp_path, {}) is None  # not ROOT: a deployment may have core drift
 
 
 # --- hook entry points (run as Claude Code runs them) ---

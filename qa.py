@@ -37,7 +37,8 @@ def cmd_init(args) -> int:
 
 
 def cmd_start(args) -> int:
-    run_dir = run_folder.create_run(ROOT, args.issue, args.mode, args.environment, args.platform, args.parent, args.parallel)
+    run_dir = run_folder.create_run(ROOT, args.issue, args.mode, args.environment, args.platform, args.parent, args.parallel,
+                                    args.refresh)
     print(run_dir)
     print("Run folder created (0700). The superagent continues with the /qa-ticket procedure; nothing was executed.")
     return 0
@@ -53,12 +54,15 @@ def cmd_state(args) -> int:
     if op == "show":
         print(state.summary(run_dir, ROOT))
     elif op == "step":
+        before = state.load(run_dir, "run.json", ROOT)["status"]
         step = state.set_step(run_dir, args.step_id, args.status, args.note, args.output, ROOT)
         run = state.load(run_dir, "run.json", ROOT)
         if run["kind"] == "discovery":
             from scripts import discovery
             discovery._update_state(ROOT, run, None, None, None)
         print(f"{step['id']}: {step['status']}")
+        if run["status"] == "closed" and before != "closed":
+            print("run status: closed (its consents no longer count)")
     elif op == "status":
         state.set_status(run_dir, args.status, ROOT)
         print(f"run status: {args.status}")
@@ -242,6 +246,9 @@ def cmd_update(args) -> int:
 
 
 def cmd_upgrade(args) -> int:
+    if args.after_merge:  # called by the upgrading process on the merged code (stable interface, 0.5.8)
+        print(json.dumps(upgrade_mod.after_merge(ROOT)))
+        return 0
     result = upgrade_mod.upgrade(ROOT, allow_major=args.allow_major, remote=args.remote, branch=args.branch)
     print(json.dumps(result, indent=2))
     return 0
@@ -357,6 +364,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--platform", action="append")
     s.add_argument("--parent", help="Parent run ID for a retest")
     s.add_argument("--parallel", action="store_true", help="Allow a second active run of the same issue")
+    s.add_argument("--refresh", action="store_true",
+                   help="Discovery run of /qa-init --refresh: the steps a refresh never uses start as skipped")
     s.set_defaults(handler=cmd_start)
 
     s = sub.add_parser("state", help="The only writer of run state files (rule 61)")
@@ -450,6 +459,7 @@ def parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("upgrade", help="Update core files from the template remote")
     s.add_argument("--allow-major", action="store_true", help="The tester consented to a major version change")
+    s.add_argument("--after-merge", action="store_true", help=argparse.SUPPRESS)
     s.add_argument("--remote", help="Template remote for this upgrade (default: template_remote.name)")
     s.add_argument("--branch", help="Template branch for this upgrade (default: template_remote.branch)")
     s.set_defaults(handler=cmd_upgrade)

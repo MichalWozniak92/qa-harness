@@ -20,6 +20,18 @@ def run(capsys, *argv):
     return code, out.out + out.err
 
 
+def test_a_refresh_discovery_run_closes_through_the_cli(cli, capsys):
+    code, out = run(capsys, "start", "--mode", "discovery", "--refresh")
+    run_dir = out.splitlines()[0]
+    steps = json.loads((cli / run_dir / "run.json").read_text())["steps"]  # an absolute run_dir replaces cli
+    pending = [s["id"] for s in steps if s["status"] == "pending"]
+    for step in pending[:-1]:
+        assert "closed" not in run(capsys, "state", "step", run_dir, step, "--status", "done")[1]
+    out = run(capsys, "state", "step", run_dir, pending[-1], "--status", "skipped", "--note", "no plan update")[1]
+    assert "run status: closed" in out
+    assert json.loads((cli / "docs/discovery-state.json").read_text())["steps"][pending[-1]] == "skipped"
+
+
 def test_start_state_and_budget_through_the_cli(cli, capsys):
     code, out = run(capsys, "start", "QAT-123")
     assert code == 0 and "Run folder created" in out
@@ -80,6 +92,8 @@ def test_doctor_update_upgrade_version_and_later_commands(cli, monkeypatch, caps
     assert run(capsys, "update", "--apply")[0] == 2
     monkeypatch.setattr(upgrade, "upgrade", lambda root, allow_major=False, remote=None, branch=None: {"status": "current", "changed": []})
     assert '"current"' in run(capsys, "upgrade")[1]
+    monkeypatch.setattr(upgrade, "after_merge", lambda root: {"migrations": [], "checks": ["-m pytest"]})
+    assert json.loads(run(capsys, "upgrade", "--after-merge")[1].splitlines()[-1])["migrations"] == []
     assert run(capsys, "version")[1].strip() == (cli / "VERSION").read_text().strip()
     code, out = run(capsys, "suite", "pr")
     assert code == 2 and "build step 6" in out

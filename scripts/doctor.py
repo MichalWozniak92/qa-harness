@@ -332,6 +332,17 @@ def check_code_map(root: Path, runner=subprocess.run) -> list:
     return [("OK", "code map", f"{behind} commits behind the application code")]
 
 
+def check_core_drift(root: Path) -> list:
+    """Core files changed in the deployment since its last upgrade (0.5.8: three core fixes stayed in a clone)."""
+    from scripts import core_paths
+    found = core_paths.drift(root)
+    if found is None:
+        return []
+    if found["files"]:
+        return [("WARN", "core files", core_paths.drift_message(found))]
+    return [("OK", "core files", f"same as the template at {found['base'][:12]} (last qa.py upgrade)")]
+
+
 def check_credentials(data: dict, runner=subprocess.run) -> list:
     suffixes = sorted({s for c in data.get("test_commands", []) for s in c.get("secrets", {}).values()}
                       | {p["keychain_service"] for p in data.get("provenance_sources", []) if p.get("keychain_service")})
@@ -364,7 +375,7 @@ def run(root: Path = ROOT, versions_only: bool = False) -> list:
     if "proxy" in modules:
         results += check_proxy()
     if data:
-        results += check_credentials(data) + check_code_map(root)
+        results += check_credentials(data) + check_code_map(root) + check_core_drift(root)
     return results
 
 

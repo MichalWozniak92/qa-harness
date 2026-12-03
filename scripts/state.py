@@ -89,12 +89,23 @@ def set_step(run_dir: Path, step_id: str, status: str, note: str | None = None, 
             step["note"] = note
         if output:
             step.setdefault("outputs", []).append(output)
-        if step_id == "close" and status == "done" and run.get("status") in {"active", "paused"}:
+        if run.get("status") in {"active", "paused"} and run_finished(run, step_id):
             # the run ends with its close step: a later run of the ticket can start, and the run's consents stop
-            # counting for the guard (decision 2026-12-03: two closed tickets stayed active)
+            # counting for the guard (decision 2026-12-03: two closed tickets stayed active); a kind without a close
+            # step (discovery, review, static) ends when every step is done or skipped (0.5.8)
             run["status"] = "closed"
         save(run_dir, "run.json", run, root)
         return step
+
+
+def run_finished(run: dict, changed: str) -> bool:
+    """A run with a close step ends when that step is set done (a reopened run stays open while other steps change);
+    a run without one when every step is done or skipped."""
+    steps = run.get("steps", [])
+    close = next((s for s in steps if s["id"] == "close"), None)
+    if close is not None:
+        return changed == "close" and close["status"] == "done"
+    return bool(steps) and all(s["status"] in {"done", "skipped"} for s in steps)
 
 
 def set_status(run_dir: Path, status: str, root: Path = ROOT) -> None:

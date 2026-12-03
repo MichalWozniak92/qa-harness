@@ -707,6 +707,12 @@ def _normalise(text: str) -> str:
     return " ".join(text.split())
 
 
+def citation_text(text: str) -> str:
+    """The form both sides of a citation check compare: the merge, `validate citations` and the requirements eval
+    (0.5.8: the eval compared whitespace only and refused quotes the merge accepts, such as an AC without `**`)."""
+    return _normalise(text)
+
+
 def find_quote(markdown_text: str, quote: str) -> list[dict]:
     """Every occurrence of a whitespace-normalised quote with the page, slide or sheet it starts on."""
     needle = _normalise(quote)

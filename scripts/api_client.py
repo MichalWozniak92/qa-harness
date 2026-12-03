@@ -91,7 +91,8 @@ class ApiClient:
             with self.opener(request, timeout=self.timeout) as answer:
                 status, text, got = answer.status, answer.read().decode("utf-8", "replace"), dict(answer.headers)
         except urllib.error.HTTPError as err:
-            status, text, got = err.code, err.read().decode("utf-8", "replace"), dict(err.headers or {})
+            with err:  # an HTTPError holds the response body open until closed
+                status, text, got = err.code, err.read().decode("utf-8", "replace"), dict(err.headers or {})
         response = Response(status, got, text, int((time.time() - started) * 1000))
         if method in WRITE_METHODS:
             self._log_write(method, path, status, body)

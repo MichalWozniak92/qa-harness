@@ -41,6 +41,9 @@ bans live in hooks and deny rules. This file holds only rules every session need
 16. Run harness commands exactly as `python3 qa.py ...` or `python3 scripts/<name>.py ...`, each as a command
     of its own from the project root (no `cd` before it, no pipe, `;` or `&&`): the sandbox exclusion and the
     guard hooks match only that form, and inside the sandbox sips, swift and ffmpeg cannot write their temp files.
+17. Core files (`[core]` in `config/core-paths.txt`) come from the template through `python3 qa.py upgrade`.
+    When a run needs a core fix, commit it on its own and tell the tester it belongs in the template; the
+    session start and `python3 qa.py doctor` list core files that differ from the template's last upgrade.
 
 ## Run folder
 

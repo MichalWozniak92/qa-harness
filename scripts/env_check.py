@@ -43,7 +43,8 @@ def http_get(url: str, headers: dict | None = None, timeout: float = TIMEOUT) ->
         with direct_opener().open(request, timeout=timeout) as response:  # noqa: S310 - only profile URLs
             return response.status
     except urllib.error.HTTPError as exc:
-        return exc.code
+        with exc:  # an HTTPError holds the response body open until closed
+            return exc.code
 
 
 def system_proxy(url: str) -> str | None:

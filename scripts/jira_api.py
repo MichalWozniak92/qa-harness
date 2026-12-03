@@ -37,7 +37,8 @@ def urllib_transport(method: str, url: str, headers: dict, body: bytes | None, t
         with direct_opener().open(request, timeout=timeout) as handle:
             return Response(handle.status, handle.read(), dict(handle.headers))
     except urllib.error.HTTPError as exc:
-        return Response(exc.code, exc.read() or b"", dict(exc.headers or {}))
+        with exc:  # an HTTPError holds the response body open until closed
+            return Response(exc.code, exc.read() or b"", dict(exc.headers or {}))
     except urllib.error.URLError as exc:
         raise HarnessError(f"Jira is not reachable: {exc.reason}") from None
 

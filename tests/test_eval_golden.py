@@ -250,6 +250,10 @@ def test_review_parser_checks_format_quotes_and_ignores_the_quote_column():
     none = ev.parse_review(REVIEW.split("| R1")[0] + "| R1 | none | - | - | - | - | - |\n", TICKET)
     assert none.items == 0 and none.citation_errors == [] and none.format_errors == []
     assert ev.parse_review(REVIEW.split("| R1")[0], TICKET).format_errors == ["the table has no rows"]
+    # 0.5.8: the merge's comparison, so a quote of a bold Given/When/Then without its markers counts
+    bold = TICKET + "- AC3: **Given** a cart, **when** I apply a code twice, **then** it is applied once\n"
+    quoted = REVIEW.split("| R1")[0] + '| R1 | gap | "when I apply a code twice, then it is applied once" (AC3) | p | q | PO | t |\n'
+    assert ev.parse_review(quoted, bold).citation_errors == []
 
 
 def test_case_triage_and_bug_parsers():

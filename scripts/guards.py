@@ -471,8 +471,24 @@ def pre_tool_use(payload: dict, root: Path = ROOT, env: dict | None = None) -> D
 def session_start(payload: dict, root: Path = ROOT, env: dict | None = None) -> dict | None:
     if payload.get("source") == "fork":
         return {"continue": False, "stopReason": "Forked sessions are disabled in the QA harness (rule 54)."}
-    register_pane_session(payload, root, dict(os.environ if env is None else env))
-    return None
+    env = dict(os.environ if env is None else env)
+    register_pane_session(payload, root, env)
+    if env.get("QA_ROLE") or payload.get("source") == "compact":
+        return None  # panes and subagents never change core files; a compaction repeats the session's warning
+    return core_drift_warning(root)
+
+
+def core_drift_warning(root: Path) -> dict | None:
+    """The superagent and the tester see core files the deployment changed since its last upgrade (0.5.8)."""
+    from scripts import core_paths
+    try:
+        found = core_paths.drift(root)
+    except Exception:  # noqa: BLE001 - a session start never fails on this check
+        return None
+    if not found or not found["files"]:
+        return None
+    text = core_paths.drift_message(found)
+    return {"systemMessage": text, "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
 
 
 def register_pane_session(payload: dict, root: Path, env: dict) -> Path | None:

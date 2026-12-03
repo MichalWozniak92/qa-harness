@@ -290,7 +290,9 @@ hooks, settings and wrappers from edits by the session that runs inside it.
 Discovery results: profile, process map, data rules, roles matrix, code map, `config/areas.json`, capabilities,
 `project-context`, the Jira database with enriched defects, the business test plan (HTML and PDF), decision-log
 entries. Core updates later come from the template with `python3 qa.py upgrade` (tests and `doctor` run before the
-merge is committed; any failure aborts it).
+merge is committed; any failure aborts it). A discovery run closes when every step is done or skipped; `/qa-init
+--refresh` starts its run with `python3 qa.py start --mode discovery --refresh`, which skips the steps a refresh never
+uses (stage, data policy, integrations).
 
 ## Working with the harness
 
@@ -503,8 +505,13 @@ flowchart LR
 
 - **Template updates:** `python3 qa.py upgrade` merges the core paths of `config/core-paths.txt` from the template,
   runs the tests (in parallel with pytest-xdist) and `doctor`, and commits only when both pass; project files are never
-  touched. A new pin in `requirements-dev.txt` makes `doctor` fail until you run `.venv/bin/pip install -r
-  requirements-dev.txt` in the deployment.
+  touched. The migrations and checks run in a new process from the merged code (since 0.5.8), so a change to them
+  applies in the same upgrade. A new pin in `requirements-dev.txt` makes `doctor` fail until you run
+  `.venv/bin/pip install -r requirements-dev.txt` in the deployment.
+- **Core fixes made in a deployment:** the session start and `python3 qa.py doctor` warn when core files differ from
+  the template commit of the last upgrade (committed, uncommitted or new) and list them. Move the change to the
+  template (`git format-patch` in the deployment, `git am` in the template, a template release), then upgrade; a core
+  change kept only in the deployment conflicts with the next upgrade.
 - **Tools:** `python3 qa.py update --check` lists newer stable releases of the pinned tools (7-day rule); you decide,
   the build agent or you install, the pin and the tests follow. Claude Code never updates itself in a harness session.
 - **Skill, prompt or role-model changes:** only with golden-ticket results (`python3 qa.py eval run`, `eval compare`
@@ -567,8 +574,9 @@ flowchart LR
 - **Run stopped or the session broke.** `python3 qa.py resume <KEY>` first; `python3 qa.py stop <KEY>` from a second
   terminal when the superagent does not answer. Proxyman rules named `qa-<run_id>-...` left after an interrupted run are
   deleted by `stop` or listed by `python3 qa.py cleanup-check <KEY>`.
-- **`qa.py upgrade` aborted.** The tests or `doctor` failed after the merge; nothing was committed. Fix the template
-  and upgrade again.
+- **`qa.py upgrade` aborted.** The tests or `doctor` failed after the merge (the message names the merged code's
+  check); nothing was committed and a migrated profile is restored. A merge conflict means a core file was changed in
+  the deployment: move that change to the template first. Fix the template and upgrade again.
 - **iOS simulator build failed.** `qa.py build-sim` names the failing command and the log in
   `.cache/builds/<commit>/<scheme>/build.log`. Common causes: no network for dependencies (pub, CocoaPods CDN: the
   command runs outside the sandbox only when called bare), an ignored environment file without a template

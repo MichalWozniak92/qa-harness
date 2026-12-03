@@ -95,6 +95,96 @@ def test_upgrade_merges_core_and_runs_migrations(repos):
 
 
 @pytest.mark.slow
+def test_upgrade_runs_the_checks_of_the_merged_code_in_a_new_process(repos, tmp_path):
+    """0.5.8: the first upgrade to 0.5.7 ran the old process's checks (serial, with coverage) instead of the merged ones."""
+    template, deployment = repos
+    (deployment / ".git/info/exclude").write_text("__pycache__/\n")  # a deployment's .gitignore has it
+    marker = tmp_path / "merged-checks-ran"
+    override = ("\n\ndef default_checks(root, runner=None):  # the template's new checks\n"
+                f"    return [[sys.executable, '-c', \"import pathlib; pathlib.Path(r'{marker}').write_text('merged')\"]]\n")
+    bump(template, "scripts/upgrade.py", (template / "scripts/upgrade.py").read_text() + override)
+    bump(template, "migrations/profile/0001_add_label.py",
+         "def migrate(project, root):\n    project['ui_work_labels'] = ['ui']\n    return project\n", "0.1.2")
+    result = upgrade.upgrade(deployment)  # no injected checks: the merged code runs its own
+    assert marker.read_text() == "merged" and result["status"] == "upgraded" and result["migrations"] == ["0001_add_label"]
+    assert not git(deployment, "status", "--porcelain", "-uno").strip()  # the migrated profile is in the upgrade commit
+    assert "ui_work_labels" in git(deployment, "show", "HEAD:config/project.json")
+    failing = override.replace("write_text('merged')", "write_text('failed'); raise SystemExit(3)")
+    bump(template, "scripts/upgrade.py", (template / "scripts/upgrade.py").read_text() + failing, "0.1.3")
+    bump(template, "migrations/profile/0002_more.py",
+         "def migrate(project, root):\n    project['ui_work_labels'] = ['x']\n    return project\n", "0.1.3")
+    head = git(deployment, "rev-parse", "HEAD")
+    with pytest.raises(HarnessError, match="merged code"):
+        upgrade.upgrade(deployment)
+    assert marker.read_text() == "failed" and git(deployment, "rev-parse", "HEAD") == head
+    assert not git(deployment, "status", "--porcelain", "-uno").strip()  # merge and migrated profile both undone
+
+
+def test_after_merge_runs_migrations_and_the_default_checks(deployed, monkeypatch):
+    monkeypatch.setattr(upgrade, "default_checks", lambda root: [["true", "ok"]])
+    assert upgrade.after_merge(deployed) == {"migrations": [], "checks": ["ok"]}
+    monkeypatch.setattr(upgrade, "default_checks", lambda root: [["false", "bad"]])
+    with pytest.raises(HarnessError, match="Check failed after the upgrade: false bad"):
+        upgrade.after_merge(deployed)
+
+
+def test_after_merge_in_a_new_process_reports_a_missing_result(tmp_path):
+    with pytest.raises(HarnessError, match="no result"):
+        upgrade.after_merge_in_new_process(tmp_path, python="true")
+    with pytest.raises(HarnessError, match="merged code"):
+        upgrade.after_merge_in_new_process(tmp_path, python="false")
+
+
+@pytest.mark.slow
+def test_core_drift_names_core_files_a_deployment_changed_since_its_last_upgrade(repos, monkeypatch):
+    """0.5.8: a clone's superagent fixed core files three times; doctor and the session start warn about them."""
+    from scripts import doctor, guards
+    template, deployment = repos
+    (deployment / ".git/info/exclude").write_text("__pycache__/\n")
+    found = core_paths.drift(deployment)  # never upgraded: the merge base with the template remote
+    assert found["files"] == [] and found["base"] == git(template, "rev-parse", "HEAD").strip()
+    assert doctor.check_core_drift(deployment)[0][0] == "OK"
+    assert guards.session_start({"source": "startup"}, deployment, {}) is None
+    bump(template, "scripts/new_tool.py", "X = 1\n")
+    upgrade.upgrade(deployment, checks=[])
+    upgraded = git(template, "rev-parse", "HEAD").strip()
+    bump(template, "scripts/later_tool.py", "Y = 1\n", "0.1.2")
+    git(deployment, "fetch", "-q", "template")  # a newer template is not drift
+    assert core_paths.drift(deployment) == {"base": upgraded, "files": []}
+    git(deployment, "merge", "--no-ff", "--no-commit", "template/main")  # an upgrade's checks run before its commit
+    assert core_paths.drift(deployment) == {"base": git(template, "rev-parse", "HEAD").strip(), "files": []}
+    git(deployment, "merge", "--abort")
+    (deployment / "scripts/common.py").write_text((deployment / "scripts/common.py").read_text() + "# local fix\n")
+    git(deployment, "commit", "-qam", "fix: a core fix made in the deployment")
+    (deployment / "scripts/qa_new.py").write_text("Z = 1\n")  # new and uncommitted
+    (deployment / "docs/notes.md").write_text("project file\n")
+    found = core_paths.drift(deployment)
+    assert found == {"base": upgraded, "files": ["scripts/common.py", "scripts/qa_new.py"]}
+    status, name, detail = doctor.check_core_drift(deployment)[0]
+    assert status == "WARN" and "scripts/common.py, scripts/qa_new.py" in detail and "template" in detail
+    warning = guards.session_start({"source": "startup"}, deployment, {})
+    assert warning["systemMessage"] == warning["hookSpecificOutput"]["additionalContext"] and "git format-patch" in detail
+    assert guards.session_start({"source": "startup"}, deployment, {"QA_ROLE": "exec-ios"}) is None
+    assert guards.session_start({"source": "compact"}, deployment, {}) is None
+    many = core_paths.drift_message({"base": "a" * 40, "files": [f"scripts/f{i}.py" for i in range(15)]})
+    assert "and 3 more" in many and "aaaaaaaaaaaa " in many
+
+
+def test_core_drift_is_silent_outside_a_deployment(tmp_path, deployed, monkeypatch):
+    from conftest import copy_core
+    from scripts import guards
+    plain = copy_core(tmp_path / "template-mode")
+    git(plain, "init", "-q")
+    assert core_paths.drift(plain) is None  # the template has no profile (not REPO: in a deployment it has one)
+    assert core_paths.drift(deployed) is None  # not a git repository
+    assert core_paths.template_base(tmp_path) is None
+    monkeypatch.setattr(core_paths, "drift", lambda root: (_ for _ in ()).throw(RuntimeError("git broke")))
+    assert guards.core_drift_warning(deployed) is None
+    monkeypatch.setattr(core_paths.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no git")))
+    assert core_paths._git(tmp_path, "status") is None
+
+
+@pytest.mark.slow
 def test_upgrade_from_a_local_build_remote_and_branch(repos, tmp_path):
     """Decision 2026-11-26: before a template branch is pushed, a local remote and branch override the profile."""
     template, deployment = repos

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import fnmatch
+import json
 import re
+import subprocess
 from pathlib import Path
 
 from scripts.common import ROOT, HarnessError
@@ -64,3 +66,66 @@ def classify(sections: dict[str, list[str]], path: str) -> str | None:
     if core and project:
         return "both"
     return "core" if core else "project" if project else None
+
+
+# --- core drift in a deployment (0.5.8) -----------------------------------------------------------
+
+UPGRADE_SUBJECT = "chore: upgrade harness core"  # the commit message of qa.py upgrade
+
+
+def _git(root: Path, *args: str) -> str | None:
+    try:
+        proc = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def template_base(root: Path) -> str | None:
+    """The template commit of the last `qa.py upgrade` (the merge's second parent), else the merge base with the
+    template remote (a deployment never upgraded yet); None outside a deployment or without git. During an upgrade's
+    checks (merged, not committed) it is the template commit being merged."""
+    merging = _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+    if merging and merging.strip():
+        return merging.strip()
+    log = _git(root, "log", "--first-parent", "--merges", "-1", "--format=%P", f"--grep=^{UPGRADE_SUBJECT}")
+    parents = (log or "").split()
+    if len(parents) >= 2:
+        return parents[1]
+    remote = {}
+    for name in ("config/project.defaults.json", "config/project.json"):  # the profile's own merge order
+        try:
+            remote.update(json.loads((Path(root) / name).read_text(encoding="utf-8")).get("template_remote") or {})
+        except (OSError, ValueError, AttributeError):
+            continue
+    base = _git(root, "merge-base", "HEAD", f"{remote.get('name', 'template')}/{remote.get('branch', 'main')}")
+    return base.strip() if base and base.strip() else None
+
+
+def drift(root: Path = ROOT) -> dict | None:
+    """Core files of a deployment that differ from the template commit of its last upgrade (committed, uncommitted
+    or new). A core change kept in a deployment conflicts with a later upgrade: it belongs in the template."""
+    root = Path(root)
+    if not (root / "config/project.json").is_file():
+        return None  # the template itself
+    base = template_base(root)
+    if not base:
+        return None
+    changed = _git(root, "diff", "--name-only", base, "--")
+    untracked = _git(root, "ls-files", "--others", "--exclude-standard")
+    if changed is None or untracked is None:
+        return None
+    try:
+        sections = load(root)
+    except (OSError, HarnessError):
+        return None
+    paths = sorted({p for p in changed.splitlines() + untracked.splitlines() if p})
+    return {"base": base, "files": [p for p in paths if classify(sections, p) == "core"]}
+
+
+def drift_message(found: dict, limit: int = 12) -> str:
+    files = found["files"]
+    shown = ", ".join(files[:limit]) + (f" and {len(files) - limit} more" if len(files) > limit else "")
+    return (f"Core files differ from the template at {found['base'][:12]} (last qa.py upgrade): {shown}. "
+            "Move these changes to the template (commit them here, git format-patch, git am in the template, then "
+            "qa.py upgrade); a core change kept only in this deployment conflicts with the next upgrade.")

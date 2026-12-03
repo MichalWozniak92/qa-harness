@@ -34,10 +34,11 @@ def transport(method: str, url: str, headers: dict, body: bytes | None, timeout:
         with direct_opener().open(request, timeout=timeout) as handle:
             return handle.status, json.loads(handle.read() or b"{}")
     except urllib.error.HTTPError as exc:
-        try:
-            return exc.code, json.loads(exc.read() or b"{}")
-        except json.JSONDecodeError:
-            return exc.code, {}
+        with exc:  # an HTTPError holds the response body open until closed
+            try:
+                return exc.code, json.loads(exc.read() or b"{}")
+            except json.JSONDecodeError:
+                return exc.code, {}
     except urllib.error.URLError as exc:
         raise HarnessError(f"Postman API is not reachable: {exc.reason}") from None
 

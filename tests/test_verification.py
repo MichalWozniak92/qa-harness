@@ -284,8 +284,9 @@ def test_verdict_and_run_results_table(exec_run, deployed):
     state.save(exec_run, "plan.json", state_plan, deployed)
     state.verdict(exec_run, deployed)
     assert state.load(exec_run, "run-results.json", deployed)["open_risks"] == [line]
+    import contextlib
     import sqlite3
-    with sqlite3.connect(qa_db.db_path(deployed)) as conn:
+    with contextlib.closing(sqlite3.connect(qa_db.db_path(deployed))) as conn, conn:
         assert conn.execute("SELECT COUNT(*) FROM run_results").fetchone()[0] == 2
     assert verification.worst(["PASS", "NOT_APPLICABLE"]) == "PASS" and verification.worst(["NOT_APPLICABLE"]) == "NOT_APPLICABLE"
     assert verification.worst([]) is None and verification.record_results_db(deployed / "none.sqlite", {}, None) == 0

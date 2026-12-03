@@ -26,7 +26,8 @@ class StdioClient:
                              env=dict(os.environ, **(env or {})), cwd=cwd, text=True, bufsize=1)
         self._id = 0
         self._lines: queue.Queue = queue.Queue()
-        threading.Thread(target=self._pump, daemon=True).start()
+        self._reader = threading.Thread(target=self._pump, daemon=True)
+        self._reader.start()
 
     def _pump(self) -> None:
         """Read stdout in a thread: a buffered reader may hold several lines that select() no longer sees."""
@@ -58,6 +59,12 @@ class StdioClient:
                 self.process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 self.process.kill()
+                self.process.wait()
+        reader = getattr(self, "_reader", None)
+        if reader is not None:
+            reader.join(timeout=1)  # EOF once the server ended; a child of a wrapper may still hold the pipe
+            if not reader.is_alive():
+                self.process.stdout.close()  # closing under a blocked reader would wait for it
 
     def notify(self, method: str, params: dict | None = None) -> None:
         self._send({"jsonrpc": "2.0", "method": method, **({"params": params} if params else {})})

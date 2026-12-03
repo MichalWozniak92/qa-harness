@@ -389,6 +389,7 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
                 try:
                     events = _events(client, buffer, poll)
                 except (ConnectionError, OSError):
+                    client.close()
                     client, events = None, []
             else:
                 time.sleep(poll)

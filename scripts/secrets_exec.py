@@ -64,11 +64,11 @@ def run(root: Path, name: str, extra: list[str], runner=subprocess.run, out=sys.
     data = profile_mod.load(root)
     command = find_command(data, name)
     env, secrets = build_env(data, command, os.environ, runner)
-    proc = subprocess.Popen(command["command"] + extra, cwd=working_dir(root, command), env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True)
-    for line in proc.stdout:
-        out.write(mask(line, secrets))
-    return proc.wait()
+    with subprocess.Popen(command["command"] + extra, cwd=working_dir(root, command), env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True) as proc:
+        for line in proc.stdout:
+            out.write(mask(line, secrets))
+    return proc.returncode
 
 
 def main(argv=None) -> int:

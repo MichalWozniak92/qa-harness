@@ -34,9 +34,15 @@ def artifact_root(root: Path, data: dict) -> Path:
     return path
 
 
-def _steps(root: Path, kind: str) -> list[dict]:
+def _steps(root: Path, kind: str, skipped: list[str] = (), note: str = "", now: str | None = None) -> list[dict]:
     template = read_json(Path(root) / "config/run-steps.json")["kinds"][kind]
-    return [dict(step, status="pending", started_at=None, finished_at=None, outputs=[]) for step in template]
+    steps = []
+    for step in template:
+        if step["id"] in skipped:
+            steps.append(dict(step, status="skipped", started_at=now, finished_at=now, outputs=[], note=note))
+        else:
+            steps.append(dict(step, status="pending", started_at=None, finished_at=None, outputs=[]))
+    return steps
 
 
 def harness_version(root: Path) -> str:
@@ -85,13 +91,19 @@ def _write_new(path: Path, text: str) -> None:
 
 
 def create_run(root: Path = ROOT, issue: str | None = None, mode: str = "lite", environment: str | None = None,
-               platforms: list[str] | None = None, parent_run_id: str | None = None, allow_parallel: bool = False) -> Path:
+               platforms: list[str] | None = None, parent_run_id: str | None = None, allow_parallel: bool = False,
+               refresh: bool = False) -> Path:
+    """`refresh` (discovery only, /qa-init --refresh): the steps a refresh never uses start as skipped, so the run
+    closes once the refresh has marked its own steps done or skipped (decision 2026-12-03, 0.5.8)."""
     root = Path(root)
     data = profile_mod.load(root)
-    kinds = read_json(root / "config/run-steps.json")["modes"]
+    config = read_json(root / "config/run-steps.json")
+    kinds = config["modes"]
     if mode not in kinds:
         raise HarnessError(f"Unknown mode {mode!r}; choose one of {', '.join(kinds)}")
     kind = kinds[mode]
+    if refresh and kind != "discovery":
+        raise HarnessError("--refresh belongs to a discovery run (/qa-init --refresh)")
     if kind != "discovery":
         if not data["ai_policy"].get("confirmed"):
             raise HarnessError("The client's AI and data policy is not confirmed in the profile; finish /qa-init first (rule 25)")
@@ -136,7 +148,8 @@ def create_run(root: Path = ROOT, issue: str | None = None, mode: str = "lite", 
             "schema_version": 1, "revision": 1, "run_id": run_id, "kind": kind, "mode": mode, "issue": issue,
             "parent_run_id": parent_run_id, "harness_version": harness_version(root), "created_at": now, "updated_at": now,
             "status": "active", "environment": environment, "platforms": selected, "modules": data["modules"],
-            "steps": _steps(root, kind), "consents": [],
+            "steps": _steps(root, kind, config.get("refresh_skipped", []) if refresh else (),
+                            "not part of /qa-init --refresh", now), "consents": [],
             "budget": {"limits": dict(limits), "usage": {"tokens": 0, "cost_usd": 0.0, "minutes": 0.0, "measured_at": None},
                        "exceeded": []},
             "first_failure": None, "external_writes": [], "locks": [], "failed_fixes": 0, "sessions": [], "merges": [],

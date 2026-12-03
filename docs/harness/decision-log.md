@@ -129,6 +129,14 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-12-03 | 0.5.7 accepted by the tester; `build/0.5.7` fast-forwarded into `main` and pushed to `origin`; the first project's clone switched back to its `template` remote and its temporary `build` remote removed. Model spend of 0.5.7: USD 5.51 of 25 | Tester | Michał | — | — | — |
 | 2026-12-03 | 0.5.7 demo on the first project: a new run of its last reviewed ticket synced the application code (3 commits pulled; the code map 106 commits behind) and reran Requirements (USD 1.98, PASS): 4 ASSUMPTIONs about states of the reference screen became derived requirements with code citations, 4 more derived requirements were added, 3 ASSUMPTIONs remain where the code does not settle it (copy, greying, a header count); the merge checked every citation at the synced commit. The role found no read-only proposal check, so `qa.py validate proposal` was added | Build of 0.5.7 | Build | — | Rule 58 | — |
 | 2026-12-03 | Requirements review eval on the first project's 5 golden tickets (k=3): 0.5.7 skill 3/15 passes, ambiguity check 9/27, citations 13/15 (USD 1.73); a control run of the 0.5.6 skill the same day 2/15, 10/27, 11/15 (USD 1.80). The ambiguity check is below the 2026-11-29 baseline (0.48) for both skills, so the drop is not caused by 0.5.7 (rule 48 justification); worth a look at the next full eval | Build of 0.5.7 | Build | — | — | — |
+| 2026-12-03 | Model budget for 0.5.8: USD 6, for the full golden eval on the first project as the new baseline (dry-run estimate USD 4.40); the cause of the ambiguity drop was found without a model call | Tester, 0.5.8 start-of-session questions | Michał | — | — | — |
+| 2026-12-03 | A run of a kind without a close step (discovery, review, static) closes when every step is done or skipped; a failed step keeps it open for the tester. `qa.py start --mode discovery --refresh` creates the steps a refresh never uses (stage, data policy, integrations) as skipped; `/qa-init --refresh` marks the rest done or skipped | Found in the first project: both discovery runs stayed active, the refresh run's consents still counting for the guard; the tester chose every kind without a close step over discovery only | Michał | 2027-03-03 | Gate 12, guards, qa-init | — |
+| 2026-12-03 | `qa.py upgrade` runs the migrations and checks in a new process from the merged code (`qa.py upgrade --after-merge`, kept stable between versions); a migrated profile is committed with the upgrade and restored when it aborts | The first upgrade to 0.5.7 ran the checks of the code loaded before the merge: serial, with coverage, 9 minutes instead of about 3 | Michał | 2027-03-03 | Upgrade (brief section 15, versioning) | Checks run by the merging process |
+| 2026-12-03 | `doctor` and the superagent's session start warn about core files that differ from the template commit of the last upgrade (committed, uncommitted or new), with the list and the hint to move them to the template; CLAUDE.md rule 17 tells the superagent to commit a needed core fix on its own and name it to the tester | The first project's superagent fixed core files in its clone three times, once causing an upgrade conflict | Michał | 2027-03-03 | CLAUDE.md rule 17, doctor, session start | — |
+| 2026-12-03 | Cause of the requirements eval's ambiguity drop (13 to 9 and 10 of 27), found without a model call: every run used the same model ID; the ambiguity keywords are unchanged since before the baseline run (one ambiguity was removed then); the baseline of 2026-11-29 is a rescore of the 2026-11-27 outputs. Of the 0.5.7 run's losses, 2 are outputs that name the ambiguity in words the keywords miss (a missing design said as "no Figma for ...") and 3 are a low-impact naming ambiguity that the baseline ranked 10th to 14th of the 15 review rows and that now falls below the row cap; the 0.5.6 control lost 2 the same way and 1 on a borderline paraphrase. The tester chose paraphrase keywords in the project's golden expectations (project data) and a rescore without a model: 0.5.7 run 11 of 27, control 10 of 27, baseline unchanged 13 of 27 | 0.5.8 gap list; result files of the first project | Michał | — | — | — |
+| 2026-12-03 | The golden eval's requirements citation check uses the merge's comparison (`docs_ingest.citation_text`: typography, list markers, table pipes and bold markers normalised) instead of whitespace only; stored results are rescored without a model call | Full eval of 0.5.8: 4 of the 5 refused quotes were bold Given/When/Then of the ticket quoted without `**`, which the merge and `validate citations` accept; with the merge's comparison the 2026-11-27 baseline outputs give 15 of 15, the 0.5.6 control 14, the new full run 14 (one paraphrase) | Michał | 2027-03-03 | Eval citations (rule 33, gate 26) | Whitespace-only quote comparison in the eval |
+| 2026-12-03 | Full golden eval of 0.5.8 on the first project (k=3, 30 calls, USD 3.83, prompts identical to the final 0.5.7) stored as the new baseline: capability pass@k 0.6 (0.5 before), pass^k 0.2 (0.3), finds_ambiguity 11 of 27 (13; the naming ambiguity at the row cap again 0 of 3), covers_defect 8 of 21 (7), covers_all_ac 15 of 15, format 30 of 30, citations 10 of 15 with the old comparison and 14 with the merge's (baseline 15). Rule 48 justification: no prompt or model change in 0.5.8; the lower ambiguity count is the row cap of a low-impact item and the citation drop the eval's stricter comparison. The baseline is rescored with 0.5.8 in the project after its upgrade | 0.5.8 session, tester's budget USD 6 | Michał | — | — | Baseline of 2026-11-29 |
+| 2026-12-03 | The template decision log keeps one current list of open items (open with their step, done or moved with a reference) instead of one table per build step | 0.5.8 gap list | Michał | — | — | Open item tables per build step |
 | 2026-12-02 | The daily summary has its own language, `daily_language` in the profile (null: `artifact_language`); the first project sets it to Polish, while Jira comments, defect drafts and reports stay English | Tester's request after `/qa-daily` in the step 5 demo | Michał | 2027-03-02 | Rules 42 and 47, qa-daily | The daily in `artifact_language` (0.5.0) |
 | 2026-12-02 | The step 5 demo publishes the first project's change list to the project's own testomat.io project (default target, after the tester's consent to the concrete list) instead of the sandbox test project; the sandbox target stays in the core for projects that want a dry publication | Tester's choice after the demo | Michał | 2027-03-02 | Gate 20 | The demo's sandbox publication (row of 2026-12-02) |
 | 2026-12-02 | A retest imports the parent's rows it leaves out as they are, also without a final status, so the verdict keeps their requirement; such a row is decided in the retest only as BLOCKED, NOT_RUN or NOT_APPLICABLE (a tester proposal) or retested later | Step 5 demo: two rows waiting for a step 8 tool vanished from the retest's verdict, which could then have been PASS without them | Michał | 2027-03-02 | Gate 10, retest mode | Final rows only (0.5.0) |
@@ -401,69 +409,53 @@ fixes below are 0.5.1.
 | Z18 | Rubric calibration round 2 (M6): 10 cases of the first project's accepted plan, 5 as accepted and 5 with a planted defect (second goal, implicit data, merged steps with waits, vague expected result, jargon), scored by the tester, judge on Opus | Exact 0.40, within one 0.78, mean difference 0.88, weighted kappa 0.41: weak (good needs 0.8 and 0.6). One goal agrees (kappa 0.83); explicit data (0.0), readability (0.14) and observable result (0.17) do not. The tester lowered readability for long setup, preconditions and expected results on every case, and named Planner faults the rubric did not cover: values in titles, one case per toggle for one behaviour, two triggers in one case, an error message written as a step, a restore step, waits of 10 seconds that no requirement gives, going offline before the screen whose entry needs the network. The judge's own scores per item were not stored; USD 0.29 | CHANGED | Rubric levels sharpened from the tester's notes, Planner conventions (row of 2026-12-03), per-item judge scores kept; the next round uses cases of another, more complex task |
 | Z19 | Why an executor reported the second test account missing from the registry (the tester found it there) | The file was unchanged since the day before the retest. The same `qa.py device account` call worked in three batches and failed in two: there it ran as `cd <root> && ...` from another folder or as `R=...; ... 2>&1` piped to `head`, which the sandbox exclusion does not cover; inside the sandbox the registry is invisible and Python reads a missing file as an empty registry. The guard refused only decorated commands that start with `python3 qa.py`. Masking reads the same registry, so a sandboxed capture would have painted nothing | CHANGED | The guard refuses `qa.py` and `agent-device` in any position of a chain; one registry reader refuses to run inside the sandbox instead of reading the project's registry as empty (0.5.5) |
 
-### Open items after step 0
+## Open items
+
+One current list since 0.5.8 (2026-12-03): it replaces the tables "Open items after step 0" to "after step 5". An item
+that is done names where; a planned item names its build step.
+
+### Open
 
 | Item | Who | When |
 | --- | --- | --- |
-| On-screen herdr notification with an attached TUI (B4) | Build agent | Step 3 |
-| Proxyman licence and the rule field in flow details (D2, D4) | Build agent | Discovery and step 8 |
-| iOS simulator build, CI and distribution access, AC location (C6, E7, E8) | Build agent with Michał | First deployment |
-| (Step 1) Subagent hook context (S7); testomat.io MCP server behind a token-injecting wrapper (not in `.mcp.json` yet) | Build agent | Step 2 |
-| (Step 1) Prompt suggestions off (S8), `ask` prompts in auto mode (S11), workspace trust and the status line metrics file in an interactive herdr session | Build agent with Michał | First deployment |
-| (Step 1) herdr CLI under the sandbox (Unix socket) and `herdr_ctl.sh` in `excludedCommands`; pane permission mode; iOS Settings labels for languages other than English (only `en` ships) | Build agent | Step 3 |
-| (Step 1) Device health checks in `doctor` (gate 28) | Build agent | Step 3 |
-| (Step 1) Named queries `daily_facts`, `flaky_automations`, `escaped_defects` | Build agent | Steps 5 and 6 |
-| (Step 1) `qa.py update --apply` and Haiku changelog summaries | Build agent | Step 9 |
-
-### Open items after step 2
-
-| Item | Who | When |
-| --- | --- | --- |
-| Run budget limits for execution (steps 4-7) after the first device runs; steps 1-3 use USD 10, 1M tokens, 90 minutes (S13) | Build agent with Michał | Step 3 |
-| Status line in an interactive session; Lucid authentication with `/mcp` in the superagent session or the module off (S15) | Build agent with Michał | Step 3 |
-| Rubric recalibration with 10 more cases of mixed quality, judge on Opus (M6) | Build agent with Michał | Step 3 |
-| testomat.io plan membership shown in the UI for a tag-filtered plan (T5) | Build agent | Step 3 |
-| Tools: agent-device 0.21.41 and gh 2.106.0 updated (gh 4 days old: brew installs only the newest); node 26, ffmpeg 9.1, jq 1.8.2 and coverage 7.17.4 not taken | Michał | Done 2026-11-29 |
-| Usage limits of the subscription paused a role run and broke half of an eval run; long jobs need a check of the remaining limit or a retry | Build agent | Step 3 |
-| The first real task has an accepted plan and waits for execution | Build agent with Michał | Step 3 |
-
-### Open items after step 3
-
-| Item | Who | When |
-| --- | --- | --- |
-| herdr notification on screen (X15) and the superagent status line (X16); Lucid `/mcp` authentication in the superagent session (S15) | Build agent with Michał | Start of step 4 |
-| Network conditions for offline cases (`device_conditions.py`) and an API executor for state checks and setup through the API: both blocked cases of the demo wait for them | Build agent | Step 4 |
-| Proxyman `qa-` rules for HTTP error cases (the demo's HTTP 500 case is invalid until a rule exists) | Build agent | Step 8 |
-| The demo's 8 PASS and the invalid FAIL are unverified (ledger rows `verified: false`); Verifier, Reporter and the handoff come with step 5 | Build agent | Step 5 |
-| Superagent cost during execution (X17): fewer turns between batches (status and budget only at boundaries) | Build agent | Step 5 |
-| Step 0 review after the Claude Code 2.1.333 self-update (tool updates of 2026-12-01 are installed) | Michał | Done 2026-12-01 (targeted, under A. Claude Code) |
-| Automation lint for the selector order (text selectors only with a `qa-selector-gap` comment) | Build agent | Step 6 |
-| The tester's second session asked three decisions that are still open: the step 0 review (done, targeted), the uncommitted run minutes change (landed in 0.3.0), the first project's deployment branch (merged into its `main`); added: Claude Code self-updates (off in harness sessions, 0.3.3) | Michał | Done 2026-12-01 |
-| iOS executor (`exec-ios`), simulator build and the second phone | Build agent | Step 4 |
-
-### Open items after step 4
-
-| Item | Who | When |
-| --- | --- | --- |
-| The demo's executor results are unverified (ledger rows `verified: false`); Verifier, Reporter and the handoff | Build agent | Done in step 5 (Z8-Z11) |
-| Superagent cost during execution: 55% of the run's cost in the demo (X17, Y22); fewer turns between groups | Build agent | `exec drive` in step 5; still 85% of the retest (Z14), open after step 5 |
-| Proxyman `qa-` rules for HTTP error cases (the demo's HTTP 500 case: out of scope on iOS, the Android FAIL unconfirmed) | Build agent | Step 8 |
-| Newer agent-device 0.21.43 and testomatio-mcp 3.3.0 (`qa.py update --check` of 2026-12-02), not installed | Michał | Done (0.4.1) |
-| Recordings and Maestro's own screenshots are not masked; 27 screenshots of the demo run had no tree to check them | Michał (review); build agent (masking) | Done in step 5 (OCR, Z3, Z7) |
-| Lucid connector not approved by the Claude organization (plan B: PDF export) | Michał (organization owners) | When approved |
-| claude.ai connectors are not listed by doctor (rule 64) | Build agent | Done in step 5 (doctor WARN) |
-| An iOS order with simulator and phone targets has no end-to-end fixture test (`setup_targets` is tested directly) | Build agent | Done in step 5 |
-| `captured` cannot tell platforms apart when `api.platform_headers` is empty | Build agent | When a project needs it |
-
-### Open items after step 5
-
-| Item | Who | When |
-| --- | --- | --- |
-| Rubric calibration round 3 on cases of another, more complex task, with the sharpened rubric (round 2 was weak, Z18) | Michał and build agent | With the task the tester names |
-| The first project's published cases follow the old conventions (one case per toggle, long setup, values in titles); reworking them is a new change list for the tester and an update in testomat.io | Michał (consent), build agent | After calibration round 3 |
-| A passive-check hypothesis of the first project's retest (a JWT inside a logged URL, seen in 6 cases): the tester reproduces it and files a defect, or it becomes a rejected finding | Michał | Before that project's next release check |
-| Superagent cost: 85% of the retest's cost (Z14) | Build agent | Step 6 |
+| Superagent cost during execution: 55% of the step 4 demo run (X17, Y22), 85% of the step 5 retest (Z14) after `exec drive`; fewer turns between groups | Build agent | Step 6 |
 | Messages shown for about 2 seconds (an error after a failed save) are not caught by the agent's screenshot; a recording around the step or a Maestro assertion | Build agent | Step 6 (automation) |
-| Why the tester's Android recording had no duration is unknown (the file was deleted); the next one names its bytes and ffprobe's answer | Build agent | When it happens again |
+| Automation lint for the selector order (text selectors only with a `qa-selector-gap` comment) | Build agent | Step 6 |
+| Named queries `flaky_automations` and `escaped_defects` (`daily_facts` exists since step 5) | Build agent | Step 6 |
 | Passive checks: severity of URL parameters such as `code` and `session`, and of Google API keys in iOS logs; OCR is not run on screenshots that have a tree (the tree is masked instead) | Michał (review) | Step 6 |
-| The P0 row of the first project's iOS run stays BLOCKED until a fresh session token of the second account is in the traffic (the app opened with the proxy on) and the simulator service works; the registry entry was there all along (Z19) | Michał (project) | Next retest |
+| Proxyman `qa-` rules for HTTP error cases (the step 3 demo's HTTP 500 case: out of scope on iOS, the Android FAIL unconfirmed); Proxyman licence and the rule field in flow details (D2, D4) | Build agent | Step 8 |
+| `qa.py update --apply` and Haiku changelog summaries | Build agent | Step 9 |
+| Rubric calibration round 3 on cases of another, more complex task, with the sharpened rubric (round 2 was weak, Z18) | Michał and build agent | Next session, with the task the tester names |
+| The first project's published cases follow the old conventions (one case per toggle, long setup, values in titles); reworking them is a change list for the tester and an update in testomat.io | Michał (consent), build agent | After calibration round 3 |
+| `finds_ambiguity` in the golden eval is a keyword check: an output that names the ambiguity in other words fails it, and a low-impact ambiguity competes for the last of the 15 review rows (0.5.8 analysis, row of 2026-12-03); a judge check per ambiguity is a candidate | Build agent | With the next change of the eval |
+| CI and distribution access for build provenance (E8): the first deployment has no `provenance_sources`, so provenance compares the installed build with the application repository only | Michał with the build agent | When a project grants CI or distribution access |
+| Lucid connector not approved by the Claude organization (plan B: PDF export, Y11) | Michał (organization owners) | When approved |
+| `captured` cannot tell platforms apart when `api.platform_headers` is empty | Build agent | When a project needs it |
+| Why the tester's Android recording had no duration is unknown (the file was deleted); the next one names its bytes and ffprobe's answer | Build agent | When it happens again |
+
+### Done or moved
+
+| Item | Where |
+| --- | --- |
+| herdr notification on screen (B4, X15) | Step 4, Y9 |
+| Status line in the superagent session and its metrics file (S15, X16) | Step 4, Y10 |
+| Subagent hook context (S7) | Step 2, S7b |
+| testomat.io MCP server behind a token-injecting wrapper | Step 2 (E1, `scripts/testomat.py` through `mcp_stdio.py`) |
+| Prompt suggestions off (S8), `ask` prompts in auto mode (S11), workspace trust | S8b, S11b (ask rules later removed for harness commands, 0.5.6), S5b |
+| herdr CLI under the sandbox; pane permission mode; iOS language without Settings labels | `python3 qa.py herdr` under the `python3 qa.py *` exclusion (S4b); row of 2026-11-30 and A22; `device_conditions.py` sets the app language by launch arguments (step 4) |
+| Device health checks in `doctor` (gate 28) | Step 4, Y1 |
+| iOS simulator build (C6); iOS executor and the second phone | Step 4, Y6 and the step 4 demo |
+| AC location for changelog reads (E7) | `ac_location` from the interview at the first deployment |
+| Run budget limits for execution (S13) | Rows of 2026-11-29 and 2026-12-01 |
+| Rubric recalibration with 10 more cases (M6) | Step 5, Z18 (round 3 is open above) |
+| testomat.io plan membership of a tag-filtered plan (T5) | Step 5, Z17 |
+| Usage limits of the subscription during long jobs | Step 3, X18 |
+| The first real task waits for execution | Step 3 demo |
+| Network conditions for offline cases and an API executor for state checks and setup | Step 4 |
+| The demo's executor results unverified (ledger rows `verified: false`); Verifier, Reporter and the handoff | Step 5, Z8-Z11 |
+| Recordings and Maestro screenshots unmasked; screenshots without a tree | Step 5, Z3 and Z7 |
+| claude.ai connectors listed by `doctor`; an end-to-end fixture test of an iOS order with simulator and phone targets | Step 5 |
+| Step 0 review after the Claude Code 2.1.333 self-update; the tester's three open decisions of step 3 | 2026-12-01 (A. Claude Code) |
+| Tool updates of 2026-11-29 and of 2026-12-02 (agent-device, testomatio-mcp) | 2026-11-29; 0.4.1 |
+| The requirements eval's ambiguity check below its baseline | 0.5.8 analysis, row of 2026-12-03 |
+| The first project's passive-check hypothesis (a token inside a logged URL) and its iOS P0 row blocked by a missing fresh session token | Project items: the first project's decision log |

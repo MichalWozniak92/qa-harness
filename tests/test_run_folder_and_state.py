@@ -100,6 +100,45 @@ def test_the_close_step_closes_the_run_and_its_consents(run_dir, deployed):
     assert state.load(run_dir, "run.json", deployed)["status"] == "closed"
     assert not guards.consented(deployed, "testomatio-publish")  # a closed run's consents no longer count
     assert run_folder.create_run(deployed, "QAT-123") != run_dir  # the next run of the ticket can start
+    state.set_status(run_dir, "active", deployed)  # the tester reopens it: other steps change, the run stays open
+    state.set_step(run_dir, "maintain", "done", root=deployed)
+    assert state.load(run_dir, "run.json", deployed)["status"] == "active"
+
+
+def test_a_run_without_a_close_step_closes_when_every_step_is_done_or_skipped(deployed):
+    # 0.5.8: discovery runs never closed, so their consents kept counting for the guard
+    from scripts import guards
+    run = run_folder.create_run(deployed, mode="discovery")
+    state.add_consent(run, "static-analysis-refresh", "code map", "Tester", root=deployed)
+    steps = [s["id"] for s in state.load(run, "run.json", deployed)["steps"]]
+    for step in steps[:-1]:
+        state.set_step(run, step, "skipped" if step == "integrations" else "done", root=deployed)
+    state.set_step(run, steps[-1], "failed", root=deployed)
+    assert state.load(run, "run.json", deployed)["status"] == "active"  # a failed step waits for the tester
+    assert guards.consented(deployed, "static-analysis-refresh")
+    state.set_step(run, steps[-1], "done", root=deployed)
+    assert state.load(run, "run.json", deployed)["status"] == "closed"
+    assert not guards.consented(deployed, "static-analysis-refresh")
+    review = run_folder.create_run(deployed, "QAT-9", mode="review")
+    for step in ["scope", "requirements_review"]:
+        state.set_step(review, step, "done", root=deployed)
+    assert state.load(review, "run.json", deployed)["status"] == "active"
+    state.set_step(review, "registry", "skipped", root=deployed)
+    assert state.load(review, "run.json", deployed)["status"] == "closed"
+
+
+def test_a_refresh_discovery_run_starts_with_the_unused_steps_skipped(deployed):
+    run_dir = run_folder.create_run(deployed, mode="discovery", refresh=True)
+    steps = {s["id"]: s for s in state.load(run_dir, "run.json", deployed)["steps"]}
+    skipped = read_json(deployed / "config/run-steps.json")["refresh_skipped"]
+    assert skipped and all(steps[s]["status"] == "skipped" and "--refresh" in steps[s]["note"] for s in skipped)
+    assert all(steps[s]["finished_at"] for s in skipped)
+    assert {s for s, v in steps.items() if v["status"] == "pending"} == set(steps) - set(skipped)
+    for step in set(steps) - set(skipped):
+        state.set_step(run_dir, step, "done", root=deployed)
+    assert state.load(run_dir, "run.json", deployed)["status"] == "closed"
+    with pytest.raises(HarnessError, match="discovery"):
+        run_folder.create_run(deployed, "QAT-1", refresh=True)
 
 
 def test_external_writes_are_planned_before_they_run(run_dir, deployed):

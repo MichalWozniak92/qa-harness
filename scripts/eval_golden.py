@@ -44,6 +44,7 @@ if __package__ in (None, ""):
 
 from scripts import claude_print, judge as judge_mod, profile as profile_mod, qa_db  # noqa: E402
 from scripts.common import ROOT, HarnessError, iso, now_utc, read_json, sha256_text, write_json_atomic  # noqa: E402
+from scripts.docs_ingest import citation_text  # noqa: E402
 from scripts.jsonschema_lite import validate  # noqa: E402
 
 GOLDEN = "evals/golden"
@@ -458,7 +459,7 @@ def parse_review(text: str, corpus: str) -> Parsed:
         parsed.format_errors.append("the table has no rows")
     if len(findings) > MAX_FINDINGS:
         parsed.format_errors.append(f"{len(findings)} findings; at most {MAX_FINDINGS}")
-    haystack = normalise(corpus)
+    haystack = citation_text(corpus)  # the merge's own comparison (docs_ingest.find_quote)
     for number, row in enumerate(rows, 1):
         if len(row) != len(REVIEW_COLUMNS):
             parsed.format_errors.append(f"row {number} has {len(row)} cells, expected {len(REVIEW_COLUMNS)}")
@@ -467,7 +468,7 @@ def parse_review(text: str, corpus: str) -> Parsed:
         if not quotes:
             parsed.citation_errors.append(f"finding {number}: no quote in double quotes")
         for quote in quotes:
-            if normalise(quote) not in haystack:
+            if citation_text(quote) not in haystack:
                 parsed.citation_errors.append(f"finding {number}: quote not found verbatim in the inputs: {quote[:80]!r}")
     parsed.items = len(findings)
     parsed.search_text = "\n".join(" | ".join(c for i, c in enumerate(row) if i != 2) for row in findings)

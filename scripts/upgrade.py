@@ -4,10 +4,16 @@ Steps: clean working tree, fetch the template remote, refuse when the template c
 (a template error), merge without committing, apply pending profile migrations, run the harness tests
 and doctor --versions, then commit; any failure aborts the merge and leaves the clone as it was.
 A major version change needs the tester's consent (--allow-major).
+
+Migrations and checks run in a new process from the merged code (`qa.py upgrade --after-merge`, 0.5.8): the
+process that merged still holds the old modules, so a change to the checks would otherwise apply only one upgrade
+later (the first upgrade to 0.5.7 ran the suite serially with coverage). `--after-merge` is a stable interface
+between versions: an older harness calls it on newer code.
 """
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -76,6 +82,37 @@ def default_checks(root: Path, runner=subprocess.run) -> list[list[str]]:
             [sys.executable, "qa.py", "doctor", "--versions"]]
 
 
+AFTER_MERGE = ["qa.py", "upgrade", "--after-merge"]
+
+
+def run_checks(root: Path, checks: list[list[str]]) -> None:
+    for command in checks:
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        if result.returncode != 0:
+            tail = (result.stdout + result.stderr).strip().splitlines()[-15:]
+            raise HarnessError(f"Check failed after the upgrade: {' '.join(command)}\n" + "\n".join(tail))
+
+
+def after_merge(root: Path = ROOT) -> dict:
+    """The merged code's own migrations and checks; `qa.py upgrade --after-merge` runs it in a new process."""
+    migrations = apply_migrations(root)
+    checks = default_checks(root)
+    run_checks(root, checks)
+    return {"migrations": migrations, "checks": [" ".join(c[1:]) for c in checks]}
+
+
+def after_merge_in_new_process(root: Path, python: str = sys.executable) -> dict:
+    proc = subprocess.run([python, *AFTER_MERGE], cwd=root, capture_output=True, text=True)
+    lines = (proc.stdout + proc.stderr).strip().splitlines()
+    if proc.returncode != 0:
+        raise HarnessError("Check failed after the upgrade (merged code, qa.py upgrade --after-merge):\n"
+                           + "\n".join(lines[-15:]))
+    try:
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError):
+        raise HarnessError("qa.py upgrade --after-merge printed no result:\n" + "\n".join(lines[-15:])) from None
+
+
 def upgrade(root: Path = ROOT, allow_major: bool = False, checks: list[list[str]] | None = None,
             remote: str | None = None, branch: str | None = None) -> dict:
     """Merge core changes from the template remote. `remote`/`branch` override the profile for one run, e.g. a
@@ -113,14 +150,16 @@ def upgrade(root: Path = ROOT, allow_major: bool = False, checks: list[list[str]
         raise HarnessError("Merge conflict in core files (a core file was changed in the project); upgrade aborted. "
                            "Send the project change to the template as a pull request first.")
     try:
-        migrations = apply_migrations(root)
-        for command in (checks if checks is not None else default_checks(root)):
-            result = subprocess.run(command, cwd=root, capture_output=True, text=True)
-            if result.returncode != 0:
-                tail = (result.stdout + result.stderr).strip().splitlines()[-15:]
-                raise HarnessError(f"Check failed after the upgrade: {' '.join(command)}\n" + "\n".join(tail))
+        if checks is None:
+            migrations = after_merge_in_new_process(root)["migrations"]
+        else:  # tests inject their checks; the migrations then run in this process
+            migrations = apply_migrations(root)
+            run_checks(root, checks)
+        if migrations:
+            git(root, "add", profile_mod.PROJECT)  # the migrated profile belongs to the upgrade commit
     except Exception:
         git(root, "merge", "--abort", check=False)
+        git(root, "checkout", "HEAD", "--", profile_mod.PROJECT, check=False)  # a migration's edit; the tree was clean
         raise
     git(root, "commit", "-q", "-m", f"chore: upgrade harness core {old_version} -> {new_version}")
     return {"status": "upgraded", "from": old_version, "to": new_version, "changed": changed, "migrations": migrations}

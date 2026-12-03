@@ -4,6 +4,29 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.8 (2026-12-03, after build step 5: harness gaps from real tickets)
+
+- Runs of a kind without a close step (discovery, review, static) close when every step is done or skipped, so their
+  consents stop counting for the guard; a failed step keeps the run open for the tester. `python3 qa.py start --mode
+  discovery --refresh` (`/qa-init --refresh`) creates the steps a refresh never uses (stage, data policy,
+  integrations) as skipped, and the skill names which refresh steps mark the rest done or skipped.
+- `qa.py upgrade` runs the migrations and checks in a new process from the merged code (`qa.py upgrade
+  --after-merge`, a stable interface between versions): before, the process that merged ran its old checks, so the
+  first upgrade to 0.5.7 ran the suite serially with coverage (9 minutes instead of about 3). The first upgrade that
+  benefits is the one after 0.5.8. A migrated profile is now part of the upgrade commit and restored when the upgrade
+  aborts.
+- Core drift warning: `doctor` and the superagent's session start list core files (`config/core-paths.txt`) that
+  differ from the template commit of the last upgrade (committed, uncommitted or new), with the hint to move them to
+  the template; during an upgrade's checks the template commit being merged is the reference. CLAUDE.md rule 17.
+- Tests close what they open: sqlite connections in two tests, `HTTPError` responses in the API, Jira, Postman and
+  environment check clients, the herdr event socket after a read error, the pipe of `secrets_exec` and the stdout of
+  an MCP server whose reader has finished; no `ResourceWarning` under `python -X dev`.
+- The golden eval's citation check compares quotes as the merge does (`docs_ingest.citation_text`: typography,
+  list markers, table pipes and `**` normalised): before, it compared whitespace only and refused a quote of a bold
+  Given/When/Then that the merge accepts, so the eval's citation rate read 10 of 15 where the merge's comparison gives
+  14 of 15. Rescore stored results with `python3 qa.py eval rescore` (no model call).
+- The template decision log keeps one current list of open items instead of one table per build step.
+
 ## 0.5.7 (2026-12-03, after build step 5: project knowledge)
 
 - `python3 qa.py app-repo sync <run>`: before Requirements reads code the harness fetches the application repository and
