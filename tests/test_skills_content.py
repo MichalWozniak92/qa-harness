@@ -99,7 +99,10 @@ def test_techniques_reference_marks_both_sources():
         assert technique in text, technique
 
 
-def test_requirements_proposal_example_is_valid():
+def test_requirements_proposal_example_is_valid(monkeypatch):
+    from scripts import validate_citations
+    # the example's code citation is fictional: a deployment's application repository must not be asked for it
+    monkeypatch.setattr(validate_citations, "default_app_repo", lambda root: None)
     proposal = json.loads(json_blocks(SKILL_DIR / "qa-requirements-review/references/output-templates.md")[0])
     assert validate(proposal, read_json(REPO / "config/proposal.schema.json")) == []
     assert proposal["kind"] == "requirements" and proposal["role"] == "requirements"
