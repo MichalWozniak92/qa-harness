@@ -31,8 +31,8 @@ tags: SHOP-12, automation:none, regression, suite:pr
 - **Assertion scope:** ui+state
 - **State check:** API executor: GET /cart/{id} returns exactly one discount line with code SAVE10 and total 26.97 EUR
 - **Automation:** none
-- **Setup:** API: create a cart with 3 x Mug (9.99 EUR) for buyer.alpha@example.com; open deep link shop://cart
-- **Preconditions:** Account buyer.alpha@example.com (customer); flag new_checkout on
+- **Setup:** Cart of buyer.alpha@example.com with 3 x Mug (9.99 EUR) open
+- **Preconditions:** Flag new_checkout on
 - **Data:** Code SAVE10 from generator discount-codes, seed 4711
 - **Computed from:** SHOP-12-AC1
 
@@ -54,10 +54,22 @@ The total shows 26.97 EUR (computed from SHOP-12-AC1) and the line 'Discount SAV
 - Field lines use exactly the labels above (`- **Label:** value`), in that order; leave a line out when it
   does not apply; an assumption-based case adds `- **ASSUMPTION:** yes`.
 - Partial automation adds `- **Automation ref:** <flow path>` and names the continuation step in the plan.
+- Title: the behaviour under test, never its data values or states ("Saved choices load after reopening
+  Settings", not "... (Order updates on, Promotions off)"); the values go into the expected result.
+- Setup and Preconditions: what the tester needs to start, in at most two short sentences each: the named test
+  account, the start values, the screen to start on. How the executor gets there (debug menu, proxy, API
+  fallback, platform differences, code map and question references) goes into the plan's `execution_notes`,
+  which reaches the executor's order but never the case file or testomat.io.
 - Steps: numbered, one action each, data written out, no case IDs inside steps; the first step starts
-  where the tested path starts (everything before it is Setup, rule 49).
+  where the tested path starts (everything before it is Setup, rule 49). Something the case expects to see (an
+  error message) is the expected result, never a step; restoring the start state is not a step (it belongs to
+  the batch cleanup); no wait with a duration that no requirement gives ("wait until the toggles show values").
+- A behaviour that is the same for every option of a group is one case: the steps say "any toggle in the
+  Notifications section" and the plan's `any_of` lists the options; each run's order picks one at random. A
+  separate case that changes all options together is allowed; one case per option is a duplicate.
 - Expected result: from the registry, values computed by the script marked "computed from <REQ-ID>";
-  UI texts in single quotes.
+  UI texts in single quotes; one to three short sentences of what the tester observes (what is not asserted
+  stays out of it).
 - The last line is always the explicit `**Pass:** ... **Fail:** ...` line.
 - The same content goes into the case in the plan proposal; the draft and the plan never disagree.
 - Run `python3 qa.py validate testcases <run>` after writing (gate 14).

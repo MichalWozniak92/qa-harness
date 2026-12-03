@@ -8,16 +8,18 @@ Judge only what the artifact says; never reward length.
 
 - 1: Steps are missing, out of order or cannot be followed (a step needs a state no earlier step creates).
 - 3: Steps can be followed, but one step mixes several actions, the order needs guessing, or a step or wait is
-  not needed for the check (a wait longer than the behaviour needs, restoring a state the check does not use).
+  not needed for the check (a wait with a duration no requirement gives, restoring the start state as a step, an
+  expected observation such as an error message written as a step).
 - 5: One action per step, in an order that reaches the tested state directly (shortest path to the state), with
-  no step or wait the check does not need.
+  no step or wait the check does not need; observations are in the expected result, never in the steps.
 
 ## single_goal: One goal
 
 - 1: The case checks several unrelated behaviours; a failure would not say what broke.
 - 3: One main goal plus a side check that belongs in another case.
-- 5: Exactly one behaviour is checked; the title names it. Variants of the same behaviour (for example each
-  option switched on in turn) listed as data variants in one case count as one goal.
+- 5: Exactly one behaviour is checked with one trigger; the title names it. An option group that behaves the same
+  written as "any toggle" (one picked per run) or data variants of one case count as one goal; two triggers
+  (signing out and in, leaving and reopening a screen) are two goals.
 
 ## observable_result: Observable expected result with a basis
 
@@ -38,10 +40,12 @@ Judge only what the artifact says; never reward length.
 ## readability: Readability
 
 - 1: Hard to follow: jargon, long sentences, mixed languages or unexplained abbreviations.
-- 3: Readable with effort: some long or ambiguous sentences, or an expected result longer than about three
-  short sentences (a narrative of everything that should not happen).
-- 5: Short plain sentences a new tester can execute without asking; the expected result fits in one to three
-  short sentences with exact values.
+- 3: Readable with effort: some long or ambiguous sentences, an expected result longer than about three short
+  sentences (a narrative of everything that should not happen), setup or preconditions longer than two short
+  sentences or carrying document, code map or question references, or data values in the title.
+- 5: Short plain sentences a new tester can execute without asking; setup and preconditions in a sentence or two
+  each; the title names the behaviour without values; the expected result fits in one to three short sentences
+  with exact values.
 
 ```json
 {"rubric": "test-case", "criteria": [

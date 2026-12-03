@@ -114,12 +114,20 @@ cases by priority and origin, estimate against the time box, cut cases, ASSUMPTI
   addressee in `docs/process-map.md`, added to `clarification-questions.md` under "From the Planner"
   (rules 11 and 19).
 - Steps hold one action each with data written out; every case ends with an explicit Pass and Fail line.
-- One case per behaviour: options of the same behaviour (each toggle switched on, each payment type) are data
-  variants in one case, with a variants table; a separate case only when the steps or the expected behaviour
-  differ (tester, step 2: a case per toggle was too granular). A case may name several AC in its basis.
-- The expected result fits in one to three short sentences with exact values; no step, wait or restore the
-  check does not need; the test account is named. Check a starting state against the code map before using
-  it (an error screen that the earlier tab already loaded data for cannot appear).
+- One case per behaviour. When every option of a group behaves the same (each toggle saves its new state, each
+  toggle fails offline the same way), the steps say "any toggle in the Notifications section" and `any_of`
+  lists the options; each run's order picks one at random. A separate case may change all options together; a
+  variants table only when each option has its own expected value. A different trigger is a different case
+  (signing out and in vs leaving and reopening the screen). A case may name several AC in its basis (tester,
+  steps 2 and 5).
+- Short for the tester (step 5 calibration): the title names the behaviour, never values or states; setup and
+  preconditions in at most two short sentences each (named account, start values, start screen), executor
+  details in `execution_notes`; the expected result in one to three short sentences with exact values.
+- Steps are actions only: an expected observation is the expected result, a restore of the start state belongs
+  to the cleanup, and a wait needs a duration from a requirement or a visible condition ("until the toggles
+  show values"), never an invented one. Check a starting state against the code map before using it: an entry
+  point that needs the network (Settings on the Account tab) is opened before the network goes off, and an
+  error screen that the earlier tab already loaded data for cannot appear.
 - A changed expected result of an existing case without a registry change is marked for the tester's
   decision in the summary (rule 63).
 - Accounts by full identifier from the test account registry, never passwords.

@@ -163,6 +163,8 @@ def test_calibrate_good_verdict_writes_the_record_and_decision_row(root):
     assert row.startswith("| 2026-11-30 | Rubric `test-case` calibrated") and "verdict good" in row and "| 2027-02-28 |" in row
     assert "Opus" not in row and "claude-sonnet-5-5" in (root / "docs/token-log.md").read_text()
     assert judge.load_calibration(root)["test-case"]["per_criterion"]["readability"]["pairs"] == 10
+    per_item = judge.load_calibration(root)["test-case"]["per_item"]  # step 5: disagreements are read item by item
+    assert len(per_item) == 10 and per_item[0]["tester"] == per_item[0]["judge"] == tester[0]["scores"]
 
 
 def test_calibrate_weak_verdict_proposes_rubric_fix_or_opus(root):

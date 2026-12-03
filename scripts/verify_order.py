@@ -51,7 +51,8 @@ def _prepare_images(run_dir: Path, scenario: dict, check: dict, runner) -> tuple
     return prepared, failed
 
 
-def _row_block(run_dir: Path, scenario: dict, case: dict, check: dict, images: tuple[list[str], list[str]] = ([], [])) -> list[str]:
+def _row_block(run_dir: Path, scenario: dict, case: dict, check: dict, images: tuple[list[str], list[str]] = ([], []),
+               run_id: str = "") -> list[str]:
     key = f"{scenario['id']} {scenario['platform']}"
     lines = [f"### {key}: {scenario.get('title', case.get('title', ''))}", "",
              f"- Priority {case.get('priority', '?')}, {scenario.get('classification', case.get('classification'))}, basis "
@@ -59,6 +60,10 @@ def _row_block(run_dir: Path, scenario: dict, case: dict, check: dict, images: t
              f"- Expected (oracle, rule 58): {case.get('expected') or scenario.get('expected', '')}"]
     if case.get("state_check"):
         lines.append(f"- State check planned: {case['state_check']}")
+    if case.get("any_of"):
+        from scripts import exec_queue
+        pick = exec_queue.any_pick(run_id, case, scenario["platform"])
+        lines.append(f"- Any {pick['name']}: the order named **{pick['option']}** for this run")
     timing = scenario.get("timing") or {}
     lines.append(f"- Executor claim: {scenario['status']}{'/' + scenario['subtype'] if scenario.get('subtype') else ''} by "
                  f"{scenario.get('executed_by')} on build {scenario.get('build', '?')}, attempts {timing.get('attempts', '?')}, "
@@ -124,7 +129,7 @@ def build(run_dir: Path, root: Path = ROOT, only: set[tuple[str, str]] | None = 
         key = (scenario["id"], scenario["platform"])
         images = _prepare_images(run_dir, scenario, checks.get(key, {}), runner)
         prepared += len(images[0])
-        lines += _row_block(run_dir, scenario, cases.get(scenario["id"], {}), checks.get(key, {}), images)
+        lines += _row_block(run_dir, scenario, cases.get(scenario["id"], {}), checks.get(key, {}), images, run["run_id"])
     lines += ["## Outputs", "",
               f"- `{proposal}`: kind `status`, role `verifier`, one update per row above (config/proposal.schema.json).",
               "- `requests/<name>.json` (config/request.schema.json): `exec-api` for an independent end-state check of a P0 "

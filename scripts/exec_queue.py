@@ -195,6 +195,17 @@ def queue_cleanup(run_dir: Path, platform: str, root: Path = ROOT, note: str | N
     return batch
 
 
+def any_pick(run_id: str, case: dict, platform: str) -> dict | None:
+    """The option of an `any_of` case for this run and platform: random across runs, the same for every order of one
+    run (tester, step 5: the same behaviour for every toggle is one case, a different toggle each time)."""
+    group = case.get("any_of")
+    if not group:
+        return None
+    import random
+    option = random.Random(f"{run_id}:{case['id']}:{platform}").choice(group["options"])
+    return {"name": group["name"], "option": option, "options": list(group["options"])}
+
+
 def setup_targets(run_dir: Path, session: dict, platform: str, targets: set[str]) -> list[str]:
     """Targets of a batch (phone, simulator) that the run has not set up yet, from the device session's own records: the
     baseline boot of the target since the reservation, stay-awake on (Android phone) and the executor's proxy set (phone).
@@ -376,7 +387,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
             "expected": case["expected"], "assertion_scope": case["assertion_scope"], "state_check": case.get("state_check"),
             "basis": case["basis"], "critical": _critical(case, data), "steps_hash": execution_ledger.steps_hash(case),
             "estimate_minutes": case.get("estimate_minutes"), "target": target,
-            "account": account_of(run, case, batch["platform"]), "api_setup": "setup" in api_work(case)})
+            "account": account_of(run, case, batch["platform"]), "api_setup": "setup" in api_work(case),
+            "execution_notes": case.get("execution_notes"), "any_pick": any_pick(run["run_id"], case, batch["platform"])})
     is_cleanup = batch.get("kind") == "cleanup"
     items = cleanup_items(run_dir, run, session, batch["platform"], root) if is_cleanup else None
     previous = previous_result(run, batch)
@@ -478,9 +490,14 @@ def render_order(order: dict) -> str:
             lines.append(f"- State check (rule 59): right after the UI step run `python3 qa.py api check {run} --case {case['id']} "
                          f"--platform {order['platform']} --ui-step-at <the case's start time>` and add its JUnit and record to "
                          "the evidence; a failed check is the case's FAIL, a BLOCKED check leaves the PASS covering the UI only.")
-        for label, key in (("Setup", "setup"), ("Preconditions", "preconditions"), ("Data", "data")):
+        for label, key in (("Setup", "setup"), ("Preconditions", "preconditions"), ("Data", "data"),
+                           ("Execution notes", "execution_notes")):
             if case.get(key):
                 lines.append(f"- {label}: {case[key]}")
+        if case.get("any_pick"):
+            pick = case["any_pick"]
+            lines.append(f"- Any {pick['name']}: use **{pick['option']}** in this run (picked at random from "
+                         f"{', '.join(pick['options'])}); name it in `observed`.")
         if case.get("api_setup") and order["executor"] == "exec-manual":
             proxy = order.get("proxy") or {}
             lines.append("- API setup: press `a` in the exec-manual pane before step 1 (it runs `python3 qa.py api setup` for "

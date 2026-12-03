@@ -71,8 +71,9 @@ even though the schema allows leaving them out: gate 14 and rule 16 need them.
         "automation_candidate": false,
         "batch": 1,
         "assumption": false,
-        "setup": "API: create a cart with 3 x Mug (9.99 EUR) for buyer.alpha@example.com; open deep link shop://cart",
-        "preconditions": "Account buyer.alpha@example.com (customer); flag new_checkout on",
+        "setup": "Cart of buyer.alpha@example.com with 3 x Mug (9.99 EUR) open",
+        "preconditions": "Flag new_checkout on",
+        "execution_notes": "API: create the cart (POST /carts for the account), then open deep link shop://cart",
         "data": "Code SAVE10 from generator discount-codes, seed 4711",
         "steps": [
           "Tap the discount code field",

@@ -57,6 +57,8 @@ expectation (rule 63).
    - **Where.** A case marked "on the **simulator**" runs there: Maestro picks the simulator by itself, your agent-device
      commands use the simulator session, and evidence and conditions take `--target simulator`. Every other case runs
      on the phone. A case with an `agent_reason` was moved from automation to you; say so in `observed`.
+   - **Any option.** When the order says "Any <name>: use **X** in this run", every "any <name>" in the steps means
+     X; name X in `observed`. The case's "Execution notes" say how to reach the start state.
    - **API setup.** When the case's setup has an API step, run `python3 qa.py api setup <run> --case <id> --platform
      <platform>` before step 1; BLOCKED means the case is BLOCKED with the printed unblock.
    - **Device condition.** A condition in the setup (airplane mode, dark mode, text size, rotation, language, slow

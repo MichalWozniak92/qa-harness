@@ -95,6 +95,33 @@ def test_queue_orders_and_validation(exec_run, deployed, reserved):
         exec_queue.write_order(exec_run, "android-b9", deployed)
 
 
+def test_any_of_case_gets_one_random_option_per_run_and_execution_notes_stay_out_of_the_case_file(exec_run, deployed, reserved):
+    """Tester, step 5: a behaviour that is the same for every toggle is one case ("any toggle"), a different toggle
+    each time; executor details are not part of the case the tester reads."""
+    from scripts import testcase_files, verify_order
+    plan = state.load(exec_run, "plan.json", deployed)
+    case = next(c for c in plan["cases"] if c["id"] == "L-aaaa03")
+    options = ["Order updates", "Promotions & offers", "Celebration Reminders"]
+    case.update(any_of={"name": "toggle", "options": options}, execution_notes="debug menu: proxy on before step 1")
+    state.save(exec_run, "plan.json", plan, deployed)
+    exec_queue.build_queue(exec_run, deployed)
+    state.update_batch(exec_run, "android-b1", {"status": "done"}, deployed)
+    order = exec_queue.write_order(exec_run, "android-b2", deployed)
+    pick = next(c for c in order["cases"] if c["id"] == "L-aaaa03")["any_pick"]
+    assert pick["option"] in options and pick == exec_queue.any_pick(exec_run.name, case, "android")
+    md = (exec_run / "orders/exec-android-b2.md").read_text()
+    assert f"Any toggle: use **{pick['option']}** in this run" in md and "Execution notes: debug menu" in md
+    assert validate_orders.check(exec_run, exec_run / "orders/exec-android-b2.md", deployed) == []
+    seen = {exec_queue.any_pick(f"2026120{n}T000000Z-000{n}", case, "android")["option"] for n in range(1, 10)}
+    assert len(seen) > 1  # a different option across runs
+    assert exec_queue.any_pick("r", {"id": "L-x"}, "ios") is None
+    text = testcase_files.render(case)
+    assert "debug menu" not in text and "Execution notes" not in text
+    lines = verify_order._row_block(exec_run, {"id": "L-aaaa03", "platform": "android", "status": "PASS",
+                                               "executed_by": "agent"}, case, {"result": "ok"}, run_id=exec_run.name)
+    assert any(f"the order named **{pick['option']}**" in line for line in lines)
+
+
 def test_order_validator_catches_violations(exec_run, deployed, reserved):
     exec_queue.build_queue(exec_run, deployed)
     exec_queue.write_order(exec_run, "android-b1", deployed)

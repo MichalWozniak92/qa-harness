@@ -221,6 +221,38 @@
           "api_setup": {
             "type": "boolean",
             "description": "The case's setup has an API step: executors run python3 qa.py api setup; the tester presses a in the exec-manual pane"
+          },
+          "execution_notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "any_pick": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "option",
+              "options"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "option": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

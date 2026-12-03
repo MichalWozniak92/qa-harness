@@ -341,6 +341,34 @@
               "minLength": 1
             },
             "description": "Visible texts or identifiers the expected result asserts; validate_evidence.py looks for them in the accessibility tree (gate 27)"
+          },
+          "execution_notes": {
+            "type": "string",
+            "description": "How the executor reaches the start state (debug menu, proxy, API fallback, platform differences, code map and question references). In the executor's order, never in the case file or testomat.io."
+          },
+          "any_of": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "options"
+            ],
+            "description": "A behaviour that is the same for every option of a group: the steps say 'any <name>' and each run's order picks one option at random.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 2,
+                "uniqueItems": true
+              }
+            }
           }
         },
         "if": {

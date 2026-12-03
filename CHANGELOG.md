@@ -4,6 +4,16 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.4 (2026-12-03, build step 5: test case conventions from rubric calibration round 2)
+
+- Plan cases may carry `any_of` (a behaviour that is the same for every option of a group: the steps say "any
+  toggle", each run's order picks one option at random and the Verifier's order names it) and `execution_notes`
+  (how the executor reaches the start state; in the order, never in the case file or testomat.io).
+- Planner skill and case format: titles without values, setup and preconditions in at most two short sentences,
+  expected results in one to three, observations, restores and invented waits never as steps, two triggers are two
+  cases, an entry point that needs the network is opened before going offline.
+- Test-case rubric levels name these faults; `judge.py calibrate` keeps the judge's scores per item.
+
 ## 0.5.3 (2026-12-02, build step 5: daily summary language)
 
 - Profile key `daily_language` (null: `artifact_language`): the daily summary is for the tester and may be in their
