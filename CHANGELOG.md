@@ -4,6 +4,24 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.7 (2026-12-03, after build step 5: project knowledge)
+
+- `python3 qa.py app-repo sync <run>`: before Requirements reads code the harness fetches the application repository and
+  pulls its branch fast-forward only; the commit the roles read, the pulled commits, local changes, the code map's
+  distance and the areas changed since go to `<run>/app-code.json`. A pull git refuses (local commits on both sides,
+  local changes in the way, detached HEAD, no upstream, failed fetch) stops for the tester. `app-repo changed` lists the
+  changed files of given areas for the orders; `provenance` compares the build's commit with the code read (same, code
+  newer, not on the branch, missing); `doctor` warns when the code map is 20 commits or more behind.
+- Rule 58, reference behaviour: when an accepted requirement names an existing behaviour as its model ("the same as on
+  X"), Requirements reads it from the code and proposes derived requirements with `reference` (the referring ID and code
+  citations, checked at the merge) instead of a question per state; a question only when the code does not settle it.
+- App knowledge: `docs/app-knowledge.json` (view `docs/app-knowledge.md`) with facts about using the app per area,
+  accepted by the tester. Executors propose `knowledge[]` in their results (copied to the run's
+  `knowledge-proposals.json` at the merge), the superagent proposes what the tester explains, discovery seeds it from the
+  tester's notes; `python3 qa.py knowledge list|propose|propose-file|pending|accept|retire`. Executor orders carry the
+  entries of their cases' areas under Device; Requirements and Planner orders name them.
+- CLAUDE.md imports the `project-context` skill, so every superagent session starts with it.
+
 ## 0.5.6 (2026-12-03, after build step 5: no permission clicks for harness commands)
 
 - `python3 qa.py ...` runs without a permission prompt, the tester's decisions included (consent, plan acceptance,

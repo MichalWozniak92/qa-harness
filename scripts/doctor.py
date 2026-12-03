@@ -306,6 +306,24 @@ def check_proxy(home: Path = HOME) -> list:
     return [("OK" if mode == 0o600 else "FAIL", "Proxyman MCP handshake", f"mode {oct(mode)} (expected 0o600, step 0 D5)")]
 
 
+def check_code_map(root: Path, runner=subprocess.run) -> list:
+    """The code map against the checked-out application code, without a fetch (decision 2026-12-03)."""
+    from scripts import app_repo
+    try:
+        state = app_repo.status(root, runner)
+    except HarnessError:
+        return []
+    if not state.get("commit"):
+        return [("WARN", "code map", state.get("note", "no code map"))]
+    behind = state.get("commits_behind")
+    if behind is None:
+        return [("WARN", "code map", state.get("note", "its commit cannot be compared"))]
+    if behind >= app_repo.STALE_MAP_COMMITS:
+        areas = ", ".join(list(state.get("changed_areas") or {})[:5])
+        return [("WARN", "code map", f"{behind} commits behind the application code ({areas}): run /qa-init --refresh")]
+    return [("OK", "code map", f"{behind} commits behind the application code")]
+
+
 def check_credentials(data: dict, runner=subprocess.run) -> list:
     suffixes = sorted({s for c in data.get("test_commands", []) for s in c.get("secrets", {}).values()}
                       | {p["keychain_service"] for p in data.get("provenance_sources", []) if p.get("keychain_service")})
@@ -338,7 +356,7 @@ def run(root: Path = ROOT, versions_only: bool = False) -> list:
     if "proxy" in modules:
         results += check_proxy()
     if data:
-        results += check_credentials(data)
+        results += check_credentials(data) + check_code_map(root)
     return results
 
 

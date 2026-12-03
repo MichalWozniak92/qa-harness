@@ -19,8 +19,10 @@ from scripts.common import ROOT, iso, read_json, write_json_atomic
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
 AGENT_TOOLS = {"Agent", "Task"}
-STATE_NAMES = {"run.json", "plan.json", "run-results.json", "created-records.jsonl", "risk-acceptance.json"}
-PROJECT_STATE = [re.compile(r"^requirements/[^/]+\.json$"), re.compile(r"^ledger/executions\.jsonl$")]
+STATE_NAMES = {"run.json", "plan.json", "run-results.json", "created-records.jsonl", "risk-acceptance.json",
+               "knowledge-proposals.json"}
+PROJECT_STATE = [re.compile(r"^requirements/[^/]+\.json$"), re.compile(r"^ledger/executions\.jsonl$"),
+                 re.compile(r"^docs/app-knowledge\.(json|md)$")]
 PROTECTED_PATHS = (".claude/settings.json", ".claude/settings.local.json", ".claude/hooks/", "scripts/guards.py",
                    "scripts/keychain.py", "scripts/secrets_exec.py", "config/roles.json", "config/core-paths.txt", ".githooks/")
 EXTERNAL_HOSTS = re.compile(r"(atlassian\.net|api\.atlassian\.com|testomat\.io|getpostman\.com|postman\.com|postman\.co)\b", re.I)
@@ -211,8 +213,8 @@ def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None, role: 
         if tool not in WRITE_TOOLS or relpath is None:
             continue
         if is_state_file(relpath):
-            return deny(f"{relpath} is a state file: change it only with python3 qa.py state (rule 61). "
-                        "Write a proposal in proposals/ or a result in results/ instead.")
+            return deny(f"{relpath} is a state file: change it only with python3 qa.py state, app knowledge with python3 qa.py "
+                        "knowledge (rule 61). Write a proposal in proposals/ or a result in results/ instead.")
         if relpath.startswith(".claude/agents/"):
             name = Path(relpath).stem
             if not consented(root, f"agent-definition:{name}"):
@@ -271,8 +273,9 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
             return deny("Jira, testomat.io and Postman are reached only through harness wrappers (brief section 4).")
         if WRITE_HINT.search(command):
             if any(re.search(rf"(^|[/\s'\"]){re.escape(name)}\b", command) for name in STATE_NAMES) or \
-                    re.search(r"(^|[\s'\"])(requirements/[^\s]+\.json|ledger/executions\.jsonl)", command):
-                return deny("State files change only through python3 qa.py state (rule 61).")
+                    re.search(r"(^|[\s'\"])(requirements/[^\s]+\.json|ledger/executions\.jsonl|docs/app-knowledge\.json)", command):
+                return deny("State files change only through python3 qa.py state, app knowledge through python3 qa.py "
+                            "knowledge (rule 61).")
             if ".claude/agents" in command:
                 return deny("Writing in .claude/agents/ needs consent and goes through the Write tool (rule 43).")
             if any(p.rstrip("/") in command for p in PROTECTED_PATHS):

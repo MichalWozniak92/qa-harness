@@ -28,8 +28,9 @@ the devices back in their state before the run and the panes closed (gate 12).
 
 ## Sources
 `config/project.json` (through `docs/project-profile.md`), `source/ticket.md` from `python3 qa.py jira fetch`,
-`docs/code-map.md`, the `project-context` skill, `docs/process-map.md`, `config/areas.json`, counts from
-`python3 qa.py stats`, existing cases in `testcases/`, role outputs in the run folder.
+`docs/code-map.md`, the `project-context` skill (imported by CLAUDE.md), `docs/app-knowledge.md`, `docs/process-map.md`,
+`config/areas.json`, `<run>/app-code.json` (the application code the roles read), counts from `python3 qa.py stats`,
+existing cases in `testcases/`, role outputs in the run folder.
 
 ## Source hierarchy
 The tester's current instruction, then project rules, then the profile, then skill defaults (rule 1).
@@ -48,6 +49,11 @@ For expected results only the requirements registry (rule 58).
 2. **Preparation (in parallel where independent, rule 38).**
    - `python3 qa.py preflight --sync` (gate 1): record failures as limitations, do not stop unless Jira fails.
    - `python3 qa.py jira fetch <run>`: `source/ticket.md` plus the raw JSON size saving in `run.json`.
+   - `python3 qa.py app-repo sync <run>` before any role reads code (decision 2026-12-03): fetch and a fast-forward
+     pull of the application's branch, recorded in `app-code.json`. Exit 3 (pull refused, detached HEAD, no
+     upstream, fetch failed): tell the tester the reason it prints and wait until they bring the repository up to
+     date, then sync again; never read code the ticket's change may be missing from. When the code map is behind,
+     `python3 qa.py app-repo changed <run> --area <a>` lists the changed files of the ticket's areas.
    - `python3 qa.py enrich` for changed defects (budget `enrich_budget_usd`; skip when not set).
    - Boards: a Miro or Lucid link in the ticket is read once through its read-only MCP server; when the server is not
      available (no authentication, or the organization has not approved the connector) ask the tester for a PDF export
@@ -56,7 +62,8 @@ For expected results only the requirements registry (rule 58).
      module is on, ask the tester to export the linked frames as PNG into `<run>/design/figma/` and wait; name the
      files in the Requirements and Planner orders. Only when the tester declines is "no design" a limitation (the
      tester's View seat allows a few Figma MCP calls a month, so exports are the normal path).
-   - Requirements: write `orders/requirements-1.md` (template in `references/order-template.md`) and start the
+   - Requirements: write `orders/requirements-1.md` (template in `references/order-template.md`; inputs include
+     `<run>/app-code.json`, the changed files of the ticket's areas and `docs/app-knowledge.md`) and start the
      `requirements` subagent. Then `python3 qa.py validate citations <run>/requirements-review.md --run <run>` and
      `python3 qa.py state merge <run> proposals/requirements-<KEY>.json` (pending until gate 4).
    - Full level (payments, data migrations, processing of personal data, user roles and access rights): with the
@@ -84,7 +91,9 @@ For expected results only the requirements registry (rule 58).
      `python3 qa.py device reserve <run> --platform <p>` (gate 28 health; a failure stops that platform with its fix;
      iOS with `--simulator` when the plan has cases with automation),
      `python3 qa.py provenance <run> --platform <p>` (gate 2; without CI ask the tester for the build or commit and pass
-     `--commit/--build --by <tester>`), `python3 qa.py envcheck <run> --apply` (gate 31: dependent cases BLOCKED before
+     `--commit/--build --by <tester>`; its `code_read` line compares the build with the code the roles read: `code_newer`
+     or `not_on_branch` is a limitation to tell the tester, `missing` means the build's commit is unknown to the
+     repository even after the fetch), `python3 qa.py envcheck <run> --apply` (gate 31: dependent cases BLOCKED before
      any batch; after the dependency is fixed a re-run lifts its presets, then `python3 qa.py exec plan <run>` again;
      `intercepted` means a debugging proxy on the host, ask the tester to turn off its SSL Proxying), and, with the tester's consent recorded as `qa.py state consent --action device-proxy`, `python3 qa.py
      device proxy set <run> --platform <p>` (gate 5; method `app_debug_menu` and the iPhone's Wi-Fi proxy are set by
@@ -168,6 +177,11 @@ For expected results only the requirements registry (rule 58).
    then the `qa-publish-tests` procedure (`.claude/skills/qa-publish-tests/SKILL.md`): the tester's acceptance, the
    publication and its read-back (gate 20). `python3 qa.py maintenance check <run>` (gate 19) and
    `python3 qa.py state step <run> maintain --status done`.
+   App knowledge (decision 2026-12-03): `python3 qa.py knowledge pending --run <run>` lists what executors proposed in
+   their results and what you proposed from the tester's explanations during the task (`python3 qa.py knowledge propose
+   --run <run> --area <a> --kind <k> --text "..." --source tester`, right when the tester explains how the app works).
+   Show the list in one question; record the answer with `python3 qa.py knowledge accept --run <run> --by "<tester>"
+   (--all | --id P-<n> ...) [--reject P-<n>] [--edit P-<n>=<text>]`. Accepted entries reach the next orders.
 7. **Closure.** The last agent batch of each platform carries the cleanup in its order. When that cleanup is
    incomplete (its carry_over, a result stopped at a limit, `device note` entries still open in the device session),
    before `device release`: `python3 qa.py exec cleanup <run> --platform <p> [--note "..."]`, `python3 qa.py exec order

@@ -90,6 +90,19 @@ Accepted by the tester with the plan (gate 4) or after the review; written only 
        "status": "ASSUMPTION",
        "question": {"text": "Should SHOP-12-AC2 be updated to exclude gift cards, as decided in C3? (yes/no)",
                     "addressee": "AC author (product owner)"},
+       "updated_at": "2026-11-26"},
+      {"id": "SHOP-12-AC4", "version": 1,
+       "text": "Given the code field on the cart When the customer uses it Then it works like the checkout code field",
+       "source": {"quote": "The cart code field works like the checkout one", "location": "source/ticket.md, AC"},
+       "approved_by": {"person": "Product owner (process map)", "link": "https://shop.atlassian.net/browse/SHOP-12"},
+       "status": "accepted", "updated_at": "2026-11-26"},
+      {"id": "SHOP-12-AC6", "version": 1,
+       "text": "Given the code field on the cart When the discount request fails Then the field keeps the code and shows 'Try again', as the checkout code field does",
+       "source": {"quote": "The cart code field works like the checkout one", "location": "source/ticket.md, AC"},
+       "approved_by": {"person": "Product owner (process map)", "link": "https://shop.atlassian.net/browse/SHOP-12"},
+       "status": "accepted",
+       "reference": {"requirement": "SHOP-12-AC4",
+                     "code": ["lib/checkout/code_field.dart:88@4f2a91c (CodeField._onError)"]},
        "updated_at": "2026-11-26"}
     ]
   }
@@ -98,7 +111,9 @@ Accepted by the tester with the plan (gate 4) or after the review; written only 
 
 Rules the payload must meet (the merge refuses it otherwise): ticket IDs are `<KEY>-AC<n>`, document IDs
 `<DOC>-R<n>`; `text` reads Given ... When ... Then; `accepted` needs `approved_by` with person and link;
-`outdated` needs `superseded_by`; `ASSUMPTION` needs `question` with text and addressee; no duplicate IDs.
+`outdated` needs `superseded_by`; `ASSUMPTION` needs `question` with text and addressee; no duplicate IDs; a
+`reference` names an accepted requirement (here AC4, "works like the checkout one") and code citations that resolve
+at the commit in `app-code.json` (rule 58, reference behaviour: a derived requirement, no question).
 Existing IDs from `requirements/<KEY>.json` keep their ID; a changed text gets a status, never a new meaning
 under the old ID.
 

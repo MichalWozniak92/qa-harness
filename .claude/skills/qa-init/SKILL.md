@@ -19,7 +19,8 @@ Discovery may span several sessions: its state is `docs/discovery-state.json` an
 ## Goal
 `config/project.json` with modules and settings, `docs/project-profile.md`, `docs/process-map.md`,
 `docs/data-rules.md`, `docs/roles-matrix.md`, `docs/code-map.md`, `config/areas.json`, `docs/capabilities.md`,
-the `project-context` skill, `.local/db/qa.sqlite` after the first sync and an enrichment checked by the tester on
+the `project-context` skill, `docs/app-knowledge.json` (seeded from the tester's app notes when they have some),
+`.local/db/qa.sqlite` after the first sync and an enrichment checked by the tester on
 10 records, `docs/test-plan/test-plan-v01.pdf`, entries in `docs/decision-log.md`, a clean `python3 qa.py doctor`.
 
 ## Sources
@@ -50,11 +51,17 @@ Rounds of at most 4 questions, each with 2-4 options and your recommendation fir
    `python3 qa.py ingest --input <path> [--hierarchy <file>]`; Miro and Lucid: one MCP read per link, a digest
    written to `<discovery run>/source-digests/<slug>.md`, promoted to `docs/source/`. When the server is not available
    (not authenticated, or the organization has not approved the connector), ask the tester to export the board as PDF
-   and ingest it like any document; record the limitation (decision 2026-12-01).
+   and ingest it like any document; record the limitation (decision 2026-12-01). Ask too for the tester's own notes
+   on using the app (an app skill, a wiki page, a test log): turn each lasting fact (how to reach a screen, how an
+   account signs in, test data, device and environment behaviour, quirks) into a knowledge proposal with its area,
+   leaving out identifiers, device IDs, addresses, coordinates and tool-specific commands; write them to a file and
+   `python3 qa.py knowledge propose-file <file> --source "<the notes>"`; the tester accepts them with
+   `python3 qa.py knowledge accept --by <tester> ...` (decision 2026-12-03).
 6. **Integrations (gate 1)**: `python3 qa.py preflight`; after one Miro or Lucid read record it with
    `python3 qa.py preflight --record lucid=ok`. A provenance source without access gets plan B: the tester states
    the build or commit (`stated_by_tester`).
-7. **Code map**: order the `static-analysis` subagent (discovery mode). Check its outputs, then
+7. **Code map**: `python3 qa.py app-repo sync <discovery run>` first (the branch's latest code, decision 2026-12-03),
+   then order the `static-analysis` subagent (discovery mode) at that commit. Check its outputs, then
    `python3 qa.py state promote <run> code-map`, `areas --by <tester>`, `project-context`,
    `critical-paths --by <tester>`, `env-dependencies --by <tester>`, `test-commands --by <tester>`,
    `localization-findings`. Show critical paths and potential defects to the tester first.
@@ -102,7 +109,9 @@ Short Polish summaries after each step: what is ready, limitations, the next que
 ## Behaviour rules
 Ask, do not assume; record each decision with its source, owner and review date in `docs/decision-log.md`.
 Keep questions closed and grouped; stop and ask when an answer contradicts the repository. `--change` switches
-modules between tasks; `--refresh` re-ingests changed materials and re-runs the code map and area dictionary;
+modules between tasks; `--refresh` re-ingests changed materials and re-runs the code map and area dictionary at the
+branch's latest code (`python3 qa.py app-repo sync` first; `doctor` warns when the map is 20 commits behind and
+`app-repo sync` names the changed areas in every task);
 `--close` hands automation over if agreed, then removes client materials, the registry, `.local/db/`, run folders
 and the design inbox, keeping the report archive.
 

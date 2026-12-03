@@ -24,6 +24,7 @@ from scripts.common import ROOT, HarnessError, iso, parse_iso, read_json, write_
 from scripts.jsonschema_lite import validate
 
 ORDER_SECTIONS = ["Device", "Batch", "Carry over", "Outputs", "Permissions", "Limits", "Session setup", "Cleanup"]
+RESULT_KNOWLEDGE = 5  # app_knowledge.RESULT_LIMIT
 FINISHED = {"done", "cancelled"}
 CLEANUP_LIMITS = {"minutes": 15.0, "tool_calls": 60}
 ACCOUNT_SWITCH_CALLS = 30  # one sign-in with a mailbox code, and the switch back in cleanup (step 4 demo: 70 calls ran out)
@@ -437,6 +438,11 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
     }
     if is_cleanup:
         order.update(kind="cleanup", cleanup_items=items)
+    from scripts import app_knowledge
+    areas = app_knowledge.areas_for_suites(sorted({cases_by_id[c["id"]].get("suite", "") for c in cases}), root)
+    knowledge = app_knowledge.entries_for(root, areas, batch["platform"], app_knowledge.ORDER_LIMIT)
+    if knowledge:  # what earlier batches and the tester taught about the app (decision 2026-12-03)
+        order["app_knowledge"] = knowledge
     from scripts import account_mask
     known = account_mask.load(root)  # identifiers never reach an order (decision 2026-12-02)
     order = account_mask.mask_json(order, known)[0]
@@ -474,6 +480,10 @@ def render_order(order: dict) -> str:
                 + ("the sign-ins are under Cleanup)." if order.get("kind") == "cleanup"
                    else "another account signed in: switch it before the first case, skill step 2).")]
                if order.get("accounts") else []),
+             *(["- App knowledge (facts the tester accepted, from earlier batches and tasks; the case steps and the "
+                "expected result still come first):"]
+               + [f"  - {k['id']} [{k['area']}, {k['kind']}]: {k['text']}" for k in order["app_knowledge"]]
+               if order.get("app_knowledge") else []),
              "", "## Batch", ""]
     if order.get("kind") == "cleanup":
         lines += ["- No cases: a cleanup-only batch. Bring the device back to its state before the run with the steps under "
@@ -521,6 +531,10 @@ def render_order(order: dict) -> str:
     else:
         lines += ["## Outputs", "",
                   f"- Result: `{order['result_path']}` (config/exec-result.schema.json), written after every case and at the end.",
+                  f"- `knowledge[]` in the result: at most {RESULT_KNOWLEDGE} facts you had to find out that the next executor "
+                  "would need (how to reach a screen, how an account signs in, which data works, a quirk of this build or "
+                  "device), each with the case and a kind; never identifiers, codes or the expected result. The tester "
+                  "accepts them at closure.",
                   "- Evidence: `screenshots/`, `a11y/`, `recordings/` named `<case>-<run_id>-<platform>-<label>` (the "
                   "`python3 qa.py device` commands name them); artifacts through `python3 qa.py collect` into "
                   "`artifacts/<case>/<platform>/`.", ""]

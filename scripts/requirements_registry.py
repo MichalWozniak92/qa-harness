@@ -39,8 +39,37 @@ def check(document: dict, root: Path = ROOT, label: str = "requirements") -> Non
             errors.append(f"{req.get('id')}: ticket requirements are named {key}-AC<n>")
         if req.get("superseded_by") and not REQ_ID.match(req["superseded_by"]):
             errors.append(f"{req.get('id')}: superseded_by {req['superseded_by']!r} is not a requirement ID")
+    errors += reference_errors(document, root)
     if errors:
         raise HarnessError(f"{label} is invalid:\n  " + "\n  ".join(errors[:20]))
+
+
+def reference_errors(document: dict, root: Path = ROOT) -> list[str]:
+    """Rule 58, reference behaviour: the referring requirement exists and is accepted, and every code citation resolves
+    in the application repository (when there is one)."""
+    from scripts import validate_citations
+    errors, here = [], {r.get("id"): r for r in document.get("requirements", [])}
+    referenced = [r for r in document.get("requirements", []) if r.get("reference")]
+    if not referenced:
+        return []
+    known = {**all_requirements(root), **here}
+    app_repo = validate_citations.default_app_repo(root)
+    for req in referenced:
+        ref = req["reference"]
+        basis = known.get(ref.get("requirement"))
+        if ref.get("requirement") == req.get("id"):
+            errors.append(f"{req['id']}: a requirement cannot be its own reference")
+        elif basis is None or basis.get("status") != "accepted":
+            errors.append(f"{req['id']}: reference {ref.get('requirement')} is not an accepted requirement")
+        if app_repo is None:
+            continue
+        for citation in ref.get("code", []):
+            match = validate_citations.CODE_REF.fullmatch(citation)
+            problem = validate_citations.check_code_ref(match.group(1), int(match.group(2)), match.group(3), match.group(4),
+                                                        app_repo) if match else f"{citation}: not path:line@commit (Symbol)"
+            if problem:
+                errors.append(f"{req['id']}: {problem}")
+    return errors
 
 
 def path_for(root: Path, key: str) -> Path:
@@ -99,6 +128,8 @@ def render(document: dict) -> str:
         status = req["status"] + (f" → {req['superseded_by']}" if req.get("superseded_by") else "")
         if req.get("question"):
             status += f" (question to {req['question']['addressee']}: {req['question']['text']})"
+        if req.get("reference"):
+            status += f" (as {req['reference']['requirement']}: {'; '.join(req['reference']['code'])})"
         text = req["text"].replace("|", "\\|").replace("\n", " ")
         source = f"\"{req['source']['quote'][:80]}\" ({req['source']['location']})".replace("|", "\\|")
         lines.append(f"| {req['id']} v{req.get('version', 1)} | {status} | {text} | {source} | "

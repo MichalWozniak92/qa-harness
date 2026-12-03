@@ -136,7 +136,7 @@ flowchart TB
 | `scripts/` | Deterministic scripts (standard library only): Jira sync and fetch, enrichment, validators, test design, test data, ingest, renderer, evals. |
 | `prompts/`, `templates/`, `evals/rubrics/`, `evals/critic/` | Model prompts for print jobs, the business test plan template, judge rubrics, the critic eval's synthetic Verifier order with planted false evidence. |
 | `docs/harness/decision-log.md` | Template decisions and build checks; `docs/decision-log.md` holds the project's own decisions. |
-| `docs/` (project) | Profile, process map, data rules, roles matrix, code map, capabilities, `source/` (ingested materials), `test-plan/`. |
+| `docs/` (project) | Profile, process map, data rules, roles matrix, code map, capabilities, `source/` (ingested materials), `test-plan/`, `app-knowledge.json` and its view `app-knowledge.md` (facts about using the app you accepted, per area; only `qa.py knowledge` writes them). |
 | `requirements/` (project) | Requirements registry, the test oracle, one JSON per ticket or document. |
 | `testcases/` (project) | Cases in check-tests Markdown, one file per case named by its local ID `L-<hex>`. |
 | `evals/golden/` (project) | Golden tickets: sources from before the first QA finding and `expected.json` (drafted by the harness, corrected by the tester). |
@@ -303,13 +303,27 @@ critical paths, test plan), `python3 qa.py testplan render --plan docs/test-plan
 your consent, `python3 qa.py postman sync` (collection and environment without secrets to `postman.workspace_id`,
 checked by a read; the UIDs stay in `postman/remote.json`, so the next sync replaces instead of copying).
 
+**Project knowledge.** Every superagent session loads the profile and the `project-context` skill (CLAUDE.md imports
+both). Roles read the code at the commit in `<run>/app-code.json`; `python3 qa.py doctor` warns when `docs/code-map.md`
+is 20 commits or more behind the checked-out code (`/qa-init --refresh` maps it again), and the Requirements order names
+the files of the ticket's areas changed since the map (`python3 qa.py app-repo changed <run> --area <a>`). When a
+requirement names an existing behaviour as its model ("the same as on the PLP"), Requirements reads that behaviour from
+the code and proposes derived requirements with a `reference` (rule 58) instead of asking about each state. App
+knowledge (`docs/app-knowledge.json`) grows from executors' `knowledge[]` in their results and from what you explain
+during a task (`python3 qa.py knowledge propose --run <run> ... --source tester`); at closure you accept or reject the
+proposals (`python3 qa.py knowledge pending --run <run>`, `python3 qa.py knowledge accept --run <run> --by <you> --all`
+or `--id P-<n>`, `--reject`, `--edit P-<n>=<text>`). Executor orders list the entries of their cases' areas under
+Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py knowledge retire K-<n>` drops one.
+
 **A ticket (`/qa-ticket <KEY>`).** An active run of the ticket is continued at its first unfinished step.
 1. Scope: the superagent proposes platforms, the plan level and a time box in agent execution minutes and waits
    for your answer before any role starts. Full is for payments, data migrations, personal data processing and
    user roles or access rights (not for OS permission prompts); it only adds a second Requirements look, with
    your consent.
 2. Preparation: preflight and sync, `python3 qa.py jira fetch <run>` (`source/ticket.md` with all comments and the
-   AC change history), linked Figma frames exported by you into `<run>/design/figma/`, one Requirements run
+   AC change history), `python3 qa.py app-repo sync <run>` (fetch and a fast-forward pull of the application's branch,
+   so the roles read its latest code; the commit, the pulled commits and the areas changed since the code map land in
+   `<run>/app-code.json`; a pull git refuses stops for you), linked Figma frames exported by you into `<run>/design/figma/`, one Requirements run
    (review table with citations, questions per addressee, registry proposal), existing cases
    (`python3 qa.py testomat pull --run <run>`), defect history and duplicates.
 3. Plan: one Planner run inside the time box proposes cases (technique, registry basis, coverage item, automation
@@ -501,6 +515,10 @@ flowchart LR
   entry's account field and re-add it. A plain `system_ping` passes with any valid key, so preflight also reads
   `project_info`.
 - **Allow rules ignored, "workspace has not been trusted".** Start Claude Code in `qa/` once and accept trust.
+- **`qa.py app-repo sync` stops with "pull --ff-only refused".** The application's branch has local commits or local
+  changes in the way of the incoming ones. Bring it up to date yourself (commit, stash or rebase), then the superagent
+  syncs again; it never merges or discards your work. "detached HEAD" or "no upstream": check out the branch under test
+  with an upstream (`git switch develop`).
 - **`qa.py stats` says the database does not exist although `.local/db/qa.sqlite` is there.** The command ran
   inside the sandbox, which cannot read `.local/`. Call it exactly as `python3 qa.py ...` (no `cd`, redirect to a
   file or `$(...)` in the same call); `sandbox.excludedCommands` covers `python3 qa.py *` only.

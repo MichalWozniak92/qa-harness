@@ -533,8 +533,11 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
         # account locks of the executor end with its batch (rule 39); its next order takes them again
         run["locks"] = [l for l in run["locks"] if not (l["kind"] == "account" and l["holder"] == result["executor"])]
         save(run_dir, "run.json", run, root)
+        from scripts import app_knowledge
+        proposed = app_knowledge.from_result(root, run_dir, result, cases)  # accepted by the tester at closure
         return {"merged": len(result["cases"]), "returned": result["returned"], "carry_over": result["carry_over"],
-                "ledger_rows": appended, "downgraded_no_evidence": downgraded}
+                "ledger_rows": appended, "downgraded_no_evidence": downgraded,
+                "knowledge_proposed": [p["id"] for p in proposed]}
 
 
 def _merge_cleanup(run_dir: Path, run: dict, source: Path, result: dict, root: Path) -> dict:

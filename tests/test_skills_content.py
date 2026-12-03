@@ -17,7 +17,7 @@ SKILLS = ["qa-requirements-review", "qa-static-analysis", "qa-test-design", "qa-
 # procedures, not roles: qa-test-data; the superagent's own skills qa-publish-tests and qa-daily
 ROLE_SKILLS = [s for s in SKILLS if s not in {"qa-test-data", "qa-publish-tests", "qa-daily"}]
 QA_COMMANDS = {"state", "stats", "validate", "design", "testdata", "new-id", "deps", "checks", "logs", "image", "verify",
-               "testomat", "maintenance", "daily", "handoff-check", "defect", "retest"}
+               "testomat", "maintenance", "daily", "handoff-check", "defect", "retest", "app-repo", "knowledge"}
 NEGATION = re.compile(r"\b(never|not|no|deny|denied|without|forbidden|refused)\b", re.I)
 SKILL_DIR = REPO / ".claude/skills"
 
@@ -105,7 +105,10 @@ def test_requirements_proposal_example_is_valid():
     assert proposal["kind"] == "requirements" and proposal["role"] == "requirements"
     requirements_registry.check(proposal["payload"], REPO)
     statuses = {r["id"]: r["status"] for r in proposal["payload"]["requirements"]}
-    assert statuses == {"SHOP-12-AC1": "accepted", "SHOP-12-AC2": "outdated", "SHOP-12-AC5": "ASSUMPTION"}  # rule 55
+    assert statuses == {"SHOP-12-AC1": "accepted", "SHOP-12-AC2": "outdated", "SHOP-12-AC5": "ASSUMPTION",  # rule 55
+                        "SHOP-12-AC4": "accepted", "SHOP-12-AC6": "accepted"}
+    derived = proposal["payload"]["requirements"][-1]
+    assert derived["reference"]["requirement"] == "SHOP-12-AC4" and "question" not in derived  # rule 58, reference
 
 
 def plan_example() -> dict:

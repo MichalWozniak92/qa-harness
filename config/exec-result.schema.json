@@ -488,6 +488,51 @@
           }
         }
       }
+    },
+    "knowledge": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "Facts about using the app the next executor needs; proposals the tester accepts at closure (decision 2026-12-03).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "text"
+        ],
+        "properties": {
+          "case": {
+            "type": "string",
+            "pattern": "^L-[0-9a-f]{6,12}$"
+          },
+          "area": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "navigation",
+              "sign-in",
+              "data",
+              "device",
+              "environment",
+              "behaviour",
+              "quirk"
+            ]
+          },
+          "platform": {
+            "enum": [
+              "all",
+              "ios",
+              "android"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 400
+          }
+        }
+      }
     }
   },
   "allOf": [

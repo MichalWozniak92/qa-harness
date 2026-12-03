@@ -287,8 +287,14 @@ def cmd_envcheck(args) -> int:
 
 def cmd_provenance(args) -> int:
     from scripts import provenance
-    entry = provenance.resolve(_run(args.run), args.platform, ROOT, args.commit, args.build, args.by)
-    _print({k: entry.get(k) for k in ("label", "commit", "commit_source", "status", "note")})
+    from scripts import app_repo
+    run_dir = _run(args.run)
+    entry = provenance.resolve(run_dir, args.platform, ROOT, args.commit, args.build, args.by)
+    report = {k: entry.get(k) for k in ("label", "commit", "commit_source", "status", "note")}
+    code = app_repo.compare_build(run_dir, args.platform, entry.get("commit"), ROOT)
+    if code:  # the code the roles read against the build under test (decision 2026-12-03)
+        report["code_read"] = code["note"]
+    _print(report)
     return 0
 
 

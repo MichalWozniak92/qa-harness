@@ -25,7 +25,8 @@ draft `test-plan.json`.
 
 ## Sources
 The requirements registry and pending entries, `requirements-digest.md`, `docs/code-map.md`, `project-context`,
-existing `testcases/`, defect history through `python3 qa.py stats`, `docs/triage-lessons.md`.
+`docs/app-knowledge.md` (how to reach screens, sign-in, data; for setup and execution notes, never for expected
+results), existing `testcases/`, defect history through `python3 qa.py stats`, `docs/triage-lessons.md`.
 
 ## Source hierarchy
 Expected results only from the registry, designs and recorded decisions (rule 58); code gives selectors,

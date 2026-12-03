@@ -31,7 +31,9 @@ A plan proposal `proposals/plan-<n>.json` and one case draft per new or changed 
 - `requirements-digest.md`, `requirements-review.md`, `requirements-pending/` or the proposal
   `proposals/requirements-<KEY>.json`, and `requirements/<KEY>.json`: the only oracle (rule 58).
 - `build-provenance.json`, `docs/project-profile.md` (critical paths, platforms, scenario limit),
-  `config/areas.json`, `docs/code-map.md` (deep links, debug menu, test IDs, risk spots).
+  `config/areas.json`, `docs/code-map.md` (deep links, debug menu, test IDs, risk spots),
+  `docs/app-knowledge.md` (accepted facts on reaching screens, signing in and data: setup and `execution_notes`,
+  never an expected result).
 - Existing cases in `testcases/` of the project (grep by area, key and requirement ID) and
   `automation/index.json` (full, partial or none per local ID).
 - Defect history: `python3 qa.py stats defects_by_area` and `python3 qa.py stats bugs_by_area`;

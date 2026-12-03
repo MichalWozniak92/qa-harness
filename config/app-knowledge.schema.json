@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "docs/app-knowledge.json (entries) and knowledge-proposals.json (proposals): what the harness knows about using the application, written only by qa.py knowledge (rule 61).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "entries"
+      ]
+    },
+    {
+      "required": [
+        "proposals"
+      ]
+    }
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    },
+    "proposals": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/proposal"
+      }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "area",
+        "kind",
+        "platform",
+        "text",
+        "source",
+        "added",
+        "accepted_by",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^K-[1-9][0-9]*$"
+        },
+        "area": {
+          "$ref": "#/$defs/area"
+        },
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
+        "platform": {
+          "$ref": "#/$defs/platform"
+        },
+        "text": {
+          "$ref": "#/$defs/text"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "added": {
+          "type": "string",
+          "format": "date"
+        },
+        "accepted_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "active",
+            "retired"
+          ]
+        },
+        "retired": {
+          "type": "string"
+        }
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "area",
+        "kind",
+        "platform",
+        "text",
+        "source",
+        "proposed_at",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^P-[1-9][0-9]*$"
+        },
+        "area": {
+          "$ref": "#/$defs/area"
+        },
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
+        "platform": {
+          "$ref": "#/$defs/platform"
+        },
+        "text": {
+          "$ref": "#/$defs/text"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "proposed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "accepted",
+            "rejected"
+          ]
+        },
+        "entry": {
+          "type": "string",
+          "pattern": "^K-[1-9][0-9]*$"
+        },
+        "decided_by": {
+          "type": "string"
+        }
+      }
+    },
+    "area": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "kind": {
+      "enum": [
+        "navigation",
+        "sign-in",
+        "data",
+        "device",
+        "environment",
+        "behaviour",
+        "quirk"
+      ]
+    },
+    "platform": {
+      "enum": [
+        "all",
+        "ios",
+        "android"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 400
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

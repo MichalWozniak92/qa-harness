@@ -17,7 +17,9 @@ conversation history (rule 54). Paths are relative to the harness root unless th
 
 ## Inputs (read only these)
 - <run>/source/ticket.md
-- docs/code-map.md
+- <run>/app-code.json (the commit the code is read at; Requirements, Planner, Static analysis)
+- docs/code-map.md, and the files of the ticket's areas changed since it (`python3 qa.py app-repo changed <run> --area <a>`)
+- docs/app-knowledge.md (entries of the ticket's areas: `python3 qa.py knowledge list --area <a>`)
 - requirements/<KEY>.json (if it exists)
 - ...
 

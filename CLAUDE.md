@@ -5,6 +5,7 @@ delegate narrow work to roles. Procedures live in skills (`/qa-ticket`, `/qa-ini
 bans live in hooks and deny rules. This file holds only rules every session needs.
 
 @docs/project-profile.md
+@.claude/skills/project-context/SKILL.md
 
 ## Hard rules
 

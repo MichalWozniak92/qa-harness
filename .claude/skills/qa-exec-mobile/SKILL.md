@@ -25,7 +25,9 @@ every case in `cases[]` or `returned[]`, and `carry_over` for the next batch.
 The order (Markdown and its JSON twin `orders/<name>.json`), `device-session-<platform>.json` (serial, app ID,
 build, proxy), Maestro answers from `python3 qa.py exec maestro`, accessibility snapshots from agent-device, the
 printed answer of `python3 qa.py collect`, the printed answer of `python3 qa.py api check`, and these references:
-`agent-device.md`, `android.md`, `ios.md`, `conditions.md`, `network.md`, `evidence.md`, `auth.md`.
+`agent-device.md`, `android.md`, `ios.md`, `conditions.md`, `network.md`, `evidence.md`, `auth.md`. The order's
+"App knowledge" under Device lists facts the tester accepted from earlier batches and tasks for these areas: use
+them to reach screens and sign in instead of rediscovering the app.
 
 ## Source hierarchy
 The order, then the device session, then the references, then this skill's defaults. The expected result comes only
@@ -125,7 +127,10 @@ expectation (rule 63).
    and the API restores still owed, in the order to do them (`references/auth.md`); the result has `kind: cleanup`, no
    cases and a `cleanup` block with `restored[]` and `leftovers[]` (key, before, now, why; aliases only).
 6. **End.** Final write of the result with `carry_over` (facts the next batch needs: workarounds on this device, the
-   screen the app is left on, a selector that worked) and `usage` (minutes, about how many tool calls). Reply with one
+   screen the app is left on, a selector that worked), `knowledge[]` (at most 5 lasting facts about using the app that
+   you had to find out and the order's App knowledge lacks: how to reach a screen, how an account signs in, which data
+   works, a quirk of the build or device; each with `case`, `kind` and `text`, never identifiers, codes or an expected
+   result; the tester accepts them at closure) and `usage` (minutes, about how many tool calls). Reply with one
    line (output format).
 
 ## Exclusions

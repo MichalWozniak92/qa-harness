@@ -25,7 +25,8 @@ and `proposals/requirements-<KEY>.json` in the run folder, with every finding ci
 
 ## Sources
 Only the files named in the order: `source/ticket.md`, `source/attachments/`, `docs/source/`, `docs/code-map.md`,
-code files of the area in the application repository (`..`), `docs/process-map.md`, digests of boards.
+code files of the area in the application repository (`..`) at the commit in `<run>/app-code.json`,
+`docs/app-knowledge.md`, `docs/process-map.md`, digests of boards.
 
 ## Source hierarchy
 Ticket and AC, then specification, designs, boards, decisions in comments; a newer decision by the person who

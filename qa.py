@@ -461,9 +461,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--title", required=True)
     s.set_defaults(handler=cmd_new_id)
 
-    from scripts import exec_cli, report_cli
+    from scripts import exec_cli, project_cli, report_cli
     exec_cli.register(sub)
     report_cli.register(sub)
+    project_cli.register(sub)
 
     for name, step in LATER.items():
         s = sub.add_parser(name, help=f"Arrives in build step {step}", add_help=False)
