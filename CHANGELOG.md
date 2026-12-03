@@ -21,6 +21,12 @@ needs the tester's consent (`--allow-major`).
   tester's notes; `python3 qa.py knowledge list|propose|propose-file|pending|accept|retire`. Executor orders carry the
   entries of their cases' areas under Device; Requirements and Planner orders name them.
 - CLAUDE.md imports the `project-context` skill, so every superagent session starts with it.
+- Carried from a deployment (a real ticket): account masking touches only JSON string values (a 6-8 digit number in
+  an order no longer becomes `[code]`), `exec plan` keeps exec-api batch numbers, `exec api-order --case <id>` writes an
+  end-state state test for a UI-only case (gate 8), the handoff check ignores "pass" in attachment names and code spans,
+  and `python3 qa.py state tester-note <run>`: a fact the tester gives during a run reaches every later order of the
+  run, `exec drive` included; with 0.5.7 it also becomes an app knowledge proposal (`--run-only` to skip, `--area`,
+  `--kind`). The guard keeps it to the superagent.
 
 ## 0.5.6 (2026-12-03, after build step 5: no permission clicks for harness commands)
 

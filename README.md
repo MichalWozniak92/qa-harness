@@ -310,7 +310,8 @@ the files of the ticket's areas changed since the map (`python3 qa.py app-repo c
 requirement names an existing behaviour as its model ("the same as on the PLP"), Requirements reads that behaviour from
 the code and proposes derived requirements with a `reference` (rule 58) instead of asking about each state. App
 knowledge (`docs/app-knowledge.json`) grows from executors' `knowledge[]` in their results and from what you explain
-during a task (`python3 qa.py knowledge propose --run <run> ... --source tester`); at closure you accept or reject the
+during a task (`python3 qa.py state tester-note <run> --text ... --by <you>`: the fact reaches every later order of the
+run at once and is proposed as knowledge; `python3 qa.py knowledge propose` for a fact no order needs); at closure you accept or reject the
 proposals (`python3 qa.py knowledge pending --run <run>`, `python3 qa.py knowledge accept --run <run> --by <you> --all`
 or `--id P-<n>`, `--reject`, `--edit P-<n>=<text>`). Executor orders list the entries of their cases' areas under
 Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py knowledge retire K-<n>` drops one.

@@ -121,6 +121,10 @@ For expected results only the requirements registry (rule 58).
      kept in `previous`); the request stays in `run.json` until a newer result of the case on that platform merges, so
      a later `exec plan` keeps it without repeating the flag. `--drop-repeat L-x[:platform]` withdraws it.
    - Collect logins, MFA and consents for the whole run into one question before the first batch (brief section 4).
+   - A fact the tester gives during the run (a discount code, a store, a switch, how a screen is reached): before the
+     next batch `python3 qa.py state tester-note <run> --text "..." --by "<tester>" [--platform p] [--area a --kind k]`.
+     Every later order of the platform carries it, `exec drive` included, and a lasting fact also becomes an app
+     knowledge proposal for closure; `--run-only` for a fact of this run only. Never identifiers or codes.
    - Run the groups with the dispatch loop as a script (decision 2026-12-02: turns between batches were 55% of the run's
      cost): `python3 qa.py exec drive <run>` as a background command (you are notified when it ends). It orders each
      group with the earlier carry_over (gate 21), clears or starts the panes (`--retest` model in a retest run),
@@ -156,7 +160,8 @@ For expected results only the requirements registry (rule 58).
      the `verifier` subagent in the background with it, then `python3 qa.py state merge <run>
      proposals/status-verifier-<n>.json`. A refusal names the broken rule: send it back to the Verifier once with the
      refusal text, then ask the tester. Requests it wrote: `exec-api` for an independent end-state check of a P0 PASS
-     (gate 8: `python3 qa.py exec api-order <run> --case <id>`, then a second Verifier order for that row),
+     (gate 8: `python3 qa.py exec api-order <run> --case <id>`, also for a UI-only case, where it writes an end-state
+     state test run with `python3 qa.py api check`; then a second Verifier order for that row),
      `log-triage` for a FAIL with crash or error lines (start it with the request as its order).
    - Rows the Verifier left INCONCLUSIVE because of evidence, and false failures, go to a retest (below) after the
      tester's word; the tester may also decide a row as a tester proposal (role `tester`, same rules).
@@ -178,8 +183,8 @@ For expected results only the requirements registry (rule 58).
    publication and its read-back (gate 20). `python3 qa.py maintenance check <run>` (gate 19) and
    `python3 qa.py state step <run> maintain --status done`.
    App knowledge (decision 2026-12-03): `python3 qa.py knowledge pending --run <run>` lists what executors proposed in
-   their results and what you proposed from the tester's explanations during the task (`python3 qa.py knowledge propose
-   --run <run> --area <a> --kind <k> --text "..." --source tester`, right when the tester explains how the app works).
+   their results and what the tester explained during the task (tester notes; `python3 qa.py knowledge propose --run
+   <run> --area <a> --kind <k> --text "..." --source tester` for a lasting fact no order of this run needs).
    Show the list in one question; record the answer with `python3 qa.py knowledge accept --run <run> --by "<tester>"
    (--all | --id P-<n> ...) [--reject P-<n>] [--edit P-<n>=<text>]`. Accepted entries reach the next orders.
 7. **Closure.** The last agent batch of each platform carries the cleanup in its order. When that cleanup is

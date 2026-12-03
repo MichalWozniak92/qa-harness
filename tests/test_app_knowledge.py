@@ -190,3 +190,20 @@ def test_a_reference_without_an_application_repository_checks_the_basis_only(dep
     bad = _registry({"reference": {"requirement": "QAT-9-AC4", "code": ["lib/sheet.dart:2"]}})
     with pytest.raises(HarnessError, match="does not match"):
         requirements_registry.check(bad, deployed)
+
+
+def test_a_tester_note_also_proposes_app_knowledge(exec_run, areas, monkeypatch, capsys):
+    import qa
+    monkeypatch.setattr(qa, "ROOT", areas)
+    assert qa.main(["state", "tester-note", str(exec_run), "--text", "Discount code on staging: SAVE20 (20% off)",
+                    "--by", "Tester"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["knowledge_proposed"] == ["P-1"] and printed["tester_notes"][0]["by"] == "Tester"
+    proposal = knowledge.pending(areas, exec_run)[0]
+    assert proposal["kind"] == "data" and proposal["area"] == "general" and proposal["source"].startswith("tester (Tester)")
+    assert qa.main(["state", "tester-note", str(exec_run), "--text", "The iPhone is on the office Wi-Fi today",
+                    "--by", "Tester", "--run-only"]) == 0
+    assert json.loads(capsys.readouterr().out)["knowledge_proposed"] == []
+    assert qa.main(["state", "tester-note", str(exec_run), "--text", "Settings opens from the Account tab",
+                    "--by", "Tester", "--area", "account-settings", "--kind", "navigation"]) == 0
+    assert knowledge.pending(areas, exec_run)[-1]["area"] == "account-settings"

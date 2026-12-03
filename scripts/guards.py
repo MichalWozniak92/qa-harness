@@ -57,7 +57,7 @@ AGENT_DEVICE = re.compile(r"(^|[\s;&|(`])agent-device(\s|$)")
 AGENT_DEVICE_DENY = re.compile(r"\bagent-device\s+(install|install-from-source|reinstall|uninstall|settings|proxy|mcp|connect|"
                                r"disconnect|auth|plugins|push|shutdown|boot|metro|telephony|daemon\s+stop|trigger-app-event)\b")
 TESTER_CONFIRMS = re.compile(r"^python3 qa\.py (state (consent|accept-plan|accept-risk|accept-requirements|promote|status|"
-                             r"resolve-request|reopen-plan|budget-limits)|init|upgrade|postman sync|stop|device proxy (set|restore)|"
+                             r"resolve-request|reopen-plan|budget-limits|tester-note)|init|upgrade|postman sync|stop|device proxy (set|restore)|"
                              r"testomat (publish|delete-sandbox)|maintenance candidate)\b")
 
 

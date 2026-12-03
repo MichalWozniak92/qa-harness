@@ -128,7 +128,14 @@ def cmd_state(args) -> int:
     elif op == "account":
         print(json.dumps(state.assign_account(run_dir, args.platform, args.alias, ROOT)))
     elif op == "tester-note":
-        print(json.dumps(state.add_tester_note(run_dir, args.text, args.by, args.platform, ROOT)))
+        notes = state.add_tester_note(run_dir, args.text, args.by, args.platform, ROOT)
+        proposed = []
+        if not args.run_only:  # a lasting fact also becomes an app knowledge proposal for closure (decision 2026-12-03)
+            from scripts import app_knowledge
+            proposed = app_knowledge.propose(ROOT, run_dir, [{"area": args.area, "kind": args.kind, "text": args.text,
+                                                              "platform": args.platform or "all"}],
+                                             f"tester ({args.by}), run {run_dir.name}")
+        print(json.dumps({"tester_notes": notes, "knowledge_proposed": [p["id"] for p in proposed]}))
     return 0
 
 
@@ -392,6 +399,10 @@ def parser() -> argparse.ArgumentParser:
                        "executor order carries, also those of exec drive; never identifiers or one-time codes")
     o.add_argument("run"); o.add_argument("--text", required=True); o.add_argument("--by", required=True)
     o.add_argument("--platform", help="only the orders of this platform (default: every platform)")
+    o.add_argument("--area", default="general", help="area of config/areas.json for the knowledge proposal")
+    o.add_argument("--kind", default="data", choices=["navigation", "sign-in", "data", "device", "environment",
+                                                     "behaviour", "quirk"])
+    o.add_argument("--run-only", action="store_true", help="a fact of this run only: no app knowledge proposal")
     s.set_defaults(handler=cmd_state)
 
     s = sub.add_parser("budget", help="Usage per role and the run budget check (gate 23); exit 3 when exceeded")
