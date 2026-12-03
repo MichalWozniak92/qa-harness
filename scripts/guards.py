@@ -34,6 +34,8 @@ NO_WORKAROUND = (" Do not reach the same result another way (a script, another t
 SHELL_META = re.compile(r"[;&|`$<>(){}\n]")
 HARNESS_ENTRY = re.compile(r"^python3 (qa\.py|scripts/[a-z_]+\.py)(\s|$)")
 EXCLUDED_ENTRY = re.compile(r"^(python3 (qa\.py|scripts/[a-z_]+\.py)|agent-device)(\s|$)")
+# the same command in any command position of a chain: after cd ... &&, VAR=...;, a pipe or inside $(...)
+EXCLUDED_ANYWHERE = re.compile(r"(^|[;&|(\n]|\$\()\s*(\w+=\S*\s+)*(python3 (\S*/)?(qa\.py|scripts/[a-z_]+\.py)|agent-device)(\s|$)")
 WRITE_HINT = re.compile(r"(>|\btee\b|\bsed\b.*\s-i|\bperl\b.*\s-i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bdd\b|\binstall\b|"
                         r"\bln\b|\bchmod\b|\btouch\b|python3?\s+-c|\bnode\s+-e|\bjq\b.*>|\bwrite_text\b|\bopen\()")
 KEYCHAIN = re.compile(r"\bsecurity\s+(find-generic-password|find-internet-password|dump-keychain|export|unlock-keychain|"
@@ -240,10 +242,12 @@ def check_excluded_form(command: str) -> Decision | None:
     """Sandbox exclusions match only the bare command (step 2 S4b, build step 3 rehearsal): a pipe, redirect or chain
     runs `python3 qa.py` or `agent-device` inside the sandbox, where it cannot reach the device, the keychain or .local/."""
     stripped = command.strip()
-    if EXCLUDED_ENTRY.match(stripped) and SHELL_META.search(unquoted(stripped)):
-        return deny("Run python3 qa.py ... and agent-device ... alone: no pipes, redirects (2>&1, > file), ;, && or $(...). "
-                    "The sandbox exclusion matches only the bare command; decorated, it runs sandboxed and cannot reach "
-                    "the device, the keychain or .local/. Read the output as it is.")
+    bare = unquoted(stripped)
+    if EXCLUDED_ANYWHERE.search(bare) and SHELL_META.search(bare):
+        return deny("Run python3 qa.py ... and agent-device ... alone: no cd before it, no pipes, redirects (2>&1, > file), "
+                    ";, && or $(...). The sandbox exclusion matches only the bare command; decorated, it runs sandboxed "
+                    "and cannot reach the device, the keychain, the test account registry or .local/. When the shell is "
+                    "elsewhere, run cd <project root> as a command of its own first. Read the output as it is.")
     return None
 
 

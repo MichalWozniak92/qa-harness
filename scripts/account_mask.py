@@ -57,13 +57,9 @@ OCR_CONFUSABLE = str.maketrans({"0": "o", "1": "l", "i": "l", "|": "l", "!": "l"
 
 def load(root: Path = ROOT) -> list[dict]:
     """Aliases and identifiers of the registry (empty when the project has none)."""
-    path = Path(root) / ACCOUNTS
-    if not path.is_file():
-        return []
-    data = read_json(path)
-    entries = data.get("accounts", []) if isinstance(data, dict) else data
+    from scripts.common import account_registry
     return [{"alias": a.get("alias") or "account", "identifier": a["identifier"]}
-            for a in entries if isinstance(a, dict) and len(str(a.get("identifier") or "")) >= 3]
+            for a in account_registry(root) if len(str(a.get("identifier") or "")) >= 3]
 
 
 def _pattern(accounts: list[dict]) -> tuple[re.Pattern | None, dict]:

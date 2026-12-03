@@ -35,6 +35,37 @@ def read_json(path: Path):
         raise HarnessError(f"{path}: invalid JSON ({exc.msg} at line {exc.lineno})") from None
 
 
+ACCOUNT_REGISTRY = "config/test-accounts.local.json"
+SANDBOX_REGISTRY = ("the test account registry (config/test-accounts.local.json) cannot be read here: the command runs "
+                    "inside the sandbox, which hides it. Run python3 qa.py ... alone (no cd, ;, &&, pipe or redirect "
+                    "around it); when the shell is elsewhere, run cd <project root> as a command of its own first.")
+
+
+def sandboxed() -> bool:
+    """True inside a macOS sandbox (Claude Code runs a decorated command there): sandbox_check of libSystem."""
+    try:
+        import ctypes
+        check = ctypes.CDLL("/usr/lib/libSystem.B.dylib").sandbox_check
+        check.restype, check.argtypes = ctypes.c_int, [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+        return check(os.getpid(), None, 0) == 1
+    except (OSError, AttributeError):
+        return False
+
+
+def account_registry(root: Path = ROOT) -> list[dict]:
+    """Entries of the project's test account registry; empty when the project has none. Inside the sandbox the file is
+    invisible, so the real project's registry is refused there instead of read as empty (step 5 demo: an API setup
+    said an account was missing, and masking would have found no identifier to paint)."""
+    path = Path(root) / ACCOUNT_REGISTRY
+    if path.is_file():
+        data = read_json(path)
+        entries = data.get("accounts", []) if isinstance(data, dict) else data
+        return [e for e in entries or [] if isinstance(e, dict)]
+    if Path(root).resolve() == ROOT and sandboxed():
+        raise HarnessError(SANDBOX_REGISTRY)
+    return []
+
+
 def dumps(data) -> str:
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 

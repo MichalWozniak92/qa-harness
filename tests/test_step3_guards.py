@@ -40,11 +40,24 @@ def test_executors_may_drive_their_device(deployed, command):
 
 @pytest.mark.parametrize("command", ["python3 qa.py device network runs/x --platform android 2>&1 | tail -n 30",
                                      "agent-device open com.app --session s 2>&1; echo exit=$?",
-                                     "python3 qa.py status runs/x && echo done", 'python3 qa.py exec skip r --reason "$(cat x)"'])
+                                     "python3 qa.py status runs/x && echo done", 'python3 qa.py exec skip r --reason "$(cat x)"',
+                                     # step 5 demo: these ran sandboxed and found no test account in the registry
+                                     'cd /p/qa && python3 qa.py device account runs/x --platform ios --alias "customer B"',
+                                     'R=runs/x; python3 qa.py device account $R --platform ios --alias "customer B"',
+                                     "cd /p/qa; agent-device snapshot -i --session s",
+                                     "X=$(python3 qa.py budget runs/x)", "cd /p/qa && python3 /p/qa/qa.py api setup r"])
 def test_excluded_commands_must_run_bare(deployed, command):
     for env in ({}, {"QA_ROLE": "exec-android"}):
         payload, env = bash(command, env)
         assert "Run python3 qa.py ... and agent-device ... alone" in guards.pre_tool_use(payload, deployed, env).reason
+
+
+@pytest.mark.parametrize("command", ['grep -n "python3 qa.py device" README.md | head -5', "cd /p/qa",
+                                     "ls runs/x && cat runs/x/run.json", "echo 'cd x && python3 qa.py status'"])
+def test_a_mention_or_another_command_is_not_a_decorated_harness_call(deployed, command):
+    payload, env = bash(command)
+    decision = guards.pre_tool_use(payload, deployed, env)
+    assert decision is None or "alone" not in (decision.reason or "")
 
 
 def test_quoted_text_is_not_shell_syntax(deployed):

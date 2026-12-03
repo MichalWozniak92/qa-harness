@@ -91,11 +91,8 @@ def _allowed(url: str, data: dict, environment: str | None, headers: dict | None
 
 
 def load_accounts(root: Path) -> list[dict]:
-    path = Path(root) / ACCOUNTS
-    if not path.is_file():
-        return []
-    data = read_json(path)
-    return data.get("accounts", []) if isinstance(data, dict) else []
+    from scripts.common import account_registry
+    return account_registry(root)
 
 
 def check(run_dir: Path, root: Path = ROOT, getter=http_get, proxy_for=system_proxy) -> dict:

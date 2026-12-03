@@ -4,6 +4,16 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.5 (2026-12-03, build step 5: sandboxed harness calls)
+
+- The guard refuses `python3 qa.py` and `agent-device` in any position of a chain (`cd <root> && ...`, `X=...; ...`,
+  `$(...)`), not only at its start: such a call runs inside the sandbox, which hides the test account registry, the
+  device and the keychain.
+- One reader of the test account registry (`common.account_registry`) for device account, API setup, the environment
+  check and masking: inside the sandbox it refuses with the reason instead of reading the project's registry as empty
+  (an executor reported an account missing that the registry held, and masking would have painted nothing).
+- `image prep` says when sips failed because the command ran inside the sandbox.
+
 ## 0.5.4 (2026-12-03, build step 5: test case conventions from rubric calibration round 2)
 
 - Plan cases may carry `any_of` (a behaviour that is the same for every option of a group: the steps say "any

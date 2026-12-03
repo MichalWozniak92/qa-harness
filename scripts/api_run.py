@@ -50,9 +50,8 @@ def account_for(root: Path, run: dict, platform: str | None, alias: str | None) 
     alias = alias or (run.get("accounts") or {}).get(platform or "")
     if not alias:
         return None
-    path = Path(root) / ACCOUNTS
-    accounts = (read_json(path).get("accounts") if path.is_file() else []) or []
-    match = next((a for a in accounts if a.get("alias") == alias), None)
+    from scripts.common import account_registry
+    match = next((a for a in account_registry(root) if a.get("alias") == alias), None)
     if match is None:
         raise HarnessError(f"Account {alias!r} is not in {ACCOUNTS}")
     return match

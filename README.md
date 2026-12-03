@@ -510,6 +510,10 @@ flowchart LR
   interpretation); nothing merged. A PASS the evidence check refuses becomes INCONCLUSIVE/no_evidence or a retest.
 - **`handoff-check` fails.** It lists every problem: missing evidence, a secret or local path in delivered data, the
   "Open risks" section changed, a stale report (regenerate with `--generate`), a defect draft that fails the validator.
+- **An executor says a test account is missing although `config/test-accounts.local.json` has it.** The call ran
+  inside the sandbox (`cd ... && python3 qa.py ...`, a variable or a pipe around it), which hides the registry; the
+  guard refuses these forms and the scripts say so. Run `python3 qa.py ...` alone, after `cd <project root>` as a
+  command of its own.
 - **The Verifier saw no images.** Its `qa.py image prep` ran inside the sandbox (a `cd` or a pipe in front of the
   command), where `sips` cannot write its temp file: `qa.py verify order` prepares the images the Verifier needs;
   any other image is prepared by `python3 qa.py image prep <run> <file>` as a command of its own.

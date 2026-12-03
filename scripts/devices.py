@@ -442,10 +442,8 @@ def account(run_dir: Path, platform: str, alias: str, root: Path = ROOT) -> dict
     if alias not in allowed:
         raise HarnessError(f"{alias!r} is not an account of this run ({', '.join(sorted(allowed)) or 'none set'}); "
                            "the superagent sets it with python3 qa.py state account")
-    path = Path(root) / "config/test-accounts.local.json"
-    data = read_json(path) if path.is_file() else {}
-    entries = data.get("accounts", []) if isinstance(data, dict) else data
-    entry = next((a for a in entries if isinstance(a, dict) and a.get("alias") == alias), None)
+    from scripts.common import account_registry
+    entry = next((a for a in account_registry(root) if a.get("alias") == alias), None)
     if entry is None or not entry.get("identifier"):
         raise HarnessError(f"{alias!r} has no identifier in config/test-accounts.local.json; the tester adds it")
     return {k: entry.get(k) for k in ("alias", "identifier", "role", "environment", "notes") if entry.get(k) is not None}

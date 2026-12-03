@@ -44,4 +44,7 @@ def prep(run_dir: Path, source: Path, max_side: int = MAX_SIDE, crop: str | None
 def _sips(runner, args: list[str]) -> None:
     proc = runner(["sips"] + args, capture_output=True, text=True, timeout=60)
     if proc.returncode != 0:
-        raise HarnessError(f"sips failed: {(proc.stderr or proc.stdout).strip()[:200]}")
+        from scripts.common import sandboxed
+        hint = (" (the command runs inside the sandbox, where sips cannot write its temp file: run python3 qa.py image "
+                "prep alone)") if sandboxed() else ""
+        raise HarnessError(f"sips failed: {(proc.stderr or proc.stdout).strip()[:200]}{hint}")
