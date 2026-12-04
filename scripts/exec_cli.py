@@ -79,6 +79,19 @@ def cmd_device(args) -> int:
             _print({"executor_step": str(step).replace("<run>", str(args.run))})
             return 4
         _print(result)
+    elif op == "fresh-install":
+        from scripts import fresh_install
+        try:
+            if args.confirm:
+                result = fresh_install.confirm(run_dir, platform, ROOT)
+            elif args.resume:
+                result = fresh_install.resume(run_dir, platform, ROOT)
+            else:
+                result = fresh_install.start(run_dir, platform, ROOT)
+        except fresh_install.ExecutorStep as step:
+            _print({"executor_step": str(step).replace("<run>", str(args.run))})
+            return 4
+        _print(result)
     elif op == "release":
         session = devices.release(run_dir, platform, ROOT, force=args.force)
         _print({"released": bool(session["released_at"]), "cleanup": session["cleanup"]})
@@ -412,7 +425,7 @@ def register(sub) -> None:
     o = ops.add_parser("proxy"); o.add_argument("action", choices=["set", "restore", "status"]); o.add_argument("run")
     o.add_argument("--platform", required=True); o.add_argument("--force", action="store_true")
     for name in ("reserve", "release", "stay-awake", "boot-check", "sim-boot-check", "shot", "tree", "record", "note", "account",
-                 "proxy-confirm", "network", "condition"):
+                 "proxy-confirm", "network", "condition", "fresh-install"):
         o = ops.add_parser(name); o.add_argument("run"); o.add_argument("--platform", required=name != "sim-boot-check",
                                                                         default="ios")
         if name in {"shot", "tree", "record", "note", "condition"}:
@@ -432,6 +445,10 @@ def register(sub) -> None:
             o.add_argument("--before", help="with --confirm: the value before the executor's change")
         elif name == "release":
             o.add_argument("--force", action="store_true")
+        elif name == "fresh-install":
+            g = o.add_mutually_exclusive_group()
+            g.add_argument("--resume", action="store_true", help="iOS: go on after the tester unlocked the restarted iPhone")
+            g.add_argument("--confirm", action="store_true", help="iOS: the build is installed from TestFlight, not launched")
         elif name == "stay-awake":
             g = o.add_mutually_exclusive_group(required=True)
             g.add_argument("--on", dest="on", action="store_true"); g.add_argument("--off", dest="on", action="store_false")

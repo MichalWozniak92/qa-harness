@@ -31,6 +31,14 @@ ACCOUNT_SWITCH_CALLS = 30  # one sign-in with a mailbox code, and the switch bac
 PERMISSIONS = ("- Only the reserved device of this order; agent-device and `python3 qa.py` commands; no other device, no Jira, "
                "testomat.io or Postman; no app reset or reinstall; a sign-out only to switch the test account (rule 14, "
                "qa-exec-mobile step 2).")
+# With the tester's consent device-fresh-install in run.json (rule 14, decision 2026-12-04); it overrides the skill's
+# "no reinstall" for this run (rule 1: the tester's instruction comes before skill defaults).
+FRESH_INSTALL_PERMISSION = (
+    "- Fresh install (the tester consented in this run): when a case's setup or preconditions ask for a fresh install, "
+    "run `python3 qa.py device fresh-install <run> --platform <p>` right before that case, after the session setup, and "
+    "never otherwise. It clears the app's data on Android; on the iPhone it deletes the app, restarts the phone and opens "
+    "TestFlight, where you install the run's build (the TestFlight app only, never tap Open), then `--confirm`. A locked "
+    "iPhone after the restart is BLOCKED for the tester, then `--resume`. Never reset the app to make a case pass.")
 
 
 def _state():
@@ -441,6 +449,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
     }
     if is_cleanup:
         order.update(kind="cleanup", cleanup_items=items)
+    elif _state().has_consent(run, "device-fresh-install"):
+        order["fresh_install"] = True
     from scripts import app_knowledge
     areas = app_knowledge.areas_for_suites(sorted({cases_by_id[c["id"]].get("suite", "") for c in cases}), root)
     knowledge = app_knowledge.entries_for(root, areas, batch["platform"], app_knowledge.ORDER_LIMIT)
@@ -541,7 +551,8 @@ def render_order(order: dict) -> str:
                   "- Evidence: `screenshots/`, `a11y/`, `recordings/` named `<case>-<run_id>-<platform>-<label>` (the "
                   "`python3 qa.py device` commands name them); artifacts through `python3 qa.py collect` into "
                   "`artifacts/<case>/<platform>/`.", ""]
-    lines += ["## Permissions", "", PERMISSIONS, ""]
+    lines += ["## Permissions", "", PERMISSIONS] + ([FRESH_INSTALL_PERMISSION.replace("<run>", run)]
+                                                     if order.get("fresh_install") else []) + [""]
     limits = order["limits"]
     lines += ["## Limits", "",
               f"- {limits['minutes']} minutes, {limits['tool_calls']} tool calls, USD {limits['cost_usd']}, context "

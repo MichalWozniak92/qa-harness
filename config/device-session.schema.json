@@ -408,6 +408,60 @@
         }
       }
     },
+    "fresh_installs": {
+      "type": "array",
+      "description": "Fresh installs of the app by python3 qa.py device fresh-install (rule 14, decision 2026-12-04): irreversible, so release lists a finished one under info and an unfinished one as a leftover",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "started_at",
+          "method",
+          "status"
+        ],
+        "properties": {
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "method": {
+            "enum": [
+              "pm_clear",
+              "uninstall_restart_testflight"
+            ]
+          },
+          "status": {
+            "enum": [
+              "started",
+              "uninstalled",
+              "restarting",
+              "waiting_unlock",
+              "waiting_testflight",
+              "done"
+            ]
+          },
+          "uninstalled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "restarted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "done_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "build": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "simulator": {
       "description": "iOS: the simulator reserved next to the iPhone for cases with automation (brief section 8, build step 4)",
       "type": "object",

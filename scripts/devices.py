@@ -682,6 +682,10 @@ def release(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.r
     info = covered_by_api_restore(run_dir, session)
     if info:
         save_session(run_dir, platform, session, root)
+    from scripts import fresh_install
+    reset_left, reset_info = fresh_install.release_lines(session)  # irreversible by design: info, or a leftover if unfinished
+    leftovers += reset_left
+    info = info + reset_info
     for entry in session["settings"]:
         if not entry["restored"] and not entry["key"].startswith("condition:"):
             where = f" on the {entry['target']}" if entry.get("target") else ""

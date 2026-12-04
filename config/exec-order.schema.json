@@ -474,6 +474,10 @@
       },
       "description": "Targets of the batch that are not set up yet in this run (stay-awake, proxy, baseline boot); the session setup covers only these"
     },
+    "fresh_install": {
+      "type": "boolean",
+      "description": "The tester consented to device-fresh-install in this run: the executor may run python3 qa.py device fresh-install before a case whose setup asks for a fresh install (rule 14, decision 2026-12-04)"
+    },
     "app_knowledge": {
       "type": "array",
       "maxItems": 25,
