@@ -25,6 +25,10 @@ needs the tester's consent (`--allow-major`).
   than six steps.
 - Carried from the first deployment unchanged: the execution queue follows the plan's `execution_order` inside a
   batch; `qa.py device fresh-install` resets the app with the tester's consent (rule 14 amended).
+- Publication of an updated case writes its testomat.io ID into the test block, so `check-tests` updates the test in
+  place; before, every update became a new test next to the old one. API and MCP calls take bare test and suite IDs
+  (`testomat.api_id`: `1ad0f469`, not `@T1ad0f469`); `delete_sandbox` counts a test as gone only when it deleted it
+  and the read-back no longer finds it.
 
 ## 0.5.8 (2026-12-03, after build step 5: harness gaps from real tickets)
 
