@@ -69,10 +69,11 @@ def commit_under_test(run_dir: Path | None, commit: str | None) -> str:
     return entry["commit"]
 
 
-def _run_logged(runner, argv: list[str], cwd: Path, log: Path, timeout: float) -> None:
+def _run_logged(runner, argv: list[str], cwd: Path, log: Path, timeout: float, env: dict | None = None) -> None:
     started = time.time()
     try:
-        proc = runner([str(a) for a in argv], cwd=str(cwd), capture_output=True, text=True, timeout=timeout)
+        extra = {"env": env} if env is not None else {}
+        proc = runner([str(a) for a in argv], cwd=str(cwd), capture_output=True, text=True, timeout=timeout, **extra)
     except FileNotFoundError:
         raise HarnessError(f"{argv[0]} is not installed or not on PATH") from None
     except subprocess.TimeoutExpired:

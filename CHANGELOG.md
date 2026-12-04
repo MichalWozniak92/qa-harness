@@ -100,6 +100,12 @@ needs the tester's consent (`--allow-major`).
     `automation target` finds the commit again after a release (the earlier target, then `app-code.json`).
   - `herdr wait-any` reports a pane that finished with a message sent outside a running batch (`message_done`, also a
     drive stop), and `herdr message` says so.
+  - Why the emulator kept dropping off adb (analysis after both demos): the Mac's swap was nearly full and most of the
+    emulator's memory was compressed or swapped out, so it stalled on cold starts and its adb link closed from the host
+    side; the emulator renders in software since an emulator update, the harness built a debug APK, and the APK build
+    left a Gradle and a Kotlin daemon holding 5 GB. Now `build-apk` runs Gradle without a daemon and Kotlin in process,
+    `automation target` warns when the Mac's swap is nearly full, the device check no longer asks an emulator for
+    Developer options, and the README asks for the QA or release variant as the emulator build.
 
 ## 0.5.10 (2026-12-04, harness gaps from the first project's second task and from 0.5.9)
 

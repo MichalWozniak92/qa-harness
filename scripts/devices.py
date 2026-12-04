@@ -166,7 +166,9 @@ def health(platform: str, serial: str, data: dict, runner=subprocess.run, repair
             "or update device_health.os_versions with the tester's consent")
     else:
         add("OS version", "ok", f"Android {info['os_version']} (SDK {info['sdk']})")
-    if limits.get("require_developer_mode", True):
+    if limits.get("require_developer_mode", True) and serial.startswith("emulator-"):
+        add("developer mode", "ok", "not needed on an emulator (adb is on by default)")
+    elif limits.get("require_developer_mode", True):
         dev = android.developer_options(adb)
         add("developer mode", "ok" if dev else "failed", "Developer options on" if dev else "Developer options off",
             "" if dev else "enable Developer options and USB debugging on the phone")

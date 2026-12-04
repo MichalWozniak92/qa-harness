@@ -218,7 +218,7 @@ def test_build_apk_builds_once_per_commit(deployed, monkeypatch, tmp_path):
             out.mkdir(parents=True, exist_ok=True)
             (out / "app-debug.apk").write_bytes(b"apk")
         return done("")
-    monkeypatch.setattr(build_sim, "_run_logged", lambda runner, argv, cwd, log, timeout: make(argv))
+    monkeypatch.setattr(build_sim, "_run_logged", lambda runner, argv, cwd, log, timeout, env=None: make(argv))
     result = build_apk.build(deployed, commit="HEAD", runner=make)
     assert result["apk"] == "app-debug.apk" and not result["reused"] and build_apk.apk_path(deployed, result).is_file()
     assert build_apk.build(deployed, commit="HEAD", runner=make)["reused"]

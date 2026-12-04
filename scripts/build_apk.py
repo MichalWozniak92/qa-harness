@@ -6,11 +6,17 @@ fix and the fix commit. Like `build_sim.py` it works in a detached worktree of t
 `platforms.android.emulator_build.prepare` and `build_command` (e.g. a cross-platform framework's APK build) and keeps
 the APK in `.cache/builds/<commit>/android/` with `build.json`; a second call for the same commit reuses it.
 
+Gradle runs without a daemon and Kotlin compiles in process (`GRADLE_OPTS`): a daemon left behind after the build
+held 5 GB of the Mac's memory through the first demo, and the emulator stalled for lack of it. The project's build
+should be the variant testers get (a QA or release build), not a debug build: a debug build of a cross-platform
+framework compiles at run time and makes every cold start of the emulator heavy.
+
 Usage: python3 qa.py build-apk [--commit <sha>] [<run>] [--rebuild]
 """
 from __future__ import annotations
 
 import glob
+import os
 import shutil
 import subprocess
 import time
@@ -20,6 +26,13 @@ from scripts import build_sim, profile as profile_mod
 from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
 
 BUILD_TIMEOUT = 3600
+NO_DAEMON = "-Dorg.gradle.daemon=false -Dkotlin.compiler.execution.strategy=in-process"
+
+
+def build_env(base: dict | None = None) -> dict:
+    env = dict(os.environ if base is None else base)
+    env["GRADLE_OPTS"] = f"{env.get('GRADLE_OPTS', '')} {NO_DAEMON}".strip()
+    return env
 
 
 def config(data: dict) -> dict:
@@ -61,10 +74,11 @@ def build(root: Path = ROOT, run_dir: Path | None = None, commit: str | None = N
     log.write_text(f"android build of {sha} at {iso()}\n", encoding="utf-8")
     started = time.time()
     env_records, secrets = build_sim._env_files(cfg, repo, tree, runner)
+    env = build_env()
     try:
         for argv in cfg.get("prepare", []):
-            build_sim._run_logged(runner, argv, tree, log, BUILD_TIMEOUT)
-        build_sim._run_logged(runner, cfg["build_command"], tree, log, BUILD_TIMEOUT)
+            build_sim._run_logged(runner, argv, tree, log, BUILD_TIMEOUT, env)
+        build_sim._run_logged(runner, cfg["build_command"], tree, log, BUILD_TIMEOUT, env)
         found = sorted(glob.glob(str(tree / cfg["apk_glob"])))
         if not found:
             raise HarnessError(f"No APK at {cfg['apk_glob']} after the build; see {log.relative_to(root)}")

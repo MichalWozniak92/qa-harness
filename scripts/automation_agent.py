@@ -144,6 +144,24 @@ def render_warning(root: Path, offset: int) -> str | None:
     return None
 
 
+SWAP_WARNING_SHARE = 0.8
+
+
+def host_memory_warning(runner=subprocess.run) -> str | None:
+    """A warning when the Mac's swap is nearly full: the emulator's memory is then compressed or swapped out, the
+    emulator stalls on every page it needs again and adb drops it (the first demo: swap 23.6 of 24.5 GB)."""
+    try:
+        out = runner(["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True, timeout=10).stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return None
+    sizes = dict(re.findall(r"(total|used) = ([0-9.]+)M", out))
+    total, used = float(sizes.get("total", 0)), float(sizes.get("used", 0))
+    if total and used / total >= SWAP_WARNING_SHARE:
+        return (f"the Mac's swap is {used / 1024:.1f} of {total / 1024:.1f} GB: the emulator or simulator will stall and adb "
+                "may drop it; close memory-heavy apps (browser tabs, idle build daemons) before the automation runs")
+    return None
+
+
 def _android_cfg(root: Path) -> dict:
     cfg = dict(DEFAULT_TARGETS, **(settings(profile_mod.load(root)).get("targets") or {}))
     return dict(cfg.get("android") or {})
@@ -237,6 +255,9 @@ def target(run_dir: Path, platform: str, root: Path = ROOT, commit: str | None =
             record["build"].update(version=info.get("version_name"), build_number=info.get("version_code"))
     else:
         raise HarnessError("The automation agent works on ios (simulator) or android (emulator)")
+    memory = host_memory_warning(runner)
+    if memory:
+        record["warnings"] = list(record.get("warnings") or []) + [memory]
     record.update(run_id=run["run_id"], reserved_at=iso())
     write_json_atomic(target_path(run_dir, platform), record)
     return record

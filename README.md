@@ -548,7 +548,7 @@ or Postman.
 | `critical_paths`, `env_dependencies`, `test_commands`, `user_roles`, `process_map` | From discovery and the interview. |
 | `exec` | `max_cases_per_batch` (10), `agent_failure_retries` (1), `wait_poll_seconds`, pane start, `/clear` and cleanup timeouts, `superagent_fresh_session_tokens` (180,000: above it the drive's stops advise a new superagent session resumed from `run.json`). |
 | `automation` | `targets.ios.simulator` and `targets.android.avd` (the automation agent's own devices; `targets.android.emulator_args` adds boot flags for the run's boot, e.g. `-gpu host -memory 4096`, and `targets.android.min_free_mb` the free space on /data the install needs, 2048), `proxy_on_subflow` (a subflow under `automation/maestro/` that turns the app's proxy on with `${QA_PROXY}`; the mutation probe inserts it after every `launchApp`), `proxy_host` per platform (127.0.0.1 for the simulator, 10.0.2.2 for the emulator), `validation_runs` (3), `quarantine` (window 10, 3 flaky in, 3 green out), `pr_flow_minutes`, `order_limits`. |
-| `platforms.android.emulator_build` | The APK build for the emulator: `prepare` commands, `build_command`, `apk_glob`, `env_files` (`qa.py build-apk`). |
+| `platforms.android.emulator_build` | The APK build for the emulator: `prepare` commands, `build_command`, `apk_glob`, `env_files` (`qa.py build-apk`). Build the variant testers get (a QA or release build with the app's test tooling switched on), not a debug build: a debug build of a cross-platform framework compiles at run time and makes every cold start heavy on the emulator. Gradle runs without a daemon. |
 | `platforms.<p>.proxy_method`, `platforms.<p>.debug` | `system` (device proxy; on the iPhone the executor sets the Wi-Fi proxy in Settings) or `app_debug_menu` (the app's own proxy switch; `debug.open` and `debug.proxy_setting` tell the executor how). |
 | `platforms.ios.simulator_build`, `platforms.ios.simulator` | The simulator build: `workspace` or `project`, `scheme`, `configuration`, or a `build_command` with its `app_glob` (e.g. a Flutter `build ios --simulator`), `prepare` commands, ignored `env_files` with their committed template; the simulator name and OS version to reserve. |
 | `api` | Module api: `base_urls` per environment, `allowed_hosts`, `allowed_write_methods`, `headers` and `platform_headers` (static, non-secret; the platform headers also pick the borrowed token), `token.source` (`proxyman_bearer`), `openapi`, `redact_keys`, `state_fields` (API fields holding account state: writes record their values and an API restore record lists what it restored). |
@@ -632,6 +632,9 @@ flowchart LR
 - **Mutation probe `failed_elsewhere` or a fixed-defect proof "does not reach its final assertion".** The flow failed
   before its `# Assert` comment (a wait or check of the way there): the rule or the old build broke navigation, not the
   final assertion. Put `# Assert` right before the assertions taken from the expected result; gate 17 needs it.
+- **`automation target` warns that the Mac's swap is nearly full.** The emulator's memory is then compressed or swapped
+  out; it stalls on cold starts, adb drops it and its network times out (the first demos: swap 23.6 of 24.5 GB, the
+  emulator at 7.5 GB with 6.8 GB compressed). Close memory-heavy apps and idle build daemons (`./gradlew --stop`) first.
 - **A case with a flow runs as the agent on the Android phone.** Its flow clears the app data (`clearState`, the index
   says `clears_state`): such flows run on simulators and emulators only, so a shared phone keeps its account and settings.
 - **Mutation probe `inconclusive`.** No request hit the rule: the proxy-on subflow did not turn the app's proxy on

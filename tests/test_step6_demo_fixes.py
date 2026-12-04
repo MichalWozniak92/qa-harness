@@ -446,3 +446,49 @@ def test_the_target_finds_the_commit_again_after_a_release(agent_run, deployed):
     agent.target(agent_run, "android", deployed, commit="d" * 40, runner=Machine(), popen=lambda *a, **k: None)
     agent.release(agent_run, deployed, runner=Machine())
     assert agent._commit(agent_run, "android", None) == "d" * 40
+
+
+def test_apk_builds_leave_no_gradle_daemon_and_pass_the_env(tmp_path, monkeypatch):
+    from scripts import build_apk, build_sim
+    env = build_apk.build_env({"GRADLE_OPTS": "-Xmx2g", "PATH": "/bin"})
+    assert env["GRADLE_OPTS"] == "-Xmx2g -Dorg.gradle.daemon=false -Dkotlin.compiler.execution.strategy=in-process"
+    assert build_apk.build_env({})["GRADLE_OPTS"].startswith("-Dorg.gradle.daemon=false")
+    seen = {}
+
+    def runner(argv, **kwargs):
+        seen.update(kwargs)
+        return done("built")
+    build_sim._run_logged(runner, ["flutter", "build", "apk"], tmp_path, tmp_path / "build.log", 10, env)
+    assert seen["env"]["GRADLE_OPTS"].endswith("in-process") and seen["cwd"] == str(tmp_path)
+
+
+def test_a_nearly_full_swap_warns_at_the_target(agent_run, deployed):
+    full = lambda argv, **k: done("total = 24576.00M  used = 23650.00M  free = 926.00M  (encrypted)")
+    assert "23.1 of 24.0 GB" in agent.host_memory_warning(full)
+    assert agent.host_memory_warning(lambda argv, **k: done("total = 24576.00M  used = 2048.00M  free = 22528.00M")) is None
+    assert agent.host_memory_warning(lambda argv, **k: done("")) is None
+
+    class Swapping(Machine):
+        def __call__(self, argv, **kwargs):
+            if argv[:2] == ["sysctl", "-n"]:
+                return full(argv)
+            return super().__call__(argv, **kwargs)
+    record = agent.target(agent_run, "android", deployed, commit="c" * 40, runner=Swapping(), popen=lambda *a, **k: None)
+    assert any("swap" in w for w in record["warnings"])
+
+
+def test_an_emulator_needs_no_developer_options():
+    from exec_fakes import FakeDevice
+    from scripts import devices
+    phone = FakeDevice()
+    phone.settings["development_settings_enabled"] = "0"
+
+    def emulator(argv, **kwargs):
+        argv = [str(a).replace("emulator-5554", "SERIAL123") for a in argv]
+        out = phone(argv, **kwargs)
+        if argv[:2] == ["adb", "devices"]:
+            out = done((out.stdout or "").replace("SERIAL123", "emulator-5554"))
+        return out
+    result = devices.health("android", "emulator-5554", {}, emulator, repair=False)
+    check = next(c for c in result["checks"] if c["name"] == "developer mode")
+    assert check["status"] == "ok" and "emulator" in check["detail"]
