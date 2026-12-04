@@ -98,7 +98,10 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
     taken = {(c, b["platform"]) for b in queue if b["status"] == "running" for c in b["cases"]}
     parts: dict[tuple, dict[str, list[dict]]] = {}
     tester: dict[str, list[dict]] = {}
-    for case in sorted(plan["cases"], key=lambda c: (c.get("batch") or 99, c["id"])):
+    # Inside a batch the plan's execution_order wins (setups often chain one case's end state into the next case);
+    # cases it does not list follow by ID (a run blocked a whole chain when the order came out alphabetical).
+    position = {case_id: index for index, case_id in enumerate(plan.get("execution_order") or [])}
+    for case in sorted(plan["cases"], key=lambda c: (c.get("batch") or 99, position.get(c["id"], len(position)), c["id"])):
         sequence = case.get("platform_sequence")
         for step, platform in enumerate(sequence or [p for p in platforms if p in case["platforms"]]):
             step = step if sequence else 0  # only a sequence puts a later platform into a later group

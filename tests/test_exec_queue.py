@@ -355,6 +355,24 @@ def test_executed_results_and_executor_blocked_are_never_lifted(exec_run, deploy
     assert {s["id"] for s in state.load(exec_run, "run-results.json", deployed)["scenarios"]} == {"L-aaaa01", "L-aaaa02"}
 
 
+def test_queue_follows_the_plans_execution_order_inside_a_batch(deployed):
+    from conftest import exec_plan_payload, write_flows
+    from scripts import run_folder
+
+    write_flows(deployed)
+    automation_index.build(deployed)
+    run = run_folder.create_run(deployed, "QAT-124", platforms=["android"])
+    payload = dict(exec_plan_payload(), execution_order=["L-aaaa03", "L-aaaa02", "L-aaaa01"])
+    write_json(run / "proposals/plan-1.json", {"schema_version": 1, "kind": "plan", "role": "planner", "created_at": iso(),
+                                               "payload": payload, "summary": "plan"})
+    state.merge_proposal(run, run / "proposals/plan-1.json", deployed)
+    state.accept_plan(run, "Tester", deployed)
+    queue = exec_queue.build_queue(run, deployed)
+    # A chained batch runs in the plan's order, not by ID; batch numbers still decide the groups.
+    assert [(b["id"], b["cases"]) for b in queue if b["executor"] == "exec-android"] == [
+        ("android-b1", ["L-aaaa02", "L-aaaa01"]), ("android-b2", ["L-aaaa03"])]
+
+
 def test_build_queue_picks_lifted_cases_again(exec_run, deployed):
     set_profile(deployed, env_dependencies=[GATEWAY])
     exec_queue.build_queue(exec_run, deployed)
