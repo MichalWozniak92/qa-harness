@@ -374,7 +374,11 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         raise HarnessError(f"Batch {batch_id} is {batch['status']}")
     cases_by_id = {c["id"]: c for c in plan["cases"]}
     session = devices.load_session(run_dir, batch["platform"], root)
-    differences = {d["id"]: d for d in automation_index.plan_differences(root, plan)}
+    from scripts import automation_candidates
+    # A flow the automation agent writes during this run waits for gate 17 and the tester's review: its case keeps the
+    # plan's automation status and the agent executes it (build step 6, parallel automation).
+    in_review = {c["id"] for c in automation_candidates.accepted(run_dir)}
+    differences = {d["id"]: d for d in automation_index.plan_differences(root, plan) if d["id"] not in in_review}
     sim = session.get("simulator") or {}
     sim_ready = bool(sim.get("build") and sim.get("build_source"))  # the harness build of the commit under test (rule 12)
     cases = []
@@ -386,6 +390,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
                                "re-accepts the plan first (python3 qa.py state reopen-plan, gate 4)")
         entry = automation_index.lookup(root, case_id)
         target, agent_reason = "phone", None
+        if entry and case_id in in_review and case.get("automation", "none") != entry["status"]:
+            entry = None  # the plan's status stands until the new flow passed gate 17 and the tester's review
         if entry and entry.get("quarantine") and batch["executor"] != "exec-manual":
             agent_reason = ("the automation is in quarantine (rule 50: 3 flaky runs in its last 10); its result is not "
                             "evidence, so the agent runs the case")

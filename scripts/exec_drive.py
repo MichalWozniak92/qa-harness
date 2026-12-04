@@ -136,16 +136,17 @@ def drive(run_dir: Path, root: Path = ROOT, herdr=None, minutes: float = 240, wa
         open_requests = [name for name, _ in state.list_requests(run_dir, root)]
         if open_requests:
             return _stop(run_dir, root, "requests", merged, requests=open_requests)
-        running = [b for b in run.get("batches", []) if b["status"] == "running"
-                   and (not platforms or b["platform"] in platforms)]
+        running = [b for b in run.get("batches", []) if b["status"] == "running" and b["executor"] != "exec-auto"
+                   and (not platforms or b["platform"] in platforms)]  # the automation agent works beside the queue
+        automating = [b for b in run.get("batches", []) if b["status"] == "running" and b["executor"] == "exec-auto"]
         if not running:
             group = [b for b in exec_queue.next_group(run) if not platforms or b["platform"] in platforms]
-            if not group:
+            if not group and not automating:
                 return _stop(run_dir, root, "queue_empty", merged)
             manual = [b["id"] for b in group if b["executor"] == "exec-manual"]
             if manual:
                 return _stop(run_dir, root, "manual_batch", merged, batches=manual)
-            stopped = _dispatch(run_dir, root, herdr, group, run.get("mode") == "retest")
+            stopped = _dispatch(run_dir, root, herdr, group, run.get("mode") == "retest") if group else None
             if stopped:
                 return _stop(run_dir, root, stopped.pop("reason"), merged, **stopped)
         remaining_ms = int(max(1.0, deadline - clock()) * 1000)

@@ -171,3 +171,30 @@ def test_gate_17_mutation_none_assertion_guard_and_fixed_defect(exec_run, deploy
     assert lint.gate(exec_run, "L-aaaa05", deployed, runner=lambda argv, **k: done(), guard_diff=diff)["passed"]
     assert lint.review_verdict(exec_run, "L-bbbb99") == (None, "no automation review names this case")
     assert state.load(exec_run, "run.json", deployed)["run_id"] == exec_run.name
+
+
+def test_the_post_write_hook_lints_a_flow_at_once_and_checks_automation_results(deployed, exec_run, monkeypatch):
+    from scripts import validate_written
+    bad = write(deployed, "flows/x/broken.yaml", "# qa-case: L-aaaa09\nappId: x\n---\n- tapOn: \"Save\"\n")
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        code = lint.main([argv[-1]], root=deployed, runner=lambda a, **k: done("Incorrect Command Format", 1))
+        return subprocess.CompletedProcess(argv, code, "ERROR syntax" if code else "", "")
+    monkeypatch.setattr(validate_written.subprocess, "run", fake_run)
+    problems = validate_written.validate(bad, deployed)
+    assert problems == ["ERROR syntax"] and calls[0][1].endswith("scripts/automation_lint.py")
+    monkeypatch.undo()
+    result = exec_run / "results/exec-auto-android-b3.json"
+    write_json(result, {"schema_version": 1, "run_id": exec_run.name, "batch": "android-b3", "executor": "exec-auto",
+                        "platform": "android", "cases": [{"id": "L-aaaa03", "status": "implemented"}], "carry_over": []})
+    assert validate_written.validate(result, deployed) == []
+    write_json(result, {"schema_version": 1, "executor": "exec-auto"})
+    assert any("missing required property" in p for p in validate_written.validate(result, deployed))
+    run_test = exec_run / "automation/api/test_state.py"
+    run_test.parent.mkdir(parents=True, exist_ok=True)
+    run_test.write_text("def test_setup():\n    pass\n")
+    assert validate_written.validate(run_test, deployed) == []  # run-folder API tests are not linted by the hook
+    good = write(deployed, "subflows/fine.yaml", "appId: x\n---\n- assertVisible:\n    id: home\n")
+    assert lint.main([str(good)], root=deployed, runner=lambda a, **k: done("OK")) == 0

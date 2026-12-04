@@ -249,3 +249,34 @@ def test_guard_keeps_the_automation_agent_on_its_own_files_and_target(deployed, 
     review = str(deployed / "runs/task-QAT-1/r/automation-review.md")
     assert decide("Write", {"file_path": review, "content": "x"}, "automation-reviewer") is None
     assert decide("Write", {"file_path": flow, "content": "x"}, "automation-reviewer").kind == "deny"
+
+
+def test_a_flow_written_in_this_run_waits_for_review_before_orders_use_it(agent_run, deployed):
+    from exec_fakes import FakeDevice
+    from scripts import devices, exec_queue
+    write_flow(deployed)
+    automation_index.build(deployed)
+    assert automation_index.lookup(deployed, "L-aaaa03")["status"] == "full"
+    devices.reserve(agent_run, "android", None, deployed, FakeDevice())
+    exec_queue.build_queue(agent_run, deployed)
+    batch = next(b for b in state.load(agent_run, "run.json", deployed)["batches"] if "L-aaaa03" in b["cases"])
+    order = exec_queue.write_order(agent_run, batch["id"], deployed)  # no plan-versus-index refusal
+    assert next(c for c in order["cases"] if c["id"] == "L-aaaa03")["run_as"] == "agent"
+
+
+def test_the_drive_dispatches_executor_groups_while_the_automation_agent_works(agent_run, deployed, monkeypatch):
+    from scripts import exec_drive, exec_queue, herdr_ctl, usage_report
+    run = state.load(agent_run, "run.json", deployed)
+    state.set_batches(agent_run, run.get("batches", []) + [{"id": "android-b9", "platform": "android", "number": 9,
+                                                            "executor": "exec-auto", "cases": ["L-aaaa03"], "status": "running",
+                                                            "order": "orders/x.md", "result": "results/exec-auto-android-b9.json"}],
+                      deployed)
+    dispatched = []
+    monkeypatch.setattr(usage_report, "budget_check", lambda run_dir, root: ({}, []))
+    monkeypatch.setattr(exec_queue, "next_group", lambda run: [] if dispatched else [{"id": "android-b1", "executor": "exec-android",
+                                                                                      "platform": "android"}])
+    monkeypatch.setattr(exec_drive, "_dispatch", lambda *a, **k: dispatched.append(a[3]) and None)
+    events = iter([{"event": "timeout"}, {"event": "done", "role": "exec-auto", "result": "results/exec-auto-android-b9.json"}])
+    monkeypatch.setattr(herdr_ctl, "wait_any", lambda *a, **k: next(events))
+    outcome = exec_drive.drive(agent_run, deployed, herdr=object(), minutes=5, passive=lambda *a: None)
+    assert dispatched and outcome["stop"] == "automation_result"

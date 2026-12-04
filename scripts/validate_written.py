@@ -17,6 +17,7 @@ from scripts.jsonschema_lite import validate as schema_validate
 
 RUN_FILES = [
     (re.compile(r"/proposals/[^/]+\.json$"), "config/proposal.schema.json"),
+    (re.compile(r"/results/exec-auto-[a-z]+-b\d+\.json$"), "config/automation-result.schema.json"),
     (re.compile(r"/results/exec-[a-z]+(-[a-z]+)?(-b\d+)?\.json$"), "config/exec-result.schema.json"),
     (re.compile(r"/requests/[^/]+\.json$"), "config/request.schema.json"),
 ]
@@ -27,7 +28,7 @@ CONFIG_SCHEMAS = {
 }
 LATER = [
     (re.compile(r"^testcases/.+\.test\.md$|/testcases/.+\.test\.md$"), "scripts/validate_testcases.py"),
-    (re.compile(r"^automation/|/automation/"), "scripts/automation_lint.py"),
+    (re.compile(r"^automation/(maestro|api|playwright)/.+\.(ya?ml|py|ts)$"), "scripts/automation_lint.py"),
     (re.compile(r"/orders/exec-[^/]+\.md$"), "scripts/validate_orders.py"),
 ]
 

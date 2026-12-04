@@ -172,7 +172,9 @@ For expected results only the requirements registry (rule 58).
      (`python3 qa.py automation approve-assertions <run> --case L-x --by "<tester>"` only after it). Give the tester the
      diff (`automation-diff.patch`), the review and the gate: they review every generated line; after their acceptance
      commit `automation/` in the deployment (`git add automation && git commit -m "automation: <case> <title>"`), never
-     before. `python3 qa.py automation release <run>` when the agent is done (gate 12). The change list then carries the
+     before; a flow the tester rejects or gate 17 refuses is removed again (`git restore` and `git clean` on its files
+     under `automation/`, then `python3 qa.py automation index`). Until then its case keeps the plan's automation status
+     in orders. `python3 qa.py automation release <run>` when the agent is done (gate 12). The change list then carries the
      case with `automation: full`. The manual commands (`exec order`, `herdr start|clear|
      prompt|wait-any`, `state merge`, `exec quick-stop`) stay for a single batch the drive cannot handle.
    - Pane messages (rule 54; only with `exec.pane_messages` on in the profile): to answer a pane that waits for an

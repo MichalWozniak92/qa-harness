@@ -33,7 +33,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
+if __package__ in (None, ""):  # the post-write hook runs this file as a script (validate_written.py)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic  # noqa: E402
 
 MAESTRO = "maestro"
 SUITE_ROOT = "automation/maestro"
@@ -341,3 +344,18 @@ def render_gate(result: dict) -> str:
     lines = [f"gate 17 {result['case']} ({result['flow']}): {'PASS' if result['passed'] else 'FAIL'}"]
     lines += [f"  {'ok  ' if c['ok'] else 'FAIL'} {c['check']}: {c['detail']}" for c in result["checks"]]
     return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None, root: Path = ROOT, runner=subprocess.run) -> int:
+    """`python3 scripts/automation_lint.py <file> ...`: the post-write hook's check of a flow or test the moment it is
+    written, so a syntax error goes back to the author at once (brief section 16)."""
+    paths = list(sys.argv[1:] if argv is None else argv)
+    report = lint(root, paths, syntax=True, runner=runner)
+    if report["errors"]:
+        print(render(report))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
