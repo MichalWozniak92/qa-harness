@@ -63,8 +63,9 @@ def build(root: Path = ROOT, run_dir: Path | None = None, commit: str | None = N
     sha = build_sim._git(runner, repo, "rev-parse", "--verify", f"{commit_under_test(run_dir, commit)}^{{commit}}")
     out = root / ".cache" / "builds" / sha / "android"
     meta = out / "build.json"
-    if meta.is_file() and not rebuild and (out / read_json(meta)["apk"]).is_file():
-        return dict(read_json(meta), reused=True)
+    wanted = [str(a) for a in cfg["build_command"]]
+    if meta.is_file() and not rebuild and (out / read_json(meta)["apk"]).is_file() and read_json(meta).get("command") == wanted:
+        return dict(read_json(meta), reused=True)  # the same commit built another way (a debug build) is built again
     tree = root / ".cache" / "worktrees" / sha
     if not tree.exists():
         tree.parent.mkdir(parents=True, exist_ok=True)

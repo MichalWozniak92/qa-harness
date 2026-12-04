@@ -223,6 +223,11 @@ def test_build_apk_builds_once_per_commit(deployed, monkeypatch, tmp_path):
     assert result["apk"] == "app-debug.apk" and not result["reused"] and build_apk.apk_path(deployed, result).is_file()
     assert build_apk.build(deployed, commit="HEAD", runner=make)["reused"]
     assert "android build" in build_apk.summary(result)
+    set_profile(deployed, platforms={"android": {"emulator_build": {"build_command": ["make", "apk", "--release"],
+                                                                    "apk_glob": "build/*.apk"}}})
+    monkeypatch.setattr(build_sim, "_run_logged", lambda runner, argv, cwd, log, timeout, env=None: make(argv[:2]))
+    again = build_apk.build(deployed, commit="HEAD", runner=make)
+    assert not again["reused"] and again["command"][-1] == "--release"  # another build command: built again
     with pytest.raises(HarnessError, match="Android build under test"):
         build_apk.commit_under_test(tmp_path, None)
     set_profile(deployed, platforms={"android": {"emulator_build": {"apk_glob": "x"}}})

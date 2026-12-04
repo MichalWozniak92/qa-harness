@@ -106,6 +106,10 @@ needs the tester's consent (`--allow-major`).
     left a Gradle and a Kotlin daemon holding 5 GB. Now `build-apk` runs Gradle without a daemon and Kotlin in process,
     `automation target` warns when the Mac's swap is nearly full, the device check no longer asks an emulator for
     Developer options, and the README asks for the QA or release variant as the emulator build.
+  - `build-apk` reuses a cached APK only when it was built with the profile's current build command (a change from a
+    debug to a QA build kept serving the old debug APK of the same commit).
+  - The doctor test no longer reaches the devices connected to the Mac (in a deployment an adb call to a busy emulator
+    timed out and stopped `qa.py upgrade`).
 
 ## 0.5.10 (2026-12-04, harness gaps from the first project's second task and from 0.5.9)
 

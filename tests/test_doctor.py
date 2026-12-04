@@ -177,6 +177,7 @@ def test_claude_code_auto_updates_are_off_in_the_harness_and_reported_at_user_le
 def test_full_run_and_render(deployed, monkeypatch):
     monkeypatch.setattr(doctor, "HOME", deployed)
     monkeypatch.setattr(doctor, "check_mobile", lambda modules: [("OK", "mobile", "stub")])
+    monkeypatch.setattr(doctor, "check_devices", lambda data, modules: [("OK", "devices", "stub")])  # no real adb in tests
     results = doctor.run(deployed)
     names = {name for _, name, _ in results}
     assert {"python", "profile", "harness settings", "auto memory", "workspace trust"} <= names
