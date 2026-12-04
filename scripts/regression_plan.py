@@ -10,11 +10,11 @@ tag). `propose <run>` splits it:
   becomes the run's plan proposal, executed by the agent or the tester like a task's plan after the tester accepts it
   (gate 4).
 
-`--impact` limits the set to the regression subset of `impact.json` (each case keeps its reason); the tester decides
-(the superagent shows the impact first). `regression-scope.json` keeps both parts and the reasons; the release readiness
+`--impact` limits the set to the regression subset of `impact.json` (each case keeps its reason) and `--only` to the
+cases the tester names; the tester decides (the superagent shows the impact first). `regression-scope.json` keeps both parts and the reasons; the release readiness
 report closes the run (`qa.py release-readiness <run>`).
 
-Usage: python3 qa.py regression plan <run> [--impact] [--include L-x ...]
+Usage: python3 qa.py regression plan <run> [--impact] [--only L-x ...] [--include L-x ...]
 """
 from __future__ import annotations
 
@@ -42,7 +42,8 @@ def _plan_case(case: dict, automation: str, entry: dict | None, platforms: list[
     return out
 
 
-def propose(run_dir: Path, root: Path = ROOT, use_impact: bool = False, include: list[str] | None = None) -> dict:
+def propose(run_dir: Path, root: Path = ROOT, use_impact: bool = False, include: list[str] | None = None,
+            only: list[str] | None = None) -> dict:
     from scripts import automation_index, state, testcase_files
     run_dir, root = Path(run_dir).resolve(), Path(root)
     run = state.load(run_dir, "run.json", root)
@@ -57,6 +58,12 @@ def propose(run_dir: Path, root: Path = ROOT, use_impact: bool = False, include:
             raise HarnessError("No impact.json in the run: python3 qa.py impact <run> first")
         subset = {c["id"]: c["reason"] for c in read_json(path)["regression_subset"]}
         chosen = {c: subset[c] for c in chosen if c in subset}
+    if only:
+        unknown = [c for c in only if c not in chosen]
+        if unknown:
+            raise HarnessError(f"Not in the regression set{' of the impact subset' if use_impact else ''}: {', '.join(unknown)} "
+                               "(--include adds a case outside it)")
+        chosen = {c: f"{chosen[c]}; chosen by the tester" for c in only}
     for case_id in include or []:
         if case_id not in cases:
             raise HarnessError(f"{case_id} is not a project case")

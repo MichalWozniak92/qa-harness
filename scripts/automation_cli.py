@@ -37,7 +37,7 @@ def cmd_impact(args) -> int:
 
 def cmd_regression(args) -> int:
     from scripts import regression_plan
-    _print(regression_plan.propose(_run(args.run), ROOT, args.impact, args.include))
+    _print(regression_plan.propose(_run(args.run), ROOT, args.impact, args.include, args.only))
     return 0
 
 
@@ -67,6 +67,7 @@ def register(sub) -> None:
     s = sub.add_parser("regression", help="regression plan <run> [--impact] [--include L-x ...]: the regression run's plan "
                                           "proposal (checklist) and its automated part")
     s.add_argument("op", choices=["plan"]); s.add_argument("run"); s.add_argument("--impact", action="store_true")
+    s.add_argument("--only", nargs="*", default=[], help="only these cases of the regression set")
     s.add_argument("--include", nargs="*", default=[]); s.set_defaults(handler=cmd_regression)
 
     s = sub.add_parser("release-readiness", help="Release readiness report of a regression run, no model (section 12)")

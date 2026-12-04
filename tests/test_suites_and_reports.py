@@ -134,6 +134,9 @@ def test_regression_plan_and_release_readiness(deployed, tmp_path):
     write_json(run / "impact.json", {"base": "a" * 40, "head": "b" * 40, "areas": [{"area": "settings"}],
                                      "regression_subset": [{"id": "L-aaaa03", "reason": "area settings changed"}]})
     assert regression_plan.propose(run, deployed, use_impact=True, include=["L-aaaa05"])["checklist"] == 2
+    assert regression_plan.propose(run, deployed, only=["L-aaaa03"])["automated"] == 0
+    with pytest.raises(HarnessError, match="Not in the regression set"):
+        regression_plan.propose(run, deployed, only=["L-aaaa05"])
     task = run_folder.create_run(deployed, "QAT-201", platforms=["android"])
     with pytest.raises(HarnessError, match="mode regression"):
         regression_plan.propose(task, deployed)

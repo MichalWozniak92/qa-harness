@@ -260,7 +260,8 @@ The tester's defects ready for QA: `python3 qa.py retest queue` (first session o
 **Regression** (mode `regression`, before a release; key: the release ticket). `python3 qa.py start <KEY> --mode
 regression`; `python3 qa.py impact <run> [--base <rev>]` and show `impact.md` (changed areas, shared components, API
 contracts, a smoke set and a regression subset with reasons); the tester chooses the whole regression set or the
-subset: `python3 qa.py regression plan <run> [--impact] [--include L-x ...]` writes the plan proposal (the checklist:
+subset or the cases they name: `python3 qa.py regression plan <run> [--impact] [--only L-x ...] [--include L-x ...]`
+writes the plan proposal (the checklist:
 cases without full automation or in quarantine) and `regression-scope.json` (the automated part). Merge it, take the
 tester's acceptance (gate 4), then steps 4-7 for the checklist. The automated part runs from the command line on the
 agent's targets: `python3 qa.py automation target <run> --platform <p>`, then `python3 qa.py suite rc --platform <p> --run

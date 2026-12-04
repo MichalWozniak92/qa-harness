@@ -149,7 +149,7 @@ flowchart TB
 | `CLAUDE.md` | Hard rules every session reads (under 200 lines). |
 | `.claude/settings.json`, `.claude/hooks/` | Permissions (allow, ask, deny), sandbox, hooks; protected, changed only through template pull requests. |
 | `.claude/agents/` | Role definitions: background subagents (`requirements`, `static-analysis`, `planner`, `consultant`, `provenance`, `exec-api`, `verifier`, `reporter`, `log-triage`, `automation-reviewer`) and pane roles (`exec-android`, `exec-ios`, `exec-auto`); project additions are `project-*.md`. |
-| `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), `qa-publish-tests` (change list to testomat.io), `qa-daily`, role skills `qa-*` (`qa-verify`, `qa-report` among them); `project-context` is generated per project. |
+| `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), `qa-publish-tests` (change list to testomat.io), `qa-daily`, role skills `qa-*` (`qa-verify`, `qa-report`, `qa-automation` for the automation agent and `qa-automation-review` for its reviewer among them); `project-context` is generated per project. |
 | `config/` | Core configuration: profile defaults and schemas, modules, roles, gates, rules, statuses, tool versions, database schema and named queries, capabilities catalogue. `config/project.json` and `config/areas.json` are the project's. |
 | `scripts/` | Deterministic scripts (standard library only): Jira sync and fetch, enrichment, validators, test design, test data, ingest, renderer, evals. |
 | `prompts/`, `templates/`, `evals/rubrics/`, `evals/critic/` | Model prompts for print jobs, the business test plan template, judge rubrics, the critic eval's synthetic Verifier order with planted false evidence. |
@@ -497,7 +497,8 @@ flaky statistics. `--dry-run` lists the flows. Output: `runs/suites/<suite>-<pla
 
 **Regression.** `python3 qa.py start <KEY> --mode regression` (the release ticket), `python3 qa.py impact <run> [--base
 <rev>]` (changed areas, shared components, API contracts, the open defects of each area, a smoke set and a regression
-subset with reasons; you decide what runs), `python3 qa.py regression plan <run> [--impact] [--include L-x ...]` (the
+subset with reasons; you decide what runs), `python3 qa.py regression plan <run> [--impact] [--only L-x ...] [--include
+L-x ...]` (the
 plan proposal holds the checklist: regression cases without full automation or in quarantine; `regression-scope.json`
 holds the automated part), plan acceptance, the checklist through the executors and your `exec-manual` pane, the
 automated part with `python3 qa.py suite rc --platform <p> --run <run>`, its JUnit into testomat.io as the run's
