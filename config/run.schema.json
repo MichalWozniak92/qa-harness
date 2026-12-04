@@ -575,6 +575,10 @@
                 },
                 "sha256": {
                   "type": "string"
+                },
+                "settled_at": {
+                  "type": "string",
+                  "description": "When the pane finished with this message outside a running batch (wait-any event message_done)"
                 }
               }
             }

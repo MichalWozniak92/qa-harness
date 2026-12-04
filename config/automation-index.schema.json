@@ -140,6 +140,10 @@
               "null"
             ],
             "description": "qa-fixed-defect header: Jira key and fix commit (rule 57)"
+          },
+          "clears_state": {
+            "type": "boolean",
+            "description": "The flow or a subflow clears the app data (launchApp clearState: true or clearState): simulators and emulators only, never a shared phone"
           }
         }
       }

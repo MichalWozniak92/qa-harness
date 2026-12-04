@@ -73,6 +73,9 @@ def exclusion(case: dict, retired: set[str]) -> str | None:
     return None
 
 
+AS_OF = "@as_of"  # the time of the Jira data the statuses come from (never a ticket key)
+
+
 def _ticket_statuses(root: Path, keys: set[str]) -> dict[str, str | None]:
     from scripts import qa_db
     path = qa_db.db_path(root)
@@ -81,7 +84,35 @@ def _ticket_statuses(root: Path, keys: set[str]) -> dict[str, str | None]:
     with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as conn:
         rows = conn.execute(f"SELECT key, status_category FROM jira_issues WHERE key IN ({','.join('?' * len(keys))})",
                             sorted(keys)).fetchall()
-    return {key: category for key, category in rows}
+        statuses = {key: category for key, category in rows}
+        if statuses:
+            with contextlib.suppress(sqlite3.Error):
+                statuses[AS_OF] = qa_db.as_of(conn)
+    return statuses
+
+
+def _issue_type(root: Path, key: str | None) -> str | None:
+    from scripts import qa_db
+    path = qa_db.db_path(root)
+    if not key or not path.is_file():
+        return None
+    with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as conn:
+        row = conn.execute("SELECT issue_type FROM jira_issues WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def _defect_of_run(run_dir: Path | None, root: Path) -> str | None:
+    """The defect a run in mode automation automates (rule 57): its issue when Jira lists it as a defect type
+    (`enrich_issue_types`, default Bug). A retest names its defect in plan.retest instead."""
+    from scripts import profile as profile_mod
+    path = Path(run_dir) / "run.json" if run_dir is not None else None
+    if path is None or not path.is_file():
+        return None
+    run = read_json(path)
+    if run.get("mode") != "automation" or not run.get("issue"):
+        return None
+    types = set(profile_mod.load(root).get("enrich_issue_types") or ["Bug"])
+    return run["issue"] if _issue_type(root, run["issue"]) in types else None
 
 
 def _area_paths(root: Path, suite: str) -> list[str]:
@@ -128,8 +159,9 @@ def stability(case: dict, rows: list[dict], root: Path, registry: dict, statuses
     keys |= {re.sub(r"-(AC\d+)$", "", r) for r in REQ_ID.findall(case.get("basis") or "") if "-AC" in r}
     if keys and statuses:
         open_keys = sorted(k for k in keys if (statuses.get(k) or "").lower() != "done")
+        stamp = f" (Jira data of {statuses.get(AS_OF) or 'an unknown time'}; python3 qa.py sync refreshes it)"
         checks.append({"check": "ticket done", "ok": not open_keys,
-                       "detail": f"not done: {', '.join(open_keys)}" if open_keys else ", ".join(sorted(keys))})
+                       "detail": f"not done: {', '.join(open_keys)}{stamp}" if open_keys else ", ".join(sorted(keys))})
     else:
         checks.append({"check": "ticket done", "ok": None,
                        "detail": "no project database or no ticket key in the case" if keys or not statuses else "no ticket key"})
@@ -197,6 +229,7 @@ def find(root: Path = ROOT, run_dir: Path | None = None, project: bool = False, 
     three = {c["case_id"]: c for c in execution_ledger.candidates(root, rows)}
     passes_now = _run_passes(run_dir)
     retests = {i["case"]: i for i in ((plan.get("retest") or {}).get("items") or []) if i.get("retest_of")}
+    defect = _defect_of_run(run_dir, root)
     retired = {r["id"] for r in plan.get("retire") or []}
     retired_file = root / "testcases/retired.json"
     if retired_file.is_file():
@@ -225,14 +258,18 @@ def find(root: Path = ROOT, run_dir: Path | None = None, project: bool = False, 
         if regression and has_pass:
             reasons.append("regression: it comes back at every release")
         retest = retests.get(case_id)
-        if retest and case_id in passes_now:
-            reasons.append(f"verifies the fixed defect {retest['retest_of']} (rule 57)")
+        fixed = retest["retest_of"] if retest and case_id in passes_now else None
+        if fixed is None and defect and case_id in planned and (
+                defect in (case.get("labels") or []) or (case.get("basis") or "").startswith(defect)):
+            fixed = defect  # mode automation of a defect: the before-and-after check proves it (rule 57)
+        if fixed:
+            reasons.append(f"verifies the fixed defect {fixed} (rule 57)")
         if not reasons:
             continue
         item = {"id": case_id, "title": case.get("title"), "reason": "; ".join(reasons), "reasons": reasons,
                 "steps_hash": digest, "level": case.get("automation_level") or "ui",
                 "current_automation": entry.get("status") or "none",
-                "fixed_defect": {"key": retest["retest_of"]} if retest else None}
+                "fixed_defect": {"key": fixed} if fixed else None}
         excluded = exclusion(case, retired)
         stable = stability(case, rows, root, registry, statuses, commit, runner)
         item.update(exclusion=excluded, stability=stable)

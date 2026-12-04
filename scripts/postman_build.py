@@ -158,7 +158,15 @@ def template_path(path: str) -> str:
 
 
 def _normalized(method: str, path: str) -> tuple[str, str]:
-    return method.upper(), re.sub(r":[A-Za-z_][A-Za-z0-9_]*", ":id", re.sub(r"\{[^}]+\}", ":id", path.split("?")[0]))
+    path = re.sub(r"\{\{[^}]+\}\}", ":id", path.split("?")[0])  # {{storeId}} before {storeId}
+    return method.upper(), re.sub(r":[A-Za-z_][A-Za-z0-9_]*", ":id", re.sub(r"\{[^}]+\}", ":id", path))
+
+
+def _same_template(a: tuple[str, str], b: tuple[str, str]) -> bool:
+    """Same method and path, a path variable on either side matching any one segment (/v1/stores/XYZ001 is the
+    collection's /v1/stores/:storeId; a store code is no ID_SEGMENT, so traffic keeps it literal)."""
+    left, right = a[1].strip("/").split("/"), b[1].strip("/").split("/")
+    return a[0] == b[0] and len(left) == len(right) and all(x == y or ":id" in (x, y) for x, y in zip(left, right))
 
 
 HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
@@ -225,8 +233,12 @@ def diff(existing: dict, items: list[dict]) -> list[dict]:
                 known.add(_normalized(req.get("method", "GET"), raw.replace("{{baseUrl}}", "")))
             walk(node.get("item"))
     walk(existing.get("item"))
-    return [item for item in items if _normalized(item["request"]["method"], item["request"]["url"]["raw"].replace("{{baseUrl}}", ""))
-            not in known]
+    out = []
+    for item in items:
+        seen = _normalized(item["request"]["method"], item["request"]["url"]["raw"].replace("{{baseUrl}}", ""))
+        if seen not in known and not any(_same_template(seen, k) for k in known):
+            out.append(item)
+    return out
 
 
 def merge(existing: dict, items: list[dict], label: str) -> dict:

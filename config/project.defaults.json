@@ -225,7 +225,9 @@
         "simulator": null
       },
       "android": {
-        "avd": null
+        "avd": null,
+        "emulator_args": [],
+        "min_free_mb": 2048
       }
     },
     "proxy_on_subflow": null,

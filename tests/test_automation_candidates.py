@@ -153,7 +153,7 @@ def test_exclusions_and_stability_keep_cases_out(exec_run, deployed):
         conn.execute("INSERT INTO jira_issues(key, issue_type, status, status_category, created_at, updated_at, title, "
                      "content_hash) VALUES ('QAT-123', 'Story', 'In Progress', 'In Progress', 'x', 'x', 't', 'h')")
     item = next(c for c in cand.find(deployed, exec_run)["not_proposed"] if c["id"] == "L-aaaa03")
-    assert "not done: QAT-123" in item["why_not"]
+    assert "not done: QAT-123" in item["why_not"] and "python3 qa.py sync" in item["why_not"]
 
 
 def test_views_changed_since_the_last_execution_block_a_candidate(exec_run, deployed, monkeypatch):

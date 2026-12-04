@@ -16,6 +16,9 @@ header comments, so the Maestro syntax stays untouched:
 The Maestro `tags:` of the flow become `tags` and `suites` (suite-pr, suite-nightly, suite-rc; `regression` implies
 nightly and rc, brief section 9). `runFlow` references become the prefix subflow list. `last_green_build`, `flaky`,
 `flaky_rate` and the quarantine survive a rebuild; the quarantine is computed from the ledger's runner rows (rule 50).
+`clears_state` is true when the flow or a subflow it runs clears the app data (`launchApp` with `clearState: true`, or
+`clearState`): such a flow runs on simulators and emulators only, never on a shared phone, where the agent executes the
+case instead (the phone keeps its signed-in account and settings).
 """
 from __future__ import annotations
 
@@ -37,6 +40,7 @@ MUTATION_KINDS = {"status", "block", "once"}
 SUITE_TAGS = {"suite-pr": "pr", "suite-nightly": "nightly", "suite-rc": "rc"}
 RUN_FLOW = re.compile(r"runFlow:\s*(?:\n\s+file:\s*)?[\"']?([^\"'\n]+\.ya?ml)")
 CASE_ID = re.compile(r"^L-[0-9a-f]{6,12}$")
+CLEARS_STATE = re.compile(r"clearState:\s*true\b|^\s*-\s*clearState\b", re.M)
 
 
 def parse_tags(text: str) -> list[str]:
@@ -90,6 +94,16 @@ def parse_fixed_defect(value: str | None) -> dict | None:
     return {"key": match.group(1), "fix_commit": match.group(2)}
 
 
+def clears_state(path: Path, seen: set | None = None) -> bool:
+    """The flow or a subflow it runs (recursively) clears the app data."""
+    path, seen = Path(path).resolve(), seen if seen is not None else set()
+    if path in seen or not path.is_file():
+        return False
+    seen.add(path)
+    text = path.read_text(encoding="utf-8")
+    return bool(CLEARS_STATE.search(text)) or any(clears_state(path.parent / ref.strip(), seen) for ref in RUN_FLOW.findall(text))
+
+
 def parse_flow(path: Path, suite_root: Path) -> list[tuple[str, dict]]:
     text = Path(path).read_text(encoding="utf-8")
     meta: dict = {"case": []}
@@ -122,7 +136,7 @@ def parse_flow(path: Path, suite_root: Path) -> list[tuple[str, dict]]:
     tags = parse_tags(text)
     entry.update(tags=tags, suites=suites_of(tags) if status == "full" else [],
                  mutation=parse_mutation(meta.get("mutation"), meta.get("mutation-none")),
-                 fixed_defect=parse_fixed_defect(meta.get("fixed-defect")))
+                 fixed_defect=parse_fixed_defect(meta.get("fixed-defect")), clears_state=clears_state(path))
     if status == "partial" and (entry["continuation_step"] is None or not entry["continuation_state"]):
         raise HarnessError(f"{path}: a partial flow needs qa-continuation-step and qa-continuation (gate 21)")
     found = []

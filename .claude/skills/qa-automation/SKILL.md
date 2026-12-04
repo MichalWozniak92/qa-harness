@@ -44,9 +44,14 @@ with `fail_candidate: true` (a possible defect for log triage), never adapted to
 ## Scope
 
 1. Read the whole order. For each case pick the shortest path to the start state (a subflow, a deep link or the debug
-   menu: rule 49) and reuse subflows that already end in an assertion of their end state.
+   menu: rule 49) and reuse subflows that already end in an assertion of their end state. Your target is yours alone,
+   so a deterministic start may clear the app data (`launchApp` with `clearState: true`); write what the app shows on
+   a first start (consent banner, onboarding, notification prompt, guest choice) as one screen-object subflow that ends
+   in an assertion and that every flow of the feature reuses.
 2. Inspect the screens on your target with `python3 qa.py automation hierarchy`; run a draft with `python3 qa.py
    automation run <run> --flow <path> --platform <p>` (one run; a failure names the failing command) until it passes.
+   A draft is written with Write where the final flow will live (`automation/maestro/flows/<feature>/`); screenshots
+   of a run reach you through `python3 qa.py image prep <run> <file>` only.
 3. `python3 qa.py automation lint <paths>` and fix every error.
 4. `python3 qa.py automation validate <run> --case <id> --platform <p>`: three consecutive green runs of the final flow.
    A red run means the flow is not ready: fix the wait or the selector (never the assertion) and validate again.
@@ -80,7 +85,9 @@ of the expected result.
 - Maestro tags: `regression` (nightly and rc) and `suite-pr`, `suite-nightly`, `suite-rc` as the order's level says.
 - Selector order (decision 2026-12-01): `id` (the Semantics identifier), then the accessibility label (`text`), then
   structure relative to an element with an id (`childOf`, `below`), the visible text last.
-- AAA: comment the Arrange, Act and Assert parts; one goal per flow; setup and teardown in subflows or flow hooks.
+- AAA: comment the Arrange, Act and Assert parts; one goal per flow; setup and teardown in subflows or flow hooks. The
+  `# Assert` comment stands right before the final assertions (from the expected result): gate 17 needs it, and the
+  mutation probe and the fixed-defect proof count only a failure after it, never a wait on the way there.
 - Waiting: `extendedWaitUntil` or an assertion with a timeout, never a fixed pause; a message shown for about two
   seconds is asserted with `extendedWaitUntil: visible:` right after the triggering step.
 
@@ -93,6 +100,10 @@ of the expected result.
 
 ## Behaviour rules
 
+Each `python3 qa.py` command goes alone into its Bash call (no `cd`, `&&`, `;`, pipes or redirects: the guard refuses
+them). A command that prints `infrastructure: true` lost the target (Maestro's device server died, the emulator went
+offline): that is no result of the flow and no failed fix; run `python3 qa.py automation restart <run> --platform <p>`
+once and repeat the command; a second loss in the same order makes the cases blocked with the failing run's path.
 One case at a time; reuse before you write; at most two failed fixes of the same step, then report it blocked with the
 failing command (rule 23); at the order's limits finish the current flow and return the rest; nothing from the
 conversation of earlier orders.

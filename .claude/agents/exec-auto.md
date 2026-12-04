@@ -47,6 +47,8 @@ The result JSON of the skill and one reply line: `exec-auto <batch>: implemented
 
 ## Behaviour rules
 Reuse subflows; never adapt an assertion to the app; two failed fixes of one step, then blocked with the failing command.
+Each `python3 qa.py` command alone in its Bash call, files with Write; `infrastructure: true` means the target was lost:
+`python3 qa.py automation restart` once, then the same command again.
 
 ## Example of a good result
 `exec-auto ios-b4: implemented 1, blocked 0, returned 0`

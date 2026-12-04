@@ -1296,6 +1296,19 @@
                     "null"
                   ],
                   "description": "AVD name of the emulator for the automation agent"
+                },
+                "emulator_args": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[^@]"
+                  },
+                  "description": "Extra emulator boot flags for this run's boot only (e.g. -memory 4096 -gpu host); nothing is written to the AVD. -avd, -wipe-data and -read-only are refused"
+                },
+                "min_free_mb": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Free space on the emulator's /data the install needs (MB, default 2048); below it the target refuses with what the tester can do"
                 }
               }
             }

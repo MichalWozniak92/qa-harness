@@ -314,7 +314,7 @@ def cmd_provenance(args) -> int:
     return 0
 
 
-AUTOMATION_OPS = ["index", "diff", "propose", "candidates", "decide", "target", "release", "order", "run", "validate",
+AUTOMATION_OPS = ["index", "diff", "propose", "candidates", "decide", "target", "restart", "release", "order", "run", "validate",
                   "hierarchy", "merge", "lint", "gate", "probe", "review-order", "approve-assertions", "defect-check"]
 
 
@@ -351,19 +351,23 @@ def cmd_automation(args) -> int:
             _print(automation_candidates.decide(run_dir, case, args.decision, args.by))
     elif op == "target":
         _print(automation_agent.target(run_dir, _platform(args), ROOT, args.commit, install=not args.no_install))
+    elif op == "restart":
+        _print(automation_agent.restart(run_dir, _platform(args), ROOT))
     elif op == "release":
         _print(automation_agent.release(run_dir, ROOT))
     elif op == "order":
-        _print(automation_agent.order(run_dir, args.case or [], _platform(args), ROOT))
+        _print(automation_agent.order(run_dir, args.case or [], _platform(args), ROOT, fix_commit=args.fix_commit))
     elif op == "run":
         if not args.flow:
             raise HarnessError("automation run needs --flow <path under automation/maestro>")
         outcome = automation_agent.run_flow(run_dir, automation_agent._flow_path(ROOT, args.flow), _platform(args), "debug", ROOT)
-        _print({k: outcome.get(k) for k in ("passed", "junit", "debug_output", "failure", "report")})
+        _print({k: outcome.get(k) for k in ("passed", "junit", "debug_output", "failure", "report", "infrastructure", "next")
+                if outcome.get(k) is not None})
         return 0 if outcome["passed"] else 3
     elif op == "validate":
         result = automation_agent.validate(run_dir, _one_case(args), _platform(args), ROOT)
-        _print({k: result[k] for k in ("case", "platform", "flow", "consecutive_green", "passed", "path")})
+        _print({k: result[k] for k in ("case", "platform", "flow", "consecutive_green", "passed", "infrastructure", "next", "path")
+                if k in result})
         return 0 if result["passed"] else 3
     elif op == "hierarchy":
         _print(automation_agent.hierarchy(run_dir, _platform(args), ROOT))

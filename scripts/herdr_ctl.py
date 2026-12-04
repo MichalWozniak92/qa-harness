@@ -326,7 +326,9 @@ def message(run_dir: Path, role: str, rel: str, root: Path = ROOT, herdr: Herdr 
     if before != "working" and after not in {"working", "blocked"}:
         raise HarnessError(f"{role} did not start on the message (still {after}); read the screen with python3 qa.py "
                            "herdr read before sending it again")
-    return dict(entry, role=role, delivered="queued for the running batch" if before == "working" else "started")
+    return dict(entry, role=role, delivered="queued for the running batch" if before == "working" else "started",
+                next="the drive reports the batch" if before == "working" else
+                f"python3 qa.py herdr wait-any <run> reports when {role} has finished with it (event message_done)")
 
 
 def notify(title: str, body: str, herdr: Herdr | None = None, runner=subprocess.run) -> dict:
@@ -446,6 +448,26 @@ def _reported_blocked(run: dict, role: str) -> bool:
     return any(p["role"] == role and p.get("blocked_since") for p in run.get("panes", []))
 
 
+def _awaiting_message(pane: dict) -> dict | None:
+    """The pane's last message when the pane started on it and has not settled since (a message outside a running
+    batch: an answer, a correction after the result); wait-any reports its settling as `message_done`."""
+    last = (pane.get("messages") or [None])[-1]
+    if last and not last.get("settled_at") and last.get("status_after") in {"working", "blocked"}:
+        return last
+    return None
+
+
+def _message_done(run_dir: Path, root: Path, pane: dict, status: str) -> dict:
+    current = next((p for p in _open_panes(_state().load(run_dir, "run.json", root), [pane["role"]])
+                    if p["pane_id"] == pane["pane_id"]), pane)
+    messages = list(current.get("messages") or [])
+    if messages:
+        messages[-1] = dict(messages[-1], settled_at=iso())
+        _state().update_pane(run_dir, pane["role"], {"messages": messages}, root, pane["pane_id"])
+    return {"event": "message_done", "role": pane["role"], "status": status,
+            "file": (messages[-1] if messages else {}).get("file")}
+
+
 def _settled_event(run_dir: Path, root: Path, role: str, status: str) -> dict:
     """The event for a pane that stopped working. A `blocked` pane is reported once and remembered (`blocked_since`):
     while the tester answers in it, the next wait-any waits for the other panes instead of returning the same event
@@ -484,6 +506,8 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
         if status == "blocked" or (status in SETTLED and pane_cache(root, pane["role"]).is_file()
                                    and _batch_running(run, read_json(pane_cache(root, pane["role"]))["batch_id"])):
             return _settled_event(run_dir, root, pane["role"], status)
+        if status in SETTLED and _awaiting_message(pane):
+            return _message_done(run_dir, root, pane, status)
         if status == "missing":
             return {"event": "exited", "role": pane["role"], "pane_id": pane["pane_id"]}
     blocked = {p["role"] for p in agents if _reported_blocked(run, p["role"])}
@@ -516,6 +540,8 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
                         _state().update_pane(run_dir, pane["role"], {"blocked_since": None}, root, pane["pane_id"])
                     if status == "blocked" or (status in SETTLED and _cache_running(run_dir, root, pane["role"])):
                         return _settled_event(run_dir, root, pane["role"], status)  # done -> idle of a merged batch is no news
+                    if status in SETTLED and _awaiting_message(pane):
+                        return _message_done(run_dir, root, pane, status)
                 if name == "poll":
                     for agent in agents:
                         status = agent_info(herdr, agent["role"])["agent_status"]
@@ -526,6 +552,8 @@ def wait_any(run_dir: Path, timeout_ms: int, root: Path = ROOT, herdr: Herdr | N
                             _state().update_pane(run_dir, agent["role"], {"blocked_since": None}, root, agent["pane_id"])
                         if status == "blocked" or (status in SETTLED and _cache_running(run_dir, root, agent["role"])):
                             return _settled_event(run_dir, root, agent["role"], status)
+                        if status in SETTLED and _awaiting_message(agent):
+                            return _message_done(run_dir, root, agent, status)
             finished = _script_done(run_dir, run, scripts_, root, herdr)
             if finished:
                 return finished

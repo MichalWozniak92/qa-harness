@@ -15,8 +15,8 @@
   secrets. TypeScript (Playwright) arrives with the web module (build step 7) and is reported as not linted.
 
 `gate <run> --case L-x` is gate 17 for one automated case: lint of its flow and subflows green, three consecutive green
-validation runs of the current flow on each of its platforms, the mutation probe failed in an assertion (or the flow
-states why no Proxyman rule can break it, `# qa-mutation-none:`), the assertion guard found no assertion change without
+validation runs of the current flow on each of its platforms, the flow's final assertions after a `# Assert` comment,
+the mutation probe failed in one of them (or the flow states why no Proxyman rule can break it, `# qa-mutation-none:`), the assertion guard found no assertion change without
 a requirement change (or the tester approved it), the reviewer's verdict is approve, and for a fixed defect the
 before-and-after proof (rule 57) or its recorded reason. It writes `automation-gate-<case>.json` in the run folder.
 
@@ -169,7 +169,8 @@ def lint_maestro(path: Path, root: Path, syntax: bool = True, runner=subprocess.
                 out.append(_finding(rel, 1, "mutation-header", "no '# qa-mutation:' or '# qa-mutation-none:' line; gate 17 "
                                                                 "needs one", "warning"))
         if not AAA.search(text):
-            out.append(_finding(rel, 1, "aaa", "no Arrange, Act, Assert comments", "warning"))
+            out.append(_finding(rel, 1, "aaa", "no Arrange, Act, Assert comments (gate 17 needs '# Assert' before the final "
+                                               "assertions of a flow under flows/)", "warning"))
     return out
 
 
@@ -282,6 +283,11 @@ def gate(run_dir: Path, case_id: str, root: Path = ROOT, runner=subprocess.run, 
     report = lint(root, _flow_files(root, entry), syntax=True, runner=runner)
     add("lint", report["ok"], "; ".join(f"{f['file']}:{f['line']} {f['rule']}" for f in report["errors"][:6]) or
         f"{report['files']} files clean")
+    from scripts import maestro_run
+    flow_file = root / entry["path"]
+    marked = flow_file.is_file() and maestro_run.assert_section_start(flow_file.read_text(encoding="utf-8")) is not None
+    add("assert section", marked, "the final assertions follow a '# Assert' comment" if marked else
+        "mark the final assertions with a '# Assert' comment: the probe and the fixed-defect proof count only a failure there")
     for platform in entry["platforms"]:
         path = run_dir / "automation-validation" / f"{case_id}-{platform}.json"
         data = read_json(path) if path.is_file() else {}

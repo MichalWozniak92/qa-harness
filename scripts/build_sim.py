@@ -105,6 +105,11 @@ def _env_files(cfg: dict, repo: Path, tree: Path, runner=subprocess.run) -> tupl
         elif item.get("template") and (tree / item["template"]).is_file():
             shutil.copyfile(tree / item["template"], target)
             records.append({"path": item["path"], "source": f"template {item['template']} (placeholder values)"})
+        elif item.get("template") and (repo / item["template"]).is_file():
+            # an older commit (a fixed-defect proof builds the fix's parent) predates the template: today's copy
+            shutil.copyfile(repo / item["template"], target)
+            records.append({"path": item["path"], "source": f"template {item['template']} of the application working copy "
+                                                            "(the commit has none; placeholder values)"})
         else:
             raise HarnessError(f"{item['path']} is missing and has no template; the tester adds it to the application "
                                "repository (ignored) or the profile names a template")

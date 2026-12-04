@@ -62,7 +62,7 @@ TESTER_CONFIRMS = re.compile(r"^python3 qa\.py (state (consent|accept-plan|accep
                              r"automation (decide|approve-assertions))\b")
 # The automation module (build step 6): the automation agent's pane runs its own target's flows and the lint only; the
 # superagent reserves targets, writes orders, merges, probes, reviews and runs suites and reports.
-AUTOMATION_AGENT_OPS = {"run", "validate", "hierarchy", "lint", "index"}
+AUTOMATION_AGENT_OPS = {"run", "validate", "hierarchy", "lint", "index", "restart"}
 AUTOMATION_SUPERAGENT = re.compile(r"^python3 qa\.py (automation (candidates|target|release|order|merge|gate|probe|review-order|"
                                    r"defect-check|diff|propose)|suite|regression|release-readiness|build-apk|impact)\b")
 AUTOMATION_OP = re.compile(r"^python3 qa\.py automation ([a-z-]+)")

@@ -131,8 +131,14 @@ def probe(run_dir: Path, case_id: str, platform: str, root: Path = ROOT, by: str
     hit = bool(proof.get("flows"))
     if outcome["passed"]:
         verdict, detail = "survived", "the flow passed with the rule on: the assertion does not depend on the broken data"
+    elif failure.get("infrastructure"):
+        verdict, detail = "inconclusive", (f"Maestro lost the target ({failure.get('cause')}): python3 qa.py automation "
+                                           f"restart <run> --platform {platform}, then probe again")
     elif not hit:
         verdict, detail = "inconclusive", "no request hit the rule (proxy not active on the target, or a wrong URL pattern)"
+    elif failure.get("in_assertion") and failure.get("in_final_assertion") is False:
+        verdict, detail = "failed_elsewhere", (f"failed in {failure.get('command')} before the flow's '# Assert' section (a wait "
+                                               "or check of the way there): the rule broke navigation, not the final assertion")
     elif failure.get("in_assertion"):
         verdict, detail = "killed_in_assertion", f"failed in {failure.get('command') or 'an assertion'}: {failure.get('message', '')}"
     else:

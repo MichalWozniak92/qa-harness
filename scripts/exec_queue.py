@@ -399,6 +399,11 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         elif entry and batch["executor"] != "exec-manual" and batch["platform"] not in entry.get("platforms", []):
             agent_reason = f"the flow is not validated on {batch['platform']} (index platforms: {', '.join(entry['platforms'])})"
             entry = None
+        elif entry and entry.get("clears_state") and batch["platform"] == "android" and batch["executor"] != "exec-manual" \
+                and (session.get("device") or {}).get("kind", "physical") == "physical":
+            agent_reason = ("the flow clears the app data (clearState), which runs on emulators and simulators only, never on "
+                            "a shared phone; the agent runs the case")
+            entry = None
         elif entry and batch["platform"] == "ios" and batch["executor"] != "exec-manual":
             if sim_ready:
                 target = "simulator"  # Maestro runs on the simulator only; the iOS executor finishes partial cases there

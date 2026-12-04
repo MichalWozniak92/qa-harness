@@ -59,6 +59,23 @@ def _draft(run_dir: Path, case: dict) -> tuple[Path, str]:
     return path, path.read_text(encoding="utf-8")
 
 
+def _comparable(text: str) -> str:
+    """A case file without the generic Pass/Fail line of files written before 0.5.9 (the published view never had it)."""
+    lines = [l for l in text.strip().splitlines() if not testcase_files.PASS_LINE.match(l)]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _project_platforms(case: dict, current: str, run_platforms: list[str]) -> dict:
+    """An existing case keeps the project's platforms when the plan narrowed them only to the run's scope (a regression
+    or task run on one platform is no change of the case); a platform the Planner dropped inside the run's scope stays."""
+    project = testcase_files.parse(current, case["id"]).get("platforms") or []
+    planned = case.get("platforms") or []
+    dropped = set(project) - set(planned)
+    if project and set(planned) <= set(project) and dropped and not dropped & set(run_platforms):
+        return dict(case, platforms=list(project))
+    return case
+
+
 def _diff(before: str, after: str, limit: int = 24) -> list[str]:
     lines = [l for l in difflib.unified_diff(before.splitlines(), after.splitlines(), "testomat.io", "draft", lineterm="", n=0)
              if not l.startswith(("---", "+++", "@@"))]
@@ -75,16 +92,20 @@ def changes(run_dir: Path, root: Path = ROOT) -> dict:
     index = automation_index.load(root, missing_ok=True).get("entries") or {}
     items, delta = [], []
     retiring = {r["id"]: r for r in plan.get("retire") or []}
+    run_file = run_dir / "run.json"
+    run_platforms = read_json(run_file).get("platforms") or [] if run_file.is_file() else []
     for case in plan["cases"]:
         if case["id"] in retiring:
             raise HarnessError(f"{case['id']} is both a planned case and retired; keep it in one list")
         case = _with_automation(case, index.get(case["id"]))
-        draft_path, draft = _draft(run_dir, case)
         project = Path(root) / "testcases" / testcase_files.slug(case["suite"]) / f"{case['id']}.test.md"
         current = project.read_text(encoding="utf-8") if project.is_file() else None
+        if current is not None:
+            case = _project_platforms(case, current, run_platforms)
+        draft_path, draft = _draft(run_dir, case)
         if current is None:
             kind = "new"
-        elif current.strip() != draft.strip():
+        elif _comparable(current) != _comparable(draft):
             kind = "update"
         else:
             continue
@@ -92,7 +113,7 @@ def changes(run_dir: Path, root: Path = ROOT) -> dict:
                 "draft": draft_path.relative_to(run_dir).as_posix(), "testomat_id": _testomat_id(id_map, case["id"]),
                 "tags": sorted(_tags(draft)), "automation": case.get("automation") or "none"}
         if kind == "update":
-            item["diff"] = _diff(current, draft)
+            item["diff"] = _diff(_comparable(current), _comparable(draft))
             if case.get("automation") in {"full", "partial"}:
                 item["automation_followup"] = case.get("automation_ref") or "the case's flow"
         items.append(item)

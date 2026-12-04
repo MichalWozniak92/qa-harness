@@ -65,6 +65,41 @@ needs the tester's consent (`--allow-major`).
 - Passive checks: a Google API key in iOS logs is `low` (new severity level), configurable per kind and platform
   (`kind_severity`); a code, session or token in a URL stays high (tester's decisions 2026-12-04).
 - `qa.py stop` and gate 12 release and check the automation agent's targets; gates `implemented_through_step` 6.
+- After the first demo on a real project (still 0.6.0, before the merge):
+  - Maestro losing the device (an emulator dropping off adb, `DeviceServerDiedException`, a hang) is infrastructure:
+    `infrastructure: true`, never an assertion failure, never flaky, no ledger row; the probe says `inconclusive`, the
+    fixed-defect check names the lost run, validation stops. The automation agent restarts its own target with
+    `python3 qa.py automation restart` (only what the run booted; the app stays or comes back from the build cache).
+  - `automation target` refuses an emulator with less free space on /data than `automation.targets.android.min_free_mb`
+    (2048) and shuts it again, takes extra boot flags from `automation.targets.android.emulator_args` (nothing written to
+    the AVD) and warns when the emulator renders in software (SwiftShader), the cause of adb dropping it in the demo.
+  - Flows that clear the app data (`clearState`, also through a subflow) are marked `clears_state` in the index and never
+    run on a shared Android phone: the order sends the case to the agent, `exec maestro` refuses it. The automation
+    agent's own target may clear data for a deterministic start state.
+  - The exec-auto order carries the case's execution notes, the tester's notes of the platform, the fix commit in the
+    `# qa-fixed-defect:` line (`automation order --fix-commit`), the restart and `image prep` commands and the Bash rules
+    (each `python3 qa.py` command alone, files with Write, drafts where the final flow lives); the `qa-automation` skill
+    says the same.
+  - A run in mode automation of a Jira defect (issue type in `enrich_issue_types`) makes its planned cases fixed-defect
+    candidates (rule 57), not only retest items; the "ticket done" check names the date of the Jira data and
+    `python3 qa.py sync`.
+  - The change list keeps an existing case's platforms when the plan narrowed them only to the run's platforms, and
+    ignores the generic Pass/Fail line of files written before 0.5.9 (a one-platform regression run listed every case as
+    an update).
+  - Postman traffic matches a collection request whose path variable (`:storeId`, `{{storeId}}`) stands where traffic
+    has a code that is no ID-like segment.
+  - The post-write hook validates only batch orders (`orders/exec-<platform>-b<n>.md`), not pane messages
+    (`orders/exec-<role>-msg-<n>.md`).
+  - Only a failure in a flow's `# Assert` section counts for the mutation probe (`killed_in_assertion`) and the
+    fixed-defect proof: a wait or check of the Arrange part that fails is `failed_elsewhere` or "does not reach its final
+    assertion" (the second demo's before-fix build failed in its arrange, which would have counted as a proof); gate 17
+    needs the `# Assert` comment.
+  - Fixed-defect check: the fix's parent installs with `adb install -r -d`, and after a refused downgrade the app is
+    uninstalled from the agent's own emulator first; an older commit without the profile's env template takes the
+    application working copy's template; the exec-auto order names its result inside the run folder;
+    `automation target` finds the commit again after a release (the earlier target, then `app-code.json`).
+  - `herdr wait-any` reports a pane that finished with a message sent outside a running batch (`message_done`, also a
+    drive stop), and `herdr message` says so.
 
 ## 0.5.10 (2026-12-04, harness gaps from the first project's second task and from 0.5.9)
 

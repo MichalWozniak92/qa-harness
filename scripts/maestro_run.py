@@ -6,7 +6,9 @@ Maestro and agent-device never drive the device at the same time: the agent-devi
 (brief section 8). Outputs: junit/<case>-<run>-<label>.xml and artifacts/<case>/maestro-<label>/ (debug output).
 
 A failed automation runs again at once (brief section 9): a PASS on the re-run is flaky, not evidence (rule 50), so the
-result says `flaky: true` and the executor runs the case as the agent. Every run appends a runner row to the run's
+result says `flaky: true` and the executor runs the case as the agent. A run in which Maestro lost the device
+(`INFRASTRUCTURE`: the emulator dropped off adb, the driver died, a hang) is no result: `infrastructure: true`, no runner
+row, never flaky and never an assertion failure. Every run appends a runner row to the run's
 `automation-runs.jsonl`; `qa.py state merge` moves them into the ledger, where the flaky rate and the quarantine come
 from. `failure_point` reads Maestro's commands.json for the command that failed (assertion or elsewhere), which the
 mutation probe and the fixed-defect check use (gate 17, rule 57).
@@ -26,6 +28,27 @@ from scripts.common import ROOT, HarnessError, iso, parse_iso, write_json_atomic
 MAESTRO = "maestro"
 ASSERT_COMMANDS = {"assertConditionCommand", "assertCommand", "assertWithAICommand", "assertNoDefectsWithAICommand"}
 ASSERT_MESSAGE = re.compile(r"assertion is false|assert(ion)? (failed|is false)", re.I)
+# Maestro lost the device or its driver: no result of the flow (an emulator dropping off adb, a dead driver, a hang).
+INFRASTRUCTURE = re.compile(r"DeviceServerDiedException|device offline|device '?[\w.:-]+'? not found|no devices/emulators found|"
+                            r"Not enough devices connected|Unable to connect to device|maestro timed out after", re.I)
+PSEUDO_COMMANDS = {"defineVariablesCommand", "applyConfigurationCommand"}
+ASSERT_MARK = re.compile(r"^\s*#\s*Assert\b")
+
+
+def assert_section_start(flow_text: str) -> int | None:
+    """Index of the first top-level command after the flow's `# Assert` comment (its final assertions), None without one."""
+    body = flow_text.split("\n---", 1)[1] if "\n---" in flow_text else flow_text
+    count, start = 0, None
+    for line in body.splitlines():
+        if start is None and ASSERT_MARK.match(line):
+            start = count
+        elif line.startswith("- "):
+            count += 1
+    return start if start is not None and start < count else None
+
+
+INFRASTRUCTURE_NOTE = ("Maestro lost the device (infrastructure, not a result of the flow): no ledger row, not flaky; "
+                       "the agent runs the case")
 
 
 def parse_junit(path: Path) -> dict:
@@ -47,11 +70,13 @@ def parse_junit(path: Path) -> dict:
     return {"tests": tests, "failures": failures, "errors": errors, "message": "; ".join(m for m in messages if m)}
 
 
-def failure_point(debug: Path, output: str = "", report: dict | None = None) -> dict:
+def failure_point(debug: Path, output: str = "", report: dict | None = None, flow_text: str | None = None) -> dict:
     """Where a failed flow stopped: the FAILED command of Maestro's commands.json (the deepest one, so a failure inside
     a subflow names the subflow's command), else the JUnit or console message. `in_assertion` is true only for an
-    assertion command, or a message that says an assertion was false."""
-    failed = []
+    assertion command, or a message that says an assertion was false. With the flow's text, `in_final_assertion` says
+    whether the failing command (or the top-level command it runs in) is in the flow's `# Assert` section: a wait or an
+    assertion of the Arrange part that fails is no failure of the final assertion (mutation probe, rule 57)."""
+    failed, top = [], []
     for path in sorted(Path(debug).rglob("commands*.json")) if Path(debug).is_dir() else []:
         try:
             commands = json.loads(path.read_text(encoding="utf-8"))
@@ -59,6 +84,8 @@ def failure_point(debug: Path, output: str = "", report: dict | None = None) -> 
             continue
         for item in commands if isinstance(commands, list) else []:
             meta = item.get("metadata") or {}
+            if (meta.get("depth") or 0) == 0 and next(iter(item.get("command") or {}), "") not in PSEUDO_COMMANDS:
+                top.append(meta.get("sequenceNumber") or 0)
             if meta.get("status") == "FAILED":
                 name = next(iter(item.get("command") or {}), "unknown")
                 error = meta.get("error") or {}
@@ -66,8 +93,14 @@ def failure_point(debug: Path, output: str = "", report: dict | None = None) -> 
                                "message": (error.get("message") if isinstance(error, dict) else str(error))[:300] if error else ""})
     if failed:
         point = max(failed, key=lambda f: (f["depth"] or 0, f["sequence"] or 0))
-        return dict(point, in_assertion=point["command"] in ASSERT_COMMANDS or bool(ASSERT_MESSAGE.search(point["message"] or "")),
-                    source="commands.json")
+        point = dict(point, in_assertion=point["command"] in ASSERT_COMMANDS or bool(ASSERT_MESSAGE.search(point["message"] or "")),
+                     source="commands.json")
+        start = assert_section_start(flow_text) if flow_text else None
+        if start is not None:
+            ordinal = sum(1 for seq in sorted(set(top)) if seq <= (point["sequence"] or 0)) - 1
+            point["in_final_assertion"] = point["in_assertion"] and ordinal >= start
+            point["section"] = "assert" if ordinal >= start else "before the assert section"
+        return point
     message = (report or {}).get("message") or ""
     if not message:
         lines = [l for l in (output or "").splitlines() if l.strip() and not l.startswith("WARNING")]
@@ -85,7 +118,7 @@ def maestro_argv(udid: str, flow: Path, junit: Path, debug: Path, env: dict, con
     return argv + [str(flow)]
 
 
-def execute(runner, argv: list[str], junit: Path, debug: Path, timeout: int) -> dict:
+def execute(runner, argv: list[str], junit: Path, debug: Path, timeout: int, flow: Path | None = None) -> dict:
     """One Maestro run: exit code, JUnit summary and, on failure, where it stopped."""
     started = iso()
     try:
@@ -99,7 +132,13 @@ def execute(runner, argv: list[str], junit: Path, debug: Path, timeout: int) -> 
     passed = code == 0 and report["tests"] > 0 and report["failures"] == 0 and report["errors"] == 0
     out = {"passed": passed, "exit_code": code, "report": report, "started": started, "ended": iso()}
     if not passed:
-        out["failure"] = failure_point(debug, output, report)
+        text = Path(flow).read_text(encoding="utf-8") if flow is not None and Path(flow).is_file() else None
+        failure = failure_point(debug, output, report, text)
+        lost = INFRASTRUCTURE.search(f"{failure.get('message') or ''}\n{report.get('message') or ''}\n{output[-6000:]}")
+        if lost:  # never an assertion verdict: the probe and the fixed-defect check must not read it as one
+            failure.update(in_assertion=False, infrastructure=True, cause=lost.group(0))
+        out["failure"] = failure
+        out["infrastructure"] = bool(lost)
     return out
 
 
@@ -127,6 +166,9 @@ def run(run_dir: Path, case_id: str, platform: str, prefix: bool = False, root: 
         raise HarnessError(f"{case_id} is partial: run it with --prefix and continue as the agent")
     session = devices.load_session(run_dir, platform, root)
     udid, target = session["device"]["serial"], "phone"
+    if entry.get("clears_state") and platform == "android" and session["device"].get("kind", "physical") == "physical":
+        raise HarnessError(f"The flow of {case_id} clears the app data (clearState): emulators and simulators only, never a "
+                           "shared phone; run the case as the agent")
     if platform == "ios" and session["device"]["kind"] == "physical":
         sim = session.get("simulator") or {}
         if not (sim.get("build") and sim.get("build_source")):
@@ -146,7 +188,8 @@ def run(run_dir: Path, case_id: str, platform: str, prefix: bool = False, root: 
     config = Path(root) / automation_index.SUITE / "config.yaml"
     build = f"{session['build'].get('version_name')} ({session['build'].get('version_code')})"
     attempts = []
-    for attempt in (1, 2):  # a failed automation runs again at once; a PASS on the re-run is flaky (rule 50)
+    for attempt in (1, 2):  # a failed automation runs again at once; a PASS on the re-run is flaky (rule 50) unless the
+        # first run lost the device (infrastructure): then the re-run is the only result
         suffix = f"{label}-{stamp}" + ("" if attempt == 1 else "-rerun")
         junit = run_dir / "junit" / (evidence_names.stem(case_id, session["run_id"], platform, suffix) + ".xml")
         debug = evidence_names.artifacts_dir(run_dir, case_id, platform) / f"maestro-{suffix}"
@@ -158,9 +201,11 @@ def run(run_dir: Path, case_id: str, platform: str, prefix: bool = False, root: 
         if outcome["passed"]:
             break
     last, first = attempts[-1], attempts[0]
-    flaky = last["passed"] and len(attempts) > 1
+    lost = bool(last.get("infrastructure"))
+    flaky = last["passed"] and len(attempts) > 1 and not first.get("infrastructure")
     status = "PASS" if last["passed"] else "FAIL"
     result = {"case_id": case_id, "platform": platform, "mode": label, "status": status, "flaky": flaky,
+              "infrastructure": lost,
               "evidence": last["passed"] and not flaky and not entry.get("quarantine"),
               "started": first["started"], "ended": last["ended"], "exit_code": last["exit_code"], "junit": last["junit"],
               "debug_output": last["debug_output"], "flow": entry["path"], "report": last["report"],
@@ -168,13 +213,15 @@ def run(run_dir: Path, case_id: str, platform: str, prefix: bool = False, root: 
               "continuation_state": entry.get("continuation_state"), "target": target, "quarantine": bool(entry.get("quarantine")),
               "attempts": [{k: a.get(k) for k in ("passed", "started", "ended", "junit", "failure") if a.get(k) is not None}
                            for a in attempts]}
-    if flaky:
+    if lost:
+        result["note"] = INFRASTRUCTURE_NOTE + f" ({last['failure'].get('cause')}); say so in the result"
+    elif flaky:
         result["note"] = ("PASS only on the immediate re-run: flaky, not evidence (rule 50); run the case as the agent and "
                           "say so in the result")
     elif entry.get("quarantine"):
         result["note"] = "this automation is in quarantine (rule 50): its result is not evidence; run the case as the agent"
     write_json_atomic(run_dir / last["debug_output"] / "result.json", result)
-    if not prefix:
+    if not prefix and not lost:
         log_runner_row(run_dir, execution_ledger.runner_row(
             case_id, platform, session["run_id"], build, status, flaky, "task", target, entry["path"], entry.get("sha256"),
             last["junit"], seconds_between(first["started"], last["ended"])))

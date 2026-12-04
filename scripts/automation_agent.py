@@ -19,6 +19,12 @@
 - `defect-check <run> --case L-x --platform p --fix-commit <sha>` (rule 57): builds the commit before the fix (its parent)
   and the fix commit, runs the flow on each and proves a FAIL in an assertion before and a PASS after; `--unbuildable
   "<reason>"` records why the old version cannot run. The build under test goes back on the target afterwards.
+- `restart <run> --platform p` (the agent's command): Maestro lost the target (an emulator dropped off adb, a dead
+  driver: `infrastructure: true` in a run): the emulator or simulator the run booted is shut down and booted again, the
+  app kept (reinstalled from the cache when missing). A device that was running before the run is the tester's.
+- Android target settings: `automation.targets.android.emulator_args` (extra boot flags, e.g. `-memory 4096 -gpu host`;
+  nothing is written to the AVD) and `min_free_mb` (free space on /data the install needs; below it the target refuses
+  with what the tester can do instead of a failed install).
 - `release <run>`: shuts down what the run booted (gate 12).
 """
 from __future__ import annotations
@@ -33,7 +39,9 @@ from scripts import automation_index, execution_ledger, maestro_run, profile as 
 from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic, write_text_atomic
 
 EMULATOR_BOOT_TIMEOUT = 240
+EMULATOR_STOP_TIMEOUT = 60
 DEFAULT_TARGETS = {"ios": {"simulator": None}, "android": {"avd": None}}
+DEFAULT_MIN_FREE_MB = 2048
 ORDER_SECTIONS = ["Role", "Cases", "Target", "Suite", "App knowledge", "Commands", "Rules", "Output", "Limits"]
 
 
@@ -67,6 +75,12 @@ def _commit(run_dir: Path, platform: str, commit: str | None) -> str:
         entry = ((read_json(path).get("platforms") or {}) if path.is_file() else {}).get(name) or {}
         if entry.get("commit"):
             return entry["commit"]
+    earlier = target_path(run_dir, platform)  # the same run's target before a release (mode automation has no phone build)
+    if earlier.is_file() and (read_json(earlier).get("build") or {}).get("commit"):
+        return read_json(earlier)["build"]["commit"]
+    code = Path(run_dir) / "app-code.json"  # the commit the roles read
+    if code.is_file() and read_json(code).get("commit"):
+        return read_json(code)["commit"]
     raise HarnessError("The commit under test is unknown: give --commit (the automation mode builds the commit you name)")
 
 
@@ -90,13 +104,14 @@ def _running_emulator(avd: str, runner) -> str | None:
     return None
 
 
-def _boot_emulator(avd: str, root: Path, runner, popen, clock=time.monotonic, sleep=time.sleep) -> str:
+def _boot_emulator(avd: str, root: Path, runner, popen, clock=time.monotonic, sleep=time.sleep,
+                   extra: list[str] | None = None) -> str:
     from scripts import android
     log = Path(root) / ".cache" / "emulator.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as handle:
-        popen([_emulator_binary(), "-avd", avd, "-no-snapshot-save", "-no-boot-anim", "-no-audio"], stdout=handle,
-              stderr=subprocess.STDOUT, start_new_session=True)
+        popen([_emulator_binary(), "-avd", avd, "-no-snapshot-save", "-no-boot-anim", "-no-audio", *(extra or [])],
+              stdout=handle, stderr=subprocess.STDOUT, start_new_session=True)
     deadline = clock() + EMULATOR_BOOT_TIMEOUT
     while clock() < deadline:
         serial = _running_emulator(avd, runner)
@@ -104,6 +119,59 @@ def _boot_emulator(avd: str, root: Path, runner, popen, clock=time.monotonic, sl
             return serial
         sleep(3)
     raise HarnessError(f"The emulator {avd} did not finish booting in {EMULATOR_BOOT_TIMEOUT} s (log: .cache/emulator.log)")
+
+
+SOFTWARE_GPU = re.compile(r"GPU Renderer=.*SwiftShader")
+
+
+def _log_offset(root: Path) -> int:
+    log = Path(root) / ".cache" / "emulator.log"
+    return log.stat().st_size if log.is_file() else 0
+
+
+def render_warning(root: Path, offset: int) -> str | None:
+    """A warning when the emulator booted since `offset` renders in software (SwiftShader): every frame costs CPU, the
+    emulator's I/O loop stalls and adb drops it (Maestro: device offline, DeviceServerDiedException)."""
+    log = Path(root) / ".cache" / "emulator.log"
+    if not log.is_file():
+        return None
+    with log.open("rb") as handle:
+        handle.seek(offset)
+        text = handle.read().decode("utf-8", "replace")
+    if SOFTWARE_GPU.search(text):
+        return ("the emulator renders in software (SwiftShader, .cache/emulator.log): slow, and adb may drop it; the tester "
+                "can try automation.targets.android.emulator_args such as -gpu host -memory 4096")
+    return None
+
+
+def _android_cfg(root: Path) -> dict:
+    cfg = dict(DEFAULT_TARGETS, **(settings(profile_mod.load(root)).get("targets") or {}))
+    return dict(cfg.get("android") or {})
+
+
+def _emulator_args(cfg: dict) -> list[str]:
+    args = [str(a) for a in cfg.get("emulator_args") or []]
+    if any(a in {"-avd", "-wipe-data", "-read-only"} or a.startswith("@") for a in args):
+        raise HarnessError("automation.targets.android.emulator_args may not name the AVD or wipe its data")
+    return args
+
+
+def free_data_mb(adb) -> int | None:
+    """Free space on the device's /data in MB (`df -k /data`), None when it cannot be read."""
+    lines = [l.split() for l in (adb.shell("df", "-k", "/data", check=False) or "").splitlines() if l.strip()]
+    for parts in reversed(lines[1:]):
+        if len(parts) >= 4 and parts[3].isdigit():
+            return int(parts[3]) // 1024
+    return None
+
+
+def _check_space(adb, avd: str, cfg: dict) -> None:
+    wanted = int(cfg.get("min_free_mb") or DEFAULT_MIN_FREE_MB)
+    free = free_data_mb(adb)
+    if free is not None and free < wanted:
+        raise HarnessError(f"The emulator {avd} has {free} MB free on /data; the install needs at least {wanted} MB "
+                           "(automation.targets.android.min_free_mb). The tester wipes its data or enlarges the data "
+                           "partition in Android Studio's Device Manager, then the target runs again.")
 
 
 def target(run_dir: Path, platform: str, root: Path = ROOT, commit: str | None = None, runner=subprocess.run,
@@ -145,12 +213,23 @@ def target(run_dir: Path, platform: str, root: Path = ROOT, commit: str | None =
             raise HarnessError("automation.targets.android.avd is not set in the profile (e.g. an AVD from emulator -list-avds)")
         serial = _running_emulator(avd, runner)
         booted = serial is None
+        offset = _log_offset(root)
         if booted:
-            serial = _boot_emulator(avd, root, runner, popen)
+            serial = _boot_emulator(avd, root, runner, popen, extra=_emulator_args(cfg.get("android") or {}))
         state.lock_resource(run_dir, f"device:{android.device_ref(serial)}", "emulator", "exec-auto", root)
         record = {"platform": "android", "kind": "emulator", "udid": serial, "name": avd, "ref": android.device_ref(serial),
                   "booted_by_run": booted, "app_id": app_id}
+        warning = render_warning(root, offset) if booted else None
+        if warning:
+            record["warnings"] = [warning]
         if install:
+            try:
+                _check_space(android.Adb(serial, runner), avd, cfg.get("android") or {})
+            except HarnessError:
+                if booted:
+                    android.Adb(serial, runner).run("emu", "kill", check=False)
+                state.unlock_resource(run_dir, f"device:{record['ref']}", root)
+                raise
             built = build_apk.build(root, run_dir, sha, runner)
             android.Adb(serial, runner).run("install", "-r", str(build_apk.apk_path(root, built)), timeout=600)
             record["build"] = {"commit": built["commit"], "version": None, "build_number": None}
@@ -188,6 +267,49 @@ def release(run_dir: Path, root: Path = ROOT, runner=subprocess.run) -> list[str
     return done
 
 
+def restart(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.run, popen=subprocess.Popen,
+            clock=time.monotonic, sleep=time.sleep) -> dict:
+    """The agent's own target again after Maestro lost it (infrastructure, not a result): what the run booted is shut
+    down and booted again; the app stays (a cold boot keeps the data partition) or comes back from the build cache."""
+    from scripts import android, build_apk, ios, state
+    run_dir, root = Path(run_dir).resolve(), Path(root)
+    record = load_target(run_dir, platform)
+    if record.get("released_at"):
+        raise HarnessError(f"The automation target is released: python3 qa.py automation target <run> --platform {platform}")
+    if not record.get("booted_by_run"):
+        raise HarnessError(f"The {record['kind']} {record['name']} was running before the run: the harness restarts only what "
+                           "it booted; report the target as lost in your result (the tester decides)")
+    if platform == "ios":
+        ios.sim_shutdown(runner, record["udid"])
+        ios.sim_boot(runner, record["udid"])
+    else:
+        cfg = _android_cfg(root)
+        android.Adb(record["udid"], runner).run("emu", "kill", check=False)
+        deadline = clock() + EMULATOR_STOP_TIMEOUT
+        while _running_emulator(record["name"], runner):
+            if clock() > deadline:
+                raise HarnessError(f"The emulator {record['name']} did not stop in {EMULATOR_STOP_TIMEOUT} s: report the "
+                                   "target as lost in your result (the tester closes the emulator)")
+            sleep(2)
+        offset = _log_offset(root)
+        serial = _boot_emulator(record["name"], root, runner, popen, clock, sleep, extra=_emulator_args(cfg))
+        warning = render_warning(root, offset)
+        record["warnings"] = [warning] if warning else []
+        if serial != record["udid"]:
+            state.unlock_resource(run_dir, f"device:{record['ref']}", root)
+            record.update(udid=serial, ref=android.device_ref(serial))
+            state.lock_resource(run_dir, f"device:{record['ref']}", "emulator", "exec-auto", root)
+        adb = android.Adb(serial, runner)
+        if not (adb.shell("pm", "path", record["app_id"], check=False) or "").strip() and (record.get("build") or {}).get("commit"):
+            built = build_apk.build(root, run_dir, record["build"]["commit"], runner)
+            adb.run("install", "-r", str(build_apk.apk_path(root, built)), timeout=600)
+    record.update(restarts=int(record.get("restarts") or 0) + 1, restarted_at=iso())
+    write_json_atomic(target_path(run_dir, platform), record)
+    return {"platform": platform, "target": f"{record['kind']} {record['name']}", "udid": record["udid"],
+            "restarts": record["restarts"], "warnings": record.get("warnings") or [],
+            "next": "run the flow again; a second loss: report the cases blocked"}
+
+
 def open_targets(run_dir: Path) -> list[str]:
     """Gate 12: automation targets the run booted and has not released."""
     out = []
@@ -222,9 +344,12 @@ def run_flow(run_dir: Path, flow: Path, platform: str, label: str, root: Path = 
     variables = {"APP_ID": record["app_id"], **(env or {})}
     config = config if config is not None else Path(root) / automation_index.SUITE / "config.yaml"
     outcome = maestro_run.execute(runner, maestro_run.maestro_argv(record["udid"], Path(flow), junit, debug, variables, config),
-                                  junit, debug, timeout)
+                                  junit, debug, timeout, flow=Path(flow))
     outcome.update(junit=junit.relative_to(run_dir).as_posix(), debug_output=debug.relative_to(run_dir).as_posix(),
                    target=record["kind"], build=record.get("build"))
+    if outcome.get("infrastructure"):
+        outcome["next"] = (f"{maestro_run.INFRASTRUCTURE_NOTE.split(':')[0]}: python3 qa.py automation restart <run> --platform "
+                           f"{platform} (once), then the same command again")
     write_json_atomic(folder / "result.json", outcome)
     return outcome
 
@@ -247,10 +372,13 @@ def validate(run_dir: Path, case_id: str, platform: str, root: Path = ROOT, runs
         raise HarnessError(f"The flow of {case_id} does not list {platform} in '# qa-platforms:'")
     runs = runs or int(settings(profile_mod.load(root)).get("validation_runs", 3))
     record = load_target(run_dir, platform)
-    results, green = [], 0
+    results, green, lost = [], 0, False
     for number in range(1, runs + 1):
         outcome = run_flow(run_dir, root / entry["path"], platform, f"validate{number}", root, runner=runner)
         results.append({k: outcome.get(k) for k in ("passed", "started", "ended", "junit", "failure")})
+        if outcome.get("infrastructure"):  # no result of the flow: no runner row, the validation starts again
+            lost = True
+            break
         maestro_run.log_runner_row(run_dir, execution_ledger.runner_row(
             case_id, platform, record["run_id"], _build_label(record), "PASS" if outcome["passed"] else "FAIL", False,
             "validation", record["kind"], entry["path"], entry.get("sha256"), outcome["junit"],
@@ -260,7 +388,9 @@ def validate(run_dir: Path, case_id: str, platform: str, root: Path = ROOT, runs
         green += 1
     data = {"schema_version": 1, "case": case_id, "platform": platform, "flow": entry["path"], "flow_sha": entry.get("sha256"),
             "target": record["kind"], "build": record.get("build"), "runs": results, "consecutive_green": green,
-            "passed": green >= runs, "checked_at": iso()}
+            "passed": green >= runs and not lost, "infrastructure": lost, "checked_at": iso()}
+    if lost:
+        data["next"] = f"Maestro lost the target: python3 qa.py automation restart <run> --platform {platform}, then validate again"
     path = Path(run_dir) / "automation-validation" / f"{case_id}-{platform}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     write_json_atomic(path, data)
@@ -274,7 +404,11 @@ def hierarchy(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess
     text = proc.stdout or ""
     start = text.find("{")
     if proc.returncode != 0 or start < 0:
-        raise HarnessError(f"maestro hierarchy failed: {(proc.stderr or text)[-300:]}")
+        detail = (proc.stderr or text)
+        lost = maestro_run.INFRASTRUCTURE.search(detail)
+        raise HarnessError(f"maestro hierarchy failed: {detail[-300:]}" + (
+            f"\nMaestro lost the target ({lost.group(0)}): python3 qa.py automation restart <run> --platform {platform}, "
+            "then hierarchy again" if lost else ""))
     tree = json.loads(text[start:])
     found = []
 
@@ -328,7 +462,7 @@ def _case_record(root: Path, run_dir: Path, case_id: str) -> dict:
                                                  "text": (registry.get(r) or {}).get("text")} for r in basis])
 
 
-def order(run_dir: Path, cases: list[str], platform: str, root: Path = ROOT) -> dict:
+def order(run_dir: Path, cases: list[str], platform: str, root: Path = ROOT, fix_commit: str | None = None) -> dict:
     """orders/exec-auto-<platform>-b<n>.md, queued as an exec-auto batch (herdr prompt and wait-any use it)."""
     from scripts import app_knowledge, automation_candidates, state
     run_dir, root = Path(run_dir).resolve(), Path(root)
@@ -362,17 +496,26 @@ def order(run_dir: Path, cases: list[str], platform: str, root: Path = ROOT) -> 
         lines += [f"  {n}. {s}" for n, s in enumerate(item.get("steps") or [], 1)]
         lines += [f"- Expected result (the only source of assertions, rules 58 and 63): {item.get('expected')}"]
         lines += [f"- Requirement {r['id']} ({r['status']}): {r['text']}" for r in item["requirements"]]
+        if item.get("execution_notes"):
+            lines += [f"- Execution notes (Planner; facts for the way there, never for assertions): {item['execution_notes']}"]
         if candidate.get("fixed_defect"):
-            lines += [f"- Fixed defect {candidate['fixed_defect']['key']}: add '# qa-fixed-defect: {candidate['fixed_defect']['key']}'; "
-                      "the superagent runs the before-and-after check (rule 57)"]
+            key = candidate["fixed_defect"]["key"]
+            header = f"# qa-fixed-defect: {key}" + (f" fix={fix_commit}" if fix_commit else "")
+            lines += [f"- Fixed defect {key}: add '{header}'; the flow must fail in its assertion on the build before the fix, "
+                      "the superagent runs that before-and-after check (rule 57)"]
         evidence = _evidence(run_dir, item["id"], platform)
         lines += [f"- Evidence of this run's PASS (trees and screenshots for selectors): {', '.join(evidence) or 'none'}", ""]
     build = record.get("build") or {}
+    notes = [n for n in run.get("tester_notes") or [] if n.get("platform") in (None, platform)]
     lines += ["## Target", "",
               f"- Platform {platform}, {record['kind']} {record['name']} (your own device; never an executor's phone, rule 39)",
               f"- App ID {record['app_id']}, harness build of {str(build.get('commit'))[:12]} ({build.get('version')} "
-              f"({build.get('build_number')}))", "",
-              "## Suite", "", f"Suite root `{automation_index.SUITE}/` (flows under `flows/<feature>/`, screen objects under "
+              f"({build.get('build_number')}))",
+              "- The target is yours alone: a flow may clear the app data (`launchApp` with `clearState: true`) for a "
+              "deterministic start state (consent, onboarding, guest); the index marks such a flow and it never runs on the "
+              "shared phones (the executors run those cases as the agent)."]
+    lines += [f"- Tester's note ({n.get('at', '')[:10]}): {n['text']}" for n in notes[-5:]]
+    lines += ["", "## Suite", "", f"Suite root `{automation_index.SUITE}/` (flows under `flows/<feature>/`, screen objects under "
               "`subflows/`). Existing subflows (reuse them):", ""]
     lines += [f"- {s}" for s in _subflows(root)] or ["- none yet"]
     lines += ["", "## App knowledge", ""]
@@ -383,6 +526,13 @@ def order(run_dir: Path, cases: list[str], platform: str, root: Path = ROOT) -> 
               f"- `python3 qa.py automation run {run_ref} --flow <path> --platform {platform}` (one debug run)",
               f"- `python3 qa.py automation lint <paths>` (gate 17 validators; fix every error)",
               f"- `python3 qa.py automation validate {run_ref} --case <id> --platform {platform}` (three consecutive green runs)",
+              f"- `python3 qa.py automation restart {run_ref} --platform {platform}` (only when a command printed "
+              "`infrastructure: true`, Maestro lost the target: once, then the same command again; a second loss: the cases "
+              "are blocked with the failing run's path)",
+              f"- `python3 qa.py image prep {run_ref} <screenshot>` (a screenshot reaches you only shrunk, from prepped/)",
+              "- Each `python3 qa.py` command alone in its Bash call (no cd, &&, ;, pipes or redirects); files with Write, "
+              "never a heredoc. Drafts live where the final flow will (`flows/<feature>/`), never outside "
+              f"`{automation_index.SUITE}/`.",
               "- agent-device only with the session the harness names for your target; no other device commands", "",
               "## Rules", "",
               "- Write only under `automation/` and your result file. Never edit test cases, the plan or the registry.",
@@ -391,12 +541,13 @@ def order(run_dir: Path, cases: list[str], platform: str, root: Path = ROOT) -> 
               "- Selectors: id first, then the accessibility label, then structure relative to an element with an id, visible "
               "text last; each element without an id goes into a `# qa-selector-gap:` line with path:line@commit and symbol.",
               "- No fixed pauses, no conditional logic beyond a platform branch, secrets and account identifiers only from "
-              "environment variables, AAA comments, one goal per flow, setup in subflows.",
+              "environment variables, AAA comments (`# Assert` right before the final assertions: gate 17 needs it), one "
+              "goal per flow, setup in subflows.",
               "- Header lines: `# qa-case:`, `# qa-automation: full`, `# qa-platforms:`, `# qa-mutation:` (the Proxyman rule "
               "that must break the assertion) or `# qa-mutation-none: <reason>`; Maestro tags with a suite (regression, "
               "suite-pr, suite-nightly, suite-rc).", "",
               "## Output", "",
-              f"- Result: `{result_path}` (config/automation-result.schema.json): per case `id`, `status` (implemented, blocked, "
+              f"- Result: `{run_ref}/{result_path}` (config/automation-result.schema.json): per case `id`, `status` (implemented, blocked, "
               "returned), `flow`, `platforms`, `validation` (paths), `selector_gaps`, `notes`; plus `carry_over` and `usage`.", "",
               "## Limits", "",
               f"- {limits.get('minutes', 60)} minutes, {limits.get('tool_calls', 250)} tool calls; at the limit finish the "
@@ -533,7 +684,14 @@ def _install(root: Path, run_dir: Path, platform: str, commit: str, runner) -> d
         ios.sim_install(runner, record["udid"], root / ".cache/builds" / built["commit"] / (built.get("scheme") or "app") / built["app"])
     else:
         built = build_apk.build(root, run_dir, commit, runner)
-        android.Adb(record["udid"], runner).run("install", "-r", str(build_apk.apk_path(root, built)), timeout=600)
+        adb, apk = android.Adb(record["udid"], runner), str(build_apk.apk_path(root, built))
+        try:  # -d: the fix's parent may carry a lower versionCode than the build under test
+            adb.run("install", "-r", "-d", apk, timeout=600)
+        except HarnessError as exc:
+            if "DOWNGRADE" not in str(exc) and "UPDATE_INCOMPATIBLE" not in str(exc):
+                raise
+            adb.run("uninstall", record["app_id"], check=False)  # the agent's own target: its app data may go
+            adb.run("install", apk, timeout=600)
     return built
 
 
@@ -569,11 +727,20 @@ def defect_check(run_dir: Path, case_id: str, platform: str, fix_commit: str | N
         if under_test:
             _install(root, run_dir, platform, under_test, runner)  # the build under test goes back on the target
     before_failure = outcomes.get("before", {}).get("failure") or {}
-    proven = (not outcomes["before"]["passed"] and bool(before_failure.get("in_assertion")) and outcomes["after"]["passed"])
-    if proven:
+    lost = [label for label, o in outcomes.items() if (o.get("failure") or {}).get("infrastructure")]
+    final = before_failure.get("in_final_assertion")
+    proven = (not outcomes["before"]["passed"] and bool(before_failure.get("in_assertion")) and final is not False
+              and outcomes["after"]["passed"])
+    if lost:
+        detail = (f"Maestro lost the target during the {' and '.join(lost)} run (infrastructure, no result): python3 qa.py "
+                  f"automation restart <run> --platform {platform}, then check again")
+    elif proven:
         detail = f"FAIL in an assertion before the fix ({before_failure.get('command') or before_failure.get('message')}), PASS after"
     elif outcomes["before"]["passed"]:
         detail = "the flow passes on the build before the fix: it does not detect the defect"
+    elif final is False:
+        detail = (f"the build before the fix failed before the flow's '# Assert' section ({before_failure.get('command')}: "
+                  f"{before_failure.get('message')}): the flow does not reach its final assertion on that build")
     elif not before_failure.get("in_assertion"):
         detail = f"the build before the fix failed outside an assertion: {before_failure.get('message') or before_failure.get('command')}"
     else:

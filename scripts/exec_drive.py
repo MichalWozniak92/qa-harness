@@ -28,7 +28,8 @@ from pathlib import Path
 from scripts.common import ROOT, HarnessError, iso
 
 STOPS = ("blocked", "quick_stop", "budget", "requests", "merge_refused", "no_result", "order_refused", "exited",
-         "manual_batch", "queue_empty", "timeout", "start_blocked", "candidates", "automation_result")
+         "manual_batch", "queue_empty", "timeout", "start_blocked", "candidates", "automation_result",
+         "message_done")
 
 
 def _log(run_dir: Path, entry: dict) -> None:
@@ -162,6 +163,8 @@ def drive(run_dir: Path, root: Path = ROOT, herdr=None, minutes: float = 240, wa
             return _stop(run_dir, root, "blocked", merged, role=event.get("role"))
         if kind in {"exited", "none"}:
             return _stop(run_dir, root, "exited", merged, event=event)
+        if kind == "message_done":  # a pane finished with a message outside its batch: the superagent reads it
+            return _stop(run_dir, root, "message_done", merged, role=event.get("role"), file=event.get("file"))
         result = event.get("result")
         batch = next((b for b in state.load(run_dir, "run.json", root).get("batches", []) if b.get("result") == result), None)
         if event.get("role") == "exec-auto" or (batch or {}).get("executor") == "exec-auto":

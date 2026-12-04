@@ -477,7 +477,10 @@ why). For accepted ones the superagent reserves the automation agent's own devic
 --platform ios|android`: a simulator other than the iOS executor's, or the AVD named in the profile, with the harness
 build of the commit under test), writes the order (`python3 qa.py automation order`) and starts the `exec-auto` pane; the
 agent writes the flows, lints them (`python3 qa.py automation lint`) and validates each three times (`python3 qa.py
-automation validate`), while the executors keep the phones. Then the superagent merges its result (`automation merge`),
+automation validate`), while the executors keep the phones. Its target is its own: a flow may clear the app data for a
+clean start, and such a flow never runs on a shared phone (the index marks it `clears_state`). When Maestro loses the
+target (`infrastructure: true`), the agent restarts it once (`python3 qa.py automation restart`); a lost run is no result
+and never counts as flaky. Then the superagent merges its result (`automation merge`),
 runs the mutation probe (`python3 qa.py automation probe <run> --case L-x --platform <p>`: the flow's `# qa-mutation:`
 rule in Proxyman must make it fail in its assertion; with your consent `proxyman-rule`), for a fixed defect the
 before-and-after check (`python3 qa.py automation defect-check <run> --case L-x --platform <p> --fix-commit <sha>`, rule
@@ -544,7 +547,7 @@ or Postman.
 | `enrich_issue_types`, `enrich_batch_size`, `enrich_backfill_limit`, `enrich_budget_usd` | Enrichment scope and budget (the budget comes from the pilot measurement). |
 | `critical_paths`, `env_dependencies`, `test_commands`, `user_roles`, `process_map` | From discovery and the interview. |
 | `exec` | `max_cases_per_batch` (10), `agent_failure_retries` (1), `wait_poll_seconds`, pane start, `/clear` and cleanup timeouts, `superagent_fresh_session_tokens` (180,000: above it the drive's stops advise a new superagent session resumed from `run.json`). |
-| `automation` | `targets.ios.simulator` and `targets.android.avd` (the automation agent's own devices), `proxy_on_subflow` (a subflow under `automation/maestro/` that turns the app's proxy on with `${QA_PROXY}`; the mutation probe inserts it after every `launchApp`), `proxy_host` per platform (127.0.0.1 for the simulator, 10.0.2.2 for the emulator), `validation_runs` (3), `quarantine` (window 10, 3 flaky in, 3 green out), `pr_flow_minutes`, `order_limits`. |
+| `automation` | `targets.ios.simulator` and `targets.android.avd` (the automation agent's own devices; `targets.android.emulator_args` adds boot flags for the run's boot, e.g. `-gpu host -memory 4096`, and `targets.android.min_free_mb` the free space on /data the install needs, 2048), `proxy_on_subflow` (a subflow under `automation/maestro/` that turns the app's proxy on with `${QA_PROXY}`; the mutation probe inserts it after every `launchApp`), `proxy_host` per platform (127.0.0.1 for the simulator, 10.0.2.2 for the emulator), `validation_runs` (3), `quarantine` (window 10, 3 flaky in, 3 green out), `pr_flow_minutes`, `order_limits`. |
 | `platforms.android.emulator_build` | The APK build for the emulator: `prepare` commands, `build_command`, `apk_glob`, `env_files` (`qa.py build-apk`). |
 | `platforms.<p>.proxy_method`, `platforms.<p>.debug` | `system` (device proxy; on the iPhone the executor sets the Wi-Fi proxy in Settings) or `app_debug_menu` (the app's own proxy switch; `debug.open` and `debug.proxy_setting` tell the executor how). |
 | `platforms.ios.simulator_build`, `platforms.ios.simulator` | The simulator build: `workspace` or `project`, `scheme`, `configuration`, or a `build_command` with its `app_glob` (e.g. a Flutter `build ios --simulator`), `prepare` commands, ignored `env_files` with their committed template; the simulator name and OS version to reserve. |
@@ -618,7 +621,19 @@ flowchart LR
 - **Allow rules ignored, "workspace has not been trusted".** Start Claude Code in `qa/` once and accept trust.
 - **The automation agent's emulator does not boot.** `python3 qa.py automation target` starts the AVD of
   `automation.targets.android.avd` and waits up to 4 minutes for `sys.boot_completed`; its log is `.cache/emulator.log`.
-  Check the name with `emulator -list-avds`; a cold boot without a snapshot is slower.
+  Check the name with `emulator -list-avds`; a cold boot without a snapshot is slower. Less free space on /data than
+  `automation.targets.android.min_free_mb`: wipe the emulator's data or enlarge its data partition in Android Studio's
+  Device Manager.
+- **Maestro loses the emulator (`infrastructure: true`, "device offline", `DeviceServerDiedException`).** No result of
+  the flow: no ledger row, not flaky. The automation agent runs `python3 qa.py automation restart <run> --platform
+  android` once; a second loss makes its cases blocked. When `automation target` warns that the emulator renders in
+  software (SwiftShader), every frame costs CPU and adb drops the emulator: try `"emulator_args": ["-gpu", "host",
+  "-memory", "4096"]` under `automation.targets.android` (the AVD itself is not changed).
+- **Mutation probe `failed_elsewhere` or a fixed-defect proof "does not reach its final assertion".** The flow failed
+  before its `# Assert` comment (a wait or check of the way there): the rule or the old build broke navigation, not the
+  final assertion. Put `# Assert` right before the assertions taken from the expected result; gate 17 needs it.
+- **A case with a flow runs as the agent on the Android phone.** Its flow clears the app data (`clearState`, the index
+  says `clears_state`): such flows run on simulators and emulators only, so a shared phone keeps its account and settings.
 - **Mutation probe `inconclusive`.** No request hit the rule: the proxy-on subflow did not turn the app's proxy on
   (check `automation.proxy_on_subflow` and `automation.proxy_host`: 127.0.0.1 on the simulator, 10.0.2.2 on the emulator)
   or the `# qa-mutation:` URL pattern does not match the request. `failed_elsewhere`: the flow stopped before its
