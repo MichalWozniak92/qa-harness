@@ -236,7 +236,9 @@ def test_gate14_coverage_assumption_and_expected_change(run_dir, deployed, capsy
     state.merge_proposal(run_dir, Path("proposals/plan-1.json"), deployed)
     result = validate_testcases.validate(run_dir, deployed)
     errors, warnings = " | ".join(result["errors"]), " | ".join(result["warnings"])
-    assert "QAT-123-AC2: no case and no reason" in errors and "expected result changed without a registry change" in errors
+    assert "QAT-123-AC2: no case and no reason" in errors
+    # 0.5.10: before the acceptance a changed expected result is shown to the tester; accepting the plan decides it
+    assert "expected result changed without a registry change" in warnings and "accepting the plan" in warnings
     assert "QAT-123-AC4 is outdated (superseded by QAT-123-AC2)" in errors
     assert "is an ASSUMPTION" in warnings and "no draft file" in warnings and "no coverage item" in warnings
     monkeypatch.setattr(validate_testcases, "ROOT", deployed)

@@ -4,7 +4,7 @@ A QA harness for Claude Code: one superagent that talks to the tester and delega
 role subagents and herdr panes, with switchable modules per project. This repository is the
 **template**; each project gets a clone in a folder of the application repository (for example `qa/`).
 
-> Status: build step 5, the minimal harness (the whole task loop: discovery, plan, execution in herdr panes with
+> Status: build step 5 with the fixes of 0.5.6-0.5.10, the minimal harness (the whole task loop: discovery, plan, execution in herdr panes with
 > automation first on an iPhone with its simulator and an Android phone in parallel, state checks through the API, a
 > sceptical Verifier behind a script evidence check, the report, the change list for testomat.io, retest mode, the
 > daily summary), proven on a first real project. Steps 6-9 (automation module, web and Figma comparison, Proxyman
@@ -146,7 +146,7 @@ flowchart TB
 | `automation/` (project) | `maestro/` suite (flows declare covered cases in `# qa-case:` header comments, elements without an id in `# qa-selector-gap:`) and `index.json`, built by `qa.py automation index`. Selector order: id (Flutter Semantics identifier), accessibility label, structure relative to an element with an id, visible text last. |
 | `ledger/` (project) | `executions.jsonl`: one row per execution, appended only by `qa.py state`. |
 | `config/claude/pane-settings.json` | Settings added to every executor pane (`--settings`): allow and deny rules, the full sandbox block. |
-| `config/test-accounts.local.json` (project, ignored) | Test account identifiers and roles, never passwords (gate 31 account checks); `token_match` headers tell which traffic carries the account's session token. |
+| `config/test-accounts.local.json` (project, ignored) | Test account identifiers and roles, never passwords (gate 31 account checks); `token_match` headers (flat, or one set per platform) tell which traffic carries the account's session token, and an optional `token_subject` (the `sub-xxxxxx` reference `qa.py api tokens` prints) tells two accounts apart on one phone; the platform headers win over a contradicting `token_match`, so one account works on both phones. |
 | `.cache/builds/<commit>/`, `.cache/worktrees/<commit>/` | iOS simulator builds of the commit under test and the application worktrees they come from (`qa.py build-sim`). |
 | `automation/api/` (project) | API tests in pytest, moved there from a run folder only through the change list; the harness plugin gives the fixtures `api`, `captured`, `save_payload`, `qa_case`. |
 | `.cache/panes/`, `.cache/context/` | Current batch limits per pane for the guard hooks; status line metrics per session. |
@@ -336,7 +336,9 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
 3. Plan: one Planner run inside the time box proposes cases (technique, registry basis, coverage item, automation
    status, executor; options of one behaviour as variants in one case; estimates in agent minutes);
    `python3 qa.py validate testcases <run>` must pass; you accept the plan and its requirement IDs
-   (`python3 qa.py state accept-plan <run> --by <you>`, which also writes `requirements/<KEY>.json`).
+   (`python3 qa.py state accept-plan <run> --by <you>`, which also writes `requirements/<KEY>.json` and records your
+   decision on the expected results of updated cases that change without a registry change: the superagent shows
+   them with the plan, rule 63). Cases the task makes obsolete are in the plan's `retire` list with their reason.
 4. Execution (herdr only; the superagent refuses it outside herdr). The superagent:
    - checks `python3 qa.py herdr check`, rebuilds the automation index (`python3 qa.py automation index`) and asks you
      to reopen and accept the plan again when a case's automation status changed (`automation diff`, `reopen-plan`,
@@ -346,8 +348,16 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
      state the commit when there is no CI), builds and installs the iOS simulator app of that commit in the background
      (`python3 qa.py build-sim <run> --install`, minutes the first time, reused per commit), assigns the test account of
      each platform (`python3 qa.py state account <run> --platform ios --alias "<alias>"`), checks the environment and
-     accounts (`python3 qa.py envcheck <run> --apply`, gate 31) and, with your consent, routes the phones through
-     Proxyman (`python3 qa.py device proxy set`);
+     accounts (`python3 qa.py envcheck <run> --apply`, gate 31) and, with your consent, routes every phone through
+     Proxyman (`python3 qa.py device proxy set`; with `proxy_method: app_debug_menu+system` the debug menu proxy and the
+     system proxy together, both recorded and restored; a change you make by hand is recorded with `python3 qa.py device
+     proxy-confirm <run> --platform <p> [--channel system] [--restored] --by tester`);
+   - with your consent `proxyman-rule`, creates the Proxyman rules a case needs (`python3 qa.py proxy rule add <run>
+     --scenario <name> --kind block|status|once --url <pattern>`: a block, an HTTP error answered without the server,
+     or a one-time error; `python3 qa.py proxy ssl add <run> <domain>` for HTTPS), switches on the Proxyman tool a rule
+     needs and records everything in `proxy/proxyman.json`; executors switch a rule with `proxy rule on|off` and prove
+     its use with `proxy rule proof` (the flow detail names the rule); cleanup deletes the rules and restores tools and
+     SSL domains. Proxyman MCP stays read-only for the superagent;
    - with module `api`, asks you once for the API writes the run may make (method, path, environment, accounts; recorded
      as `api-write:<METHOD>` consents), writes the API order (`python3 qa.py exec api-order <run>`) and starts the API
      executor in the background; its state checks run later inside the batches (`python3 qa.py api check`) with a
@@ -357,7 +367,9 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
      merges; `--drop-repeat` withdraws it) and runs it with `python3 qa.py exec drive <run>` in the background: the
      script orders each group, clears or starts the panes, prompts them, waits, merges the results, runs the passive
      checks of traffic and logs (`passive-findings.md`) and the quick stop (gate 18), and comes back only at a decision
-     point (a pane waiting for you, a critical failure, the budget, a request, the end of the queue); every event is in
+     point (a pane waiting for you, a critical failure, the budget, a request, the end of the queue); with
+     `exec.pane_messages` on in the profile the superagent can answer a waiting pane or correct a running one through a
+     message file (`python3 qa.py herdr message <run> <role> --file orders/<role>-msg-<n>.md`; rule 54); every event is in
      `orders/drive-log.jsonl`;
    - when a pane shows a question (login, MFA, permission, a locked iPhone), herdr notifies you and the superagent tells
      you which pane needs you; answer in that pane while the other executor keeps working;
@@ -389,15 +401,20 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
    each defect, file it yourself and give the key:
    `python3 qa.py defect link <run> --case <id> --platform <p> --key <KEY-n> --by <you>` (or pick a match from
    `python3 qa.py defect suggest <run>` after a sync).
-6. Maintenance: `python3 qa.py maintenance changes <run>` writes `testcase-changes.md` (new and updated cases with a
-   diff; each draft is written again from the accepted plan, with the automation status and flow from
-   `automation/index.json`), `regression-delta.md` and the automation candidates; you decide each candidate
+6. Maintenance: `python3 qa.py maintenance changes <run>` writes `testcase-changes.md` (new, updated and retired
+   cases; each draft is written again from the accepted plan, with the automation status and flow from
+   `automation/index.json`), `regression-delta.md` and the automation candidates (a candidate you decided in an earlier
+   run keeps that decision, marked with its run); you decide each open candidate
    (`python3 qa.py maintenance candidate <run> <case> accepted|rejected|deferred --by <you>`) and accept the change list
    (`python3 qa.py state consent <run> --action testomatio-publish --scope all|L-x,...`); `/qa-publish-tests` pulls the
    target again, holds back cases changed upstream since the task started, pushes the published view of the rest with check-tests, reads
    them back and writes the IDs to `testcases/id-map.json` (gate 20); `python3 qa.py maintenance check <run>` (gate 19).
    With `testomatio.publish_target: sandbox` the publication goes to a test project (keychain entry
    `qa-harness.<project_slug>.testomat-sandbox`) and `python3 qa.py testomat delete-sandbox --run <run>` removes it.
+   Retired cases are deleted only when you name their IDs (`python3 qa.py state consent <run> --action
+   testomatio-delete --scope "L-x, L-y"`), by `python3 qa.py testomat retire --run <run>` with a read-back; then they
+   leave `testcases/`, `id-map.json` (history in `testcases/retired.json`) and their automation flow (a flow left
+   without cases is removed).
 
 **Retest.** `python3 qa.py retest start <run> --case L-x:<platform> [--of L-x:<platform>=KEY-n] --reason "<why>"`
 creates `task-<KEY>/retest_<parent run>_<run id>/` with the parent's cases (you accept the reduced plan), imports the
@@ -424,7 +441,9 @@ documents, code or a diff), `stats` (below), `eval` (`python3 qa.py eval run [--
 tickets with pass@k and pass^k against the baseline, `--mode full` for an experiment with focused passes and a
 merge; `python3 qa.py eval compare --current <result>` blocks a skill
 change when regression pass^k drops; `python3 qa.py eval rescore [--baseline]` scores the stored outputs again after
-you change an `expected.json`, with no model call), rubric judge (`python3 qa.py judge sheet|calibrate|score`),
+you change an `expected.json`, with no model call), rubric judge (`python3 qa.py judge sheet|calibrate|score`; the
+sheet comes as JSON for the scores and Markdown for reading, `calibrate --round N [--control]` keeps a history per round
+and model in `evals/rubrics/calibration.json`, and a control run with another model never replaces the main record),
 `retest` (above), `daily` (above), `status`. The critic eval checks that the Verifier rejects planted false evidence
 (an old screenshot, a loader, another build, a success message without an effect, another platform's tree):
 `python3 scripts/eval_critic.py run --k 3` (pass^k must stay 1; run it before any change of the Verifier's skill or
@@ -517,6 +536,9 @@ flowchart LR
 - **Skill, prompt or role-model changes:** only with golden-ticket results (`python3 qa.py eval run`, `eval compare`
   against the baseline, gate 26) and, for the Verifier, the critic eval (`python3 scripts/eval_critic.py run --k 3`).
 - **Rubrics:** a rubric counts only after calibration on your scores (`python3 qa.py judge sheet|calibrate`).
+- **Pushing the template:** before a push, `python3 scripts/contamination.py scan --project <a deployment> --range
+  origin/main..HEAD` lists project terms, token-like strings and private network addresses in the added lines and
+  messages of the commits; area names the template itself already uses (account, search) are not project terms.
 - Retention (`qa.py retention`), the weekly trace review and `/qa-init --close` arrive in build step 9.
 
 ## Troubleshooting
@@ -565,15 +587,23 @@ flowchart LR
   `agent-device ...` must run bare, without pipes or redirects (the guard refuses decorated forms).
 - **Phone not visible or `unauthorized`.** Reconnect the cable, unlock the phone and confirm the USB debugging prompt;
   `python3 qa.py device health` prints the fix (gate 28).
-- **No traffic in Proxyman.** Some apps ignore the system proxy: use `proxy_method: app_debug_menu`; if the app resets
+- **No traffic in Proxyman.** Some apps ignore the system proxy: use `proxy_method: app_debug_menu`, or
+  `app_debug_menu+system` when native SDKs (analytics, consent, messaging) must be captured too; if the app resets
   that switch on restart, the executor turns it on again after every launch (a Maestro flow launches the app).
+- **A Proxyman rule does not fire.** Its tool is off in Proxyman (Block List is off by default): `python3 qa.py proxy
+  rule add` switches it on and cleanup switches it off; a rule made in the Proxyman window is not recorded.
 - **`envcheck` shows `intercepted`.** A debugging proxy on the Mac intercepts the service host: turn off its SSL
   Proxying for that host and run `qa.py envcheck <run> --apply` again (it lifts its own BLOCKED presets).
 - **A batch result is refused at merge.** The message names the field; an agent FAIL needs its one retry. The
   superagent asks you before touching an executor's file.
 - **Run stopped or the session broke.** `python3 qa.py resume <KEY>` first; `python3 qa.py stop <KEY>` from a second
   terminal when the superagent does not answer. Proxyman rules named `qa-<run_id>-...` left after an interrupted run are
-  deleted by `stop` or listed by `python3 qa.py cleanup-check <KEY>`.
+  deleted by `stop` (with the Proxyman tools and SSL domains the run switched on) or listed by `python3 qa.py
+  cleanup-check <KEY>`. `python3 qa.py doctor` warns about runs still active although every step is final, with the
+  command that closes them.
+- **Publication push failed.** A network or TLS error is retried once after a pause; a second failure is recorded in
+  `run.json` `external_writes` with each attempt and the IDs written back. Check `possible_duplicates` before you
+  publish again.
 - **`qa.py upgrade` aborted.** The tests or `doctor` failed after the merge (the message names the merged code's
   check); nothing was committed and a migrated profile is restored. A merge conflict means a core file was changed in
   the deployment: move that change to the template first. Fix the template and upgrade again.

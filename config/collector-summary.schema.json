@@ -143,6 +143,14 @@
             "type": "string",
             "format": "date-time"
           }
+        },
+        "system_proxy_set_at": {
+          "description": "Times the system part of app_debug_menu+system was set that cover the case window (0.5.10)",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       }
     },

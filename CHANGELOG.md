@@ -4,6 +4,59 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.10 (2026-12-04, harness gaps from the first project's second task and from 0.5.9)
+
+- qa-exec-mobile follows the fresh install by script (rule 14, 0.5.9): exclusions, the Android reference, a TestFlight
+  exception in the agent-device reference, and on the iPhone the session opened again after the restart (a locked phone
+  is BLOCKED for the tester, then `--resume`). The order's permissions name the reinstall only with the consent.
+- Proxy on every tested phone: `proxy_method: app_debug_menu+system` sets the debug menu proxy and the system proxy
+  together (Android's system proxy by script, the iPhone's Wi-Fi proxy by the executor with `--channel system`), records
+  and restores both; the collector exports flows when only the system proxy covers a case. `device proxy-confirm --by
+  tester` records a change the tester made by hand (a debug menu proxy switched off after the run).
+- Pane messages (rule 54): with `exec.pane_messages` on, `python3 qa.py herdr message <run> <role> --file
+  orders/<role>-msg-<n>.md` sends a pane one message file (sections Reply to and Instruction; no conversation,
+  identifiers or codes): an answer to a waiting pane, a correction of a running one, a dialog closed only with
+  `--interrupt`; text left in the input box gets one Enter; each send is recorded on the pane in run.json.
+- Proxyman through `python3 qa.py proxy`: `rule add` (kinds `block`, `status` as an HTTP error answered without the
+  server, `once` as a one-time error; name `qa-<run_id>-<scenario>`, consent `proxyman-rule`, a URL pattern with a
+  host), `rule on|off|remove|list|check|cleanup`, `ssl add`; the Proxyman tool a rule needs is switched on and off again
+  (Block List is off by default, so a rule made through MCP never fired), SSL domains are restored, everything is in
+  `proxy/proxyman.json`; `rule proof` writes the flows the rule handled from `get_flow_detail` debuggingTools (step 0 D2)
+  as the Mocked FE evidence (gate 6). `qa.py stop` and `cleanup-check` use it. The guard refuses Proxyman MCP writes.
+  `doctor` reads the Proxyman licence (D4).
+- Contamination test: area names the template's own core already uses (account, shop, checkout) are generic, not
+  project terms; `python3 scripts/contamination.py scan --project <deployment> --range origin/main..HEAD` is the
+  pre-push review of template commits (project terms, token-like strings, private network addresses).
+- The collector writes no absolute paths into `collector-summary.json` (run, root and home folders become `<run>`,
+  `<root>`, `<home>`), also when it prunes; only video files of a case go to the recording mask (agent-device's
+  `.gesture-telemetry.json` next to a recording went to ffprobe and was deleted as unreadable).
+- The evidence script reads negative assertions: a quoted text in a clause that says it is absent ("No dialog 'X'
+  appears") must not be in a cited tree; absent, it proves nothing alone (`undecided`); `assert_absent_texts` in a case
+  overrides the wording.
+- A case never tried (BLOCKED before step 1, NOT_RUN, NOT_APPLICABLE without attempts) may come without
+  `executed_by`; the merge takes the case's executor.
+- `token_match` may be keyed by platform, the platform headers win over a contradicting flat `token_match` (one
+  account on both phones), and `token_subject` tells two accounts apart on one phone; the same filter picks the
+  borrowed token and the flows of a check.
+- Rule 63 after the plan acceptance: a registry change applied by the acceptance (`requirements-pending/accepted/`)
+  counts as the run's change, a changed expected result of an updated case is a warning before the acceptance, and the
+  acceptance records the tester's decision (`expected_changes_accepted`); gate 14 no longer reports those cases.
+- Publication push: one retry after a pause on a network or TLS error (`testomatio.push_retry_pause_seconds`, default
+  20); a push that fails again records every attempt and the IDs written back in `external_writes`; the read-back lists
+  `possible_duplicates` (two tests of one title).
+- Retiring cases: the plan's `retire` list (id, reason, replaced_by) becomes `retire` items on the change list with the
+  automation flows they touch; `python3 qa.py testomat retire --run <run>` deletes only the IDs the tester named in the
+  consent `testomatio-delete` ("all" is refused), reads each back, then removes the case file, its `id-map.json` entry
+  (history in `testcases/retired.json`) and its `# qa-case:` line (a flow left without cases is removed, the index
+  rebuilt). Gate 19 lists retire items not deleted. The dead `remove`/`obsolete` case statuses are gone.
+- `maintenance changes` carries the tester's latest automation candidate decision from earlier runs of the project
+  (`carried_from`); a decision in the run wins.
+- `doctor` warns about runs still active or paused although every step is final, with the command that closes them.
+- `judge sheet` writes the JSON sheet and a Markdown sheet for reading (rubric levels, score table, items as the judge
+  sees them); `evals/rubrics/calibration.json` keeps a history per rubric (round, model, date, scores file, agreement,
+  verdict; `calibrate --round N --control`); a control run with another model never replaces the main record, and a
+  re-run of a round with the same model replaces its entry (a new round needs `--round`).
+
 ## 0.5.9 (2026-12-04, rubric calibration round 3: cases as short checklist entries)
 
 - Case form: a short regression checklist entry (tester's notes on the round 3 sheet). Plain titles without values

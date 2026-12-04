@@ -94,6 +94,9 @@ def cmd_state(args) -> int:
     elif op == "accept-plan":
         plan = state.accept_plan(run_dir, args.by, ROOT)
         print(f"plan accepted by {plan['accepted_by']} ({len(plan['cases'])} cases)")
+        changed = [e["id"] for e in plan.get("expected_changes_accepted") or []]
+        if changed:
+            print(f"changed expected results accepted with the plan (rule 63): {', '.join(changed)}")
     elif op == "accept-risk":
         state.accept_risk(run_dir, args.risk, args.cases or [], args.platforms or [], args.by, args.link, ROOT)
         print("risk acceptance recorded; test statuses are unchanged")
@@ -269,10 +272,12 @@ PASSTHROUGH = {
     "testplan": ("Business test plan: render | validate | diff (section 12)", "scripts.render_test_plan"),
     "capabilities": ("docs/capabilities.md from profile, gate 1 results and files", "scripts.capabilities"),
     "preflight": ("Gate 1: one small read per integration into docs/integrations.json", "scripts.preflight"),
-    "testomat": ("testomat.io: pull a baseline, list upstream conflicts, publish an accepted change list, delete-sandbox "
+    "testomat": ("testomat.io: pull a baseline, list upstream conflicts, publish an accepted change list, retire named cases, delete-sandbox "
                  "(gate 20)", "scripts.testomat"),
     "postman": ("Postman: build --openapi <file> | traffic <run> (from Proxyman, diff in the run) | accept <run> <name>... "
                 "| sync to the profile workspace (external write)", None),
+    "proxy": ("Proxyman rules and SSL proxying of a run, recorded and restored: rule add|on|off|remove|list|check|cleanup|"
+              "proof, ssl add (rules 4 and 14, gates 6 and 12)", "scripts.proxyman_rules"),
     "eval": ("Golden tickets: run | validate | compare, pass@k and pass^k against the baseline (gate 26)", "scripts.eval_golden"),
     "judge": ("Rubric judge: score | sheet | calibrate with the tester's scores (section 14)", "scripts.judge"),
 }

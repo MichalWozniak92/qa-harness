@@ -15,6 +15,12 @@ is never used), and the write methods the tester consented to in this run (`api-
 refuses other writes and production hosts. Every write is logged to `api-writes.jsonl` and recorded as an external
 write (rule 60).
 
+The token's request carries the platform headers and the account's `token_match` headers from the registry (one set
+for every platform, or one per platform); where they disagree the platform wins, as the account is signed in on that
+platform now. An account's `token_subject` (a `sub-xxxxxx` reference from `python3 qa.py api tokens`) picks its own
+token among several. A check BLOCKED with "cannot tell which session token" goes into the result as it is: the tester
+adds `token_subject` to the registry, which executors never read.
+
 ## Patterns
 ```python
 # test_l_8e2872_state.py: state check after the UI step (rule 59)

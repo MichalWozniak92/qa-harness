@@ -2,12 +2,15 @@
 
 `changes` builds, without a model, the change list the tester accepts before anything reaches testomat.io:
 
-- `testcase-changes.json` and its view `testcase-changes.md`: new, updated and removed cases (run drafts in
+- `testcase-changes.json` and its view `testcase-changes.md`: new, updated and retired cases (run drafts in
   `testcases/<suite>/<id>.test.md` against the project's `testcases/`, with a short diff and the testomat.io ID from
-  `testcases/id-map.json`), "no changes" with the reason when there are none;
+  `testcases/id-map.json`), "no changes" with the reason when there are none. A retired case comes from the plan's
+  `retire` list (0.5.10) with its reason, the cases replacing it and the automation flows that cover it; it is deleted
+  only by `qa.py testomat retire` with the tester's consent on its IDs;
 - `regression-delta.md`: cases that gain or lose the `regression` tag;
 - `automation-candidates.json`: candidates from the plan and from the ledger's rule of three, each waiting for the
-  tester's decision (accepted, rejected, deferred);
+  tester's decision (accepted, rejected, deferred); a candidate the tester decided in an earlier run of the project
+  keeps that latest decision, marked with the run it comes from (`carried_from`, 0.5.10), and can be decided again;
 - API tests written in the run (`automation/api/test_*.py`) to move into the project and the requirement changes the
   run applied, as pointers.
 
@@ -27,6 +30,7 @@ from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
 
 CHANGES_JSON, CHANGES_MD, DELTA_MD, CANDIDATES = ("testcase-changes.json", "testcase-changes.md", "regression-delta.md",
                                                  "automation-candidates.json")
+RETIRED = "testomat-retired.json"
 DECISIONS = {"accepted", "rejected", "deferred"}
 
 
@@ -70,24 +74,23 @@ def changes(run_dir: Path, root: Path = ROOT) -> dict:
     id_map = testomat.id_map(root)
     index = automation_index.load(root, missing_ok=True).get("entries") or {}
     items, delta = [], []
+    retiring = {r["id"]: r for r in plan.get("retire") or []}
     for case in plan["cases"]:
+        if case["id"] in retiring:
+            raise HarnessError(f"{case['id']} is both a planned case and retired; keep it in one list")
         case = _with_automation(case, index.get(case["id"]))
         draft_path, draft = _draft(run_dir, case)
         project = Path(root) / "testcases" / testcase_files.slug(case["suite"]) / f"{case['id']}.test.md"
         current = project.read_text(encoding="utf-8") if project.is_file() else None
-        removal = case.get("status") in {"remove", "obsolete"}
-        if removal and current is not None:
-            kind = "delete"
-        elif current is None:
+        if current is None:
             kind = "new"
         elif current.strip() != draft.strip():
             kind = "update"
         else:
             continue
         item = {"id": case["id"], "kind": kind, "suite": case["suite"], "title": case["title"],
-                "draft": draft_path.relative_to(run_dir).as_posix(),
-                "testomat_id": (id_map.get(case["id"]) or {}).get("id") if isinstance(id_map.get(case["id"]), dict)
-                else id_map.get(case["id"]), "tags": sorted(_tags(draft)), "automation": case.get("automation") or "none"}
+                "draft": draft_path.relative_to(run_dir).as_posix(), "testomat_id": _testomat_id(id_map, case["id"]),
+                "tags": sorted(_tags(draft)), "automation": case.get("automation") or "none"}
         if kind == "update":
             item["diff"] = _diff(current, draft)
             if case.get("automation") in {"full", "partial"}:
@@ -96,11 +99,26 @@ def changes(run_dir: Path, root: Path = ROOT) -> dict:
         before, after = _tags(current or ""), _tags(draft)
         if "regression" in after - before:
             delta.append({"id": case["id"], "change": "added", "title": case["title"]})
-        elif "regression" in before - after or (removal and "regression" in before):
+        elif "regression" in before - after:
             delta.append({"id": case["id"], "change": "removed", "title": case["title"]})
+    project_cases = testcase_files.load_all(root) if retiring else {}
+    for case_id, entry in retiring.items():
+        found = project_cases.get(case_id)
+        if found is None and case_id not in id_map:
+            raise HarnessError(f"{case_id} is retired in the plan but is not a case of the project (testcases/, id-map.json)")
+        current = Path(found["path"]).read_text(encoding="utf-8") if found and found.get("path") else ""
+        flows = retire_flows(root, case_id, set(retiring), index)
+        item = {"id": case_id, "kind": "retire", "suite": (found or {}).get("suite") or "-", "title": (found or {}).get("title") or "-",
+                "testomat_id": _testomat_id(id_map, case_id), "tags": sorted(_tags(current)), "reason": entry["reason"],
+                "replaced_by": entry.get("replaced_by") or [], "automation": (index.get(case_id) or {}).get("status") or "none",
+                "flows": flows}
+        items.append(item)
+        if "regression" in _tags(current):
+            delta.append({"id": case_id, "change": "removed", "title": item["title"]})
     candidates_path = run_dir / CANDIDATES
     known = read_json(candidates_path)["candidates"] if candidates_path.is_file() else []
-    decided = {c["id"]: c for c in known}
+    decided = dict(earlier_decisions(root, run_dir))  # the tester's latest decision in earlier runs (0.5.10)
+    decided.update({c["id"]: c for c in known if c.get("decision") in DECISIONS or c["id"] not in decided})
     candidates = []
     for case in plan["cases"]:
         if case.get("automation_candidate"):
@@ -121,7 +139,51 @@ def changes(run_dir: Path, root: Path = ROOT) -> dict:
     write_text_atomic(run_dir / CHANGES_MD, render_changes(data, candidates))
     write_text_atomic(run_dir / DELTA_MD, render_delta(delta))
     return {"items": len(items), "new": sum(i["kind"] == "new" for i in items), "update": sum(i["kind"] == "update" for i in items),
-            "delete": sum(i["kind"] == "delete" for i in items), "regression_delta": len(delta), "candidates": len(candidates)}
+            "retire": sum(i["kind"] == "retire" for i in items), "regression_delta": len(delta), "candidates": len(candidates),
+            "carried_decisions": sum(1 for c in candidates if c.get("carried_from"))}
+
+
+def _testomat_id(id_map: dict, case_id: str) -> str | None:
+    value = id_map.get(case_id)
+    return value.get("id") if isinstance(value, dict) else value
+
+
+def retire_flows(root: Path, case_id: str, retired: set[str], index: dict | None = None) -> list[dict]:
+    """Automation flows that cover a retired case: each loses the case's `# qa-case:` line, and a flow left without
+    a case of the project is removed (0.5.9: a prefix flow that served only a retired case was removed by hand)."""
+    from scripts import automation_index
+    index = index if index is not None else (automation_index.load(root, missing_ok=True).get("entries") or {})
+    paths = sorted({e["path"] for cid, e in index.items() if cid == case_id and e.get("path")})
+    flows = []
+    for path in paths:
+        others = sorted(cid for cid, e in index.items() if e.get("path") == path and cid not in retired)
+        flows.append({"path": path, "action": "remove the case line" if others else "remove the flow",
+                      "other_cases": others})
+    return flows
+
+
+def earlier_decisions(root: Path, run_dir: Path) -> dict[str, dict]:
+    """The tester's latest decision on each automation candidate in the project's other runs, with its run."""
+    from scripts import profile as profile_mod, run_folder
+    latest: dict[str, dict] = {}
+    try:
+        base = run_folder.artifact_root(root, profile_mod.load(root))
+    except (HarnessError, KeyError):
+        base = Path(run_dir).resolve().parents[1]
+    for path in sorted(Path(base).glob("*/*/" + CANDIDATES)):
+        if path.parent.resolve() == Path(run_dir).resolve():
+            continue
+        try:
+            candidates = read_json(path).get("candidates") or []
+        except (HarnessError, ValueError, OSError):
+            continue
+        for candidate in candidates:
+            if candidate.get("decision") not in DECISIONS or not candidate.get("decided_at"):
+                continue
+            seen = latest.get(candidate["id"])
+            if seen is None or candidate["decided_at"] > seen["decided_at"]:
+                latest[candidate["id"]] = dict(candidate, carried_from=candidate.get("carried_from") or path.parent.name)
+    return latest
 
 
 def render_changes(data: dict, candidates: list[dict]) -> str:
@@ -135,13 +197,25 @@ def render_changes(data: dict, candidates: list[dict]) -> str:
             lines.append(f"| {n} | {item['kind']} | {item['id']} | {item['title']} | {item['suite']} | "
                          f"{item.get('testomat_id') or '-'} | {', '.join(item['tags']) or '-'} |")
         lines.append("")
+        retired = [i for i in data["items"] if i["kind"] == "retire"]
+        if retired:
+            lines += ["## Retired cases", "",
+                      "Deleted in testomat.io only after the tester names their IDs (consent testomatio-delete), then "
+                      "removed from `testcases/`, `id-map.json` (kept in `testcases/retired.json`) and the automation index.", ""]
+            for item in retired:
+                lines.append(f"- {item['id']} ({item.get('testomat_id') or 'not in testomat.io'}): {item['reason']}"
+                             + (f"; replaced by {', '.join(item['replaced_by'])}" if item.get("replaced_by") else ""))
+                lines += [f"  - automation: {f['action']} `{f['path']}`" + (f" (still covers {', '.join(f['other_cases'])})"
+                                                                            if f["other_cases"] else "") for f in item["flows"]]
+            lines.append("")
         for item in data["items"]:
             if item.get("diff"):
                 lines += [f"## {item['id']} diff", "", "```diff", *item["diff"], "```", ""]
             if item.get("automation_followup"):
                 lines += [f"- {item['id']}: automation to update after the change: `{item['automation_followup']}`", ""]
     lines += ["## Automation candidates", ""]
-    lines += [f"- {c['id']}: {c['reason']} (decision: {c.get('decision') or 'pending'})" for c in candidates] or ["- None."]
+    lines += [f"- {c['id']}: {c['reason']} (decision: {c.get('decision') or 'pending'}"
+              + (f", carried from run {c['carried_from']}" if c.get("carried_from") else "") + ")" for c in candidates] or ["- None."]
     lines += ["", "## API tests to move into the project", ""]
     lines += [f"- `{p}`" for p in data["api_tests"]] or ["- None."]
     lines += ["", "## Requirement changes of this run", ""]
@@ -166,6 +240,7 @@ def decide(run_dir: Path, case_id: str, decision: str, by: str) -> dict:
     if entry is None:
         raise HarnessError(f"{case_id} is not an automation candidate of this run")
     entry.update(decision=decision, decided_by=by, decided_at=iso())
+    entry.pop("carried_from", None)  # decided again in this run
     write_json_atomic(path, data)
     return entry
 
@@ -188,4 +263,10 @@ def check(run_dir: Path) -> list[str]:
         for candidate in read_json(run_dir / CANDIDATES)["candidates"]:
             if candidate.get("decision") not in DECISIONS:
                 problems.append(f"{candidate['id']}: automation candidate without the tester's decision")
+    if (run_dir / CHANGES_JSON).is_file():
+        retired = read_json(run_dir / RETIRED) if (run_dir / RETIRED).is_file() else {"cases": {}}
+        for item in read_json(run_dir / CHANGES_JSON)["items"]:
+            if item["kind"] == "retire" and (retired["cases"].get(item["id"]) or {}).get("status") != "retired":
+                problems.append(f"{item['id']}: retired in the plan but not deleted: python3 qa.py testomat retire <run> "
+                                "after the tester names its ID, or take it out of the plan's retire list")
     return problems

@@ -3,7 +3,9 @@
 Collected into artifacts/<case>/: device logs of the window, the crash buffer, the Proxyman flows of the project's
 hosts (HAR, sanitized: the export is unredacted, step 0 D3), and an index of the case's screenshots, recordings,
 accessibility trees, JUnit reports and Maestro debug output. Nothing of this reaches a model (rule 51): roles read
-`collector-summary.json` (crash, application frames, error lines with line numbers, files and sizes).
+`collector-summary.json` (crash, application frames, error lines with line numbers, files and sizes). The summary names
+no local absolute path (`evidence_names.relative_paths`: `<run>/...`, `<root>/...`, `<home>/...`), so the handoff check
+accepts it as evidence.
 
 `prune` applies `artifact_keep_on_pass` after a PASS is validated (gate 27, build step 5): `critical` keeps
 everything for P0 and critical-path cases and only the executor's evidence for the rest; `none` always prunes;
@@ -122,10 +124,11 @@ def sanitize_har(path: Path) -> int:
     return len(entries)
 
 
-def export_flows(folder: Path, start: str, end: str, hosts: list[str], mcp_factory=None) -> dict:
+def export_flows(folder: Path, start: str, end: str, hosts: list[str], mcp_factory=None, relative=None) -> dict:
     """HAR per host of the case window; every host that gave nothing is named with the reason (the first demo lost all
-    flows without a word)."""
+    flows without a word). `relative` (evidence_names.relativiser) shortens the paths of an error before it is cut."""
     from scripts.proxy_ctl import _mcp
+    relative = relative or (lambda text: text)
     if not hosts:
         return {"exported": False, "count": 0, "hosts": [],
                 "note": "no hosts to export: the profile names no env_dependencies check URL and no api or web allowed_hosts"}
@@ -137,7 +140,7 @@ def export_flows(folder: Path, start: str, end: str, hosts: list[str], mcp_facto
                 answer = client.call("export_flows", {"format": "har", "path": str(target), "host_filter": host,
                                                       "since": start, "until": end})
                 if answer["is_error"]:
-                    failures.append(f"{host}: {(answer.get('text') or 'export error').strip()[:160]}")
+                    failures.append(f"{host}: {relative((answer.get('text') or 'export error').strip())[:160]}")
                     continue
                 if not target.is_file():
                     failures.append(f"{host}: Proxyman wrote no file")
@@ -145,7 +148,7 @@ def export_flows(folder: Path, start: str, end: str, hosts: list[str], mcp_facto
                 total += sanitize_har(target)
                 exported.append(host)
     except Exception as exc:  # noqa: BLE001 - a missing export is a recorded limitation, not a crash
-        return {"exported": False, "count": 0, "hosts": hosts, "note": f"Proxyman export unavailable: {exc}"}
+        return {"exported": False, "count": 0, "hosts": hosts, "note": f"Proxyman export unavailable: {relative(str(exc))}"}
     result = {"exported": bool(exported), "count": total, "hosts": exported}
     if failures:
         result["note"] = "export failed for " + "; ".join(failures)
@@ -171,8 +174,10 @@ def _mask_media(run_dir: Path, folder: Path, case_id: str, platform: str, accoun
     if not accounts:
         return []
     images = sorted(p for p in folder.rglob("*.png") if p.is_file())
+    # only videos: agent-device writes `<recording>.gesture-telemetry.json` next to a recording, and ffprobe failing on
+    # it made account_mask delete it as an unreadable recording (0.5.10, found in the first project's runs)
     videos = sorted(p for p in (run_dir / "recordings").glob(f"{case_id}-*") if p.is_file()
-                    and evidence_names.platform_of(p.name) == platform)
+                    and p.suffix.lower() in account_mask.VIDEO_SUFFIXES and evidence_names.platform_of(p.name) == platform)
     if not images and not videos:
         return []
     try:
@@ -317,15 +322,23 @@ def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, st
         notes += got["notes"] + ([f"crash reports: {', '.join(got['crashes'])}"] if got["crashes"] else [])
     proxy = session["proxy"]
     flows = {"exported": False, "count": 0, "hosts": [], "note": "proxy not set for this run"}
+    relative = evidence_names.relativiser(run_dir, root)
     if proxy["method"] == "app_debug_menu":
         confirmed = debug_proxy_confirmations(proxy, start, end)
-        if confirmed:
-            flows = dict(export_flows(folder, start, end, _hosts(data), mcp_factory), proxy_confirmed_at=confirmed)
+        # app_debug_menu+system: the system proxy carries the native SDKs' traffic even while the debug menu is off
+        system = debug_proxy_confirmations(proxy["system_proxy"], start, end) if proxy.get("system_proxy") else []
+        if confirmed or system:
+            flows = dict(export_flows(folder, start, end, _hosts(data), mcp_factory, relative), proxy_confirmed_at=confirmed)
+            if system:
+                flows["system_proxy_set_at"] = system
+            if not confirmed:
+                flows["note"] = ("only the system proxy was on: the app's own traffic (debug menu proxy, not confirmed in "
+                                 "this case window) was not captured")
         else:
             flows["note"] = ("the debug menu proxy was not confirmed on before or during this case "
                              "(python3 qa.py device proxy-confirm); its traffic was not captured")
     elif proxy["status"] in {"set", "restore_pending"}:
-        flows = export_flows(folder, start, end, _hosts(data), mcp_factory)
+        flows = export_flows(folder, start, end, _hosts(data), mcp_factory, relative)
     from scripts import account_mask
     accounts = account_mask.load(root)
     masked = account_mask.mask_folder(folder, accounts)  # logs, HAR and Maestro output (decision 2026-12-02)
@@ -336,6 +349,8 @@ def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, st
                "window": {"start": start, "end": end}, "crash": crash, "anr": None, "app_frames": frames,
                "error_lines": error_lines, "files": _evidence_files(run_dir, case_id, platform), "flows": flows, "kept": "pending",
                "notes": notes}
+    # notes carry tool errors and exception texts (ffprobe, idevicesyslog, Proxyman) that name absolute paths
+    summary = evidence_names.relative_paths(summary, run_dir, root)
     errors = validate(summary, read_json(Path(root) / SCHEMA))
     if errors:
         raise HarnessError("collector summary is invalid: " + "; ".join(errors[:5]))
@@ -346,8 +361,9 @@ def collect(run_dir: Path, case_id: str, platform: str, start: str, end: str, st
 
 
 def prune(run_dir: Path, case_id: str, platform: str, status: str, evidence: list[str], keep_all: bool,
-          policy: str = "critical") -> dict:
-    """Apply artifact_keep_on_pass after a validated PASS (brief section 8)."""
+          policy: str = "critical", root: Path = ROOT) -> dict:
+    """Apply artifact_keep_on_pass after a validated PASS (brief section 8). The rewritten summary names no local
+    absolute path, also when an older collector wrote one."""
     run_dir = Path(run_dir)
     from scripts import evidence_names
     summary_path = evidence_names.summary_path(run_dir, case_id, platform)
@@ -368,5 +384,5 @@ def prune(run_dir: Path, case_id: str, platform: str, status: str, evidence: lis
         summary = read_json(summary_path)
         summary["kept"] = kept
         summary["files"] = _evidence_files(run_dir, case_id, platform)
-        write_json_atomic(summary_path, summary)
+        write_json_atomic(summary_path, evidence_names.relative_paths(summary, run_dir, root))
     return {"case_id": case_id, "kept": kept, "removed": removed}

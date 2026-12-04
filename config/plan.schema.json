@@ -342,6 +342,14 @@
             },
             "description": "Visible texts or identifiers the expected result asserts; validate_evidence.py looks for them in the accessibility tree (gate 27)"
           },
+          "assert_absent_texts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Texts the expected result says are absent (a negative assertion); validate_evidence.py refuses a PASS whose tree holds one, and their absence alone proves nothing (gate 27). Wins over the wording of the expected result; assert_texts wins over it"
+          },
           "execution_notes": {
             "type": "string",
             "description": "How the executor reaches the start state (debug menu, proxy, API fallback, platform differences, code map and question references). In the executor's order, never in the case file or testomat.io."
@@ -588,6 +596,60 @@
                 "type": "string",
                 "minLength": 1
               }
+            }
+          }
+        }
+      }
+    },
+    "expected_changes_accepted": {
+      "type": "array",
+      "description": "Updated cases whose expected result changed without a registry change of the run, accepted by the tester with the plan (rule 63, 0.5.10)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "by",
+          "at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^L-[0-9a-f]{6,12}$"
+          },
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "retire": {
+      "type": "array",
+      "description": "Project cases this task retires (a requirement removed, a case merged or split into others): on the change list as kind retire; deleted in testomat.io only with the tester's consent on their IDs (python3 qa.py testomat retire, 0.5.10)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^L-[0-9a-f]{6,12}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "replaced_by": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^L-[0-9a-f]{6,12}$"
             }
           }
         }

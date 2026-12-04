@@ -55,7 +55,7 @@ def test_device_commands(cli, monkeypatch, capsys):
     assert qa.main(["device", "proxy", "restore", run, "--platform", "android"]) == 0 and '"restored": true' in out(capsys)
     monkeypatch.setattr(devices, "load_session", lambda *a: session)
     assert qa.main(["device", "proxy", "status", run, "--platform", "android"]) == 0
-    monkeypatch.setattr(proxy_ctl, "confirm", lambda *a: {"status": "restored"})
+    monkeypatch.setattr(proxy_ctl, "confirm", lambda *a, **k: {"status": "restored"})
     assert qa.main(["device", "proxy-confirm", run, "--platform", "android", "--restored"]) == 0
     monkeypatch.setattr(proxy_ctl, "network_check", lambda *a: {"network": "QA-Net"})
     assert qa.main(["device", "network", run, "--platform", "android"]) == 0 and "QA-Net" in out(capsys)

@@ -4,16 +4,29 @@ For every PASS the script decides what it can without a model and leaves the res
 
 - agent execution: an accessibility tree of the case (`a11y/…json`) captured inside the case window on the scenario's
   platform (and build, when the tree names one), a screenshot next to it, no file that is a copy of another case's or an
-  earlier run's evidence (sha256 against the run and the ledger), and the tree holds at least one text or identifier the
-  case's expected result quotes; Mocked FE needs a flow handled by a `qa-` rule (gate 6);
+  earlier run's evidence (sha256 against the run and the ledger), the tree holds at least one text or identifier the
+  case's expected result quotes, and no valid tree holds a text the expected result says is absent; Mocked FE needs a
+  flow handled by a `qa-` rule (gate 6);
 - automation (Maestro, Playwright, API framework): a passing JUnit report of this run on the platform (rule 12);
 - the tester: at least one device evidence file of the case on the platform (brief section 8).
 
-Results: `ok`, `fail` (the PASS is refused: INCONCLUSIVE/no_evidence), `undecided` (the expected result quotes nothing
-the script can look for, so the Verifier judges the screenshot; gate 7) or `not_applicable` (not a PASS). A FAIL from
-execution is checked for its collector summary (gate 9). The result is written to `evidence-check.json` in the run folder
-for the Verifier's order; `qa.py state` runs the same check again when a Verifier proposal merges, so a PASS the script
-refuses can never become final.
+Negative assertions: a quoted text is absent, not shown, when its clause says so (sentences split at . ! ? ; and
+clauses at commas, and, but, while, whereas, though; a comma or `and` between two quoted texts is a list, not a new
+clause). Cues before the text: no, without, neither, nor, none of, instead of, rather than, `not` or `never` right
+before it, `not`/`never`/`no longer` + show, display, contain, include, list, render or have ("The list does not show
+'B'"). Cues after it: `not`/`never`/`no longer` + appear, shown, visible, displayed, present, listed, rendered, seen,
+there or on screen ("'B' is no longer shown", "'B' does not appear"), disappears, vanishes, goes away, is gone, is
+hidden, absent. So "No dialog titled 'A' with 'B' appears" makes both absent and "'A' shows, but 'B' is hidden" only
+'B'. A text the expected result both asserts and denies (steps) stays asserted. The case's `assert_texts` (shown) and
+`assert_absent_texts` (absent) win over the wording. A text that should be absent and is in any valid tree (as whole
+words) refuses the PASS; absence alone proves nothing, so a case with only negative texts is `undecided` unless the
+tree holds a text its positive clauses name. The row's notes list the texts treated as absent.
+
+Results: `ok`, `fail` (the PASS is refused: INCONCLUSIVE/no_evidence), `undecided` (the expected result asserts nothing
+visible the script can confirm, so the Verifier judges the screenshot; gate 7) or `not_applicable` (not a PASS). A FAIL
+from execution is checked for its collector summary (gate 9). The result is written to `evidence-check.json` in the run
+folder for the Verifier's order; `qa.py state` runs the same check again when a Verifier proposal merges, so a PASS the
+script refuses can never become final.
 
 Usage: python3 qa.py verify check <run>
 """
@@ -33,7 +46,9 @@ OUTPUT = "evidence-check.json"
 TOLERANCE = timedelta(seconds=5)
 TREE_KEYS = ("label", "value", "text", "identifier", "name", "content-desc", "contentDescription", "resource-id",
              "resourceId", "hint", "title", "placeholder", "id")
-QUOTED = re.compile(r"'([^'\n]{2,120})'|\"([^\"\n]{2,120})\"|‘([^’\n]{2,120})’|“([^”\n]{2,120})”")
+# An apostrophe inside a word (doesn't, user's, 'Don't allow') neither opens nor closes a single-quoted text.
+QUOTED = re.compile(r"(?<!\w)'((?:[^'\n]|(?<=\w)'(?=\w)){2,120})'(?!\w)|\"([^\"\n]{2,120})\"|"
+                    r"‘((?:[^’\n]|(?<=\w)’(?=\w)){2,120})’(?!\w)|“([^”\n]{2,120})”")
 RUNNERS = {"maestro", "playwright", "api-framework"}
 MEDIA_DIRS = ("screenshots/", "a11y/", "recordings/")
 IOS_MARKERS = ("UIApplication", "XCUIElementType", "FlutterSemanticsObject", "AXApplication")
@@ -72,23 +87,112 @@ def _placeholder_pattern(text: str) -> re.Pattern | None:
     return re.compile("".join(parts))
 
 
-def _in_tree(text: str, texts: set[str]) -> bool:
-    """The literal text first; a text with a count placeholder also matches the same text with any number in its place."""
+def _in_tree(text: str, texts: set[str], whole: bool = False) -> bool:
+    """The literal text first; a text with a count placeholder also matches the same text with any number in its place.
+    `whole`: only as whole words (an absent 'Error' is not found in "No errors")."""
     norm = _norm(text)
-    if any(norm in node for node in texts):
+    if whole:
+        bounded = re.compile(rf"(?<!\w){re.escape(norm)}(?!\w)")
+        if any(bounded.search(node) for node in texts):
+            return True
+    elif any(norm in node for node in texts):
         return True
     pattern = _placeholder_pattern(text)
+    if pattern and whole:
+        pattern = re.compile(rf"(?<!\w)(?:{pattern.pattern})(?!\w)")
     return bool(pattern) and any(pattern.search(node) for node in texts)
 
 
+# Negative assertions (module docstring). Quoted texts are replaced by a token first, so their words are never cues.
+TOKEN = re.compile(r"\x00(\d+)\x00")
+SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
+CLAUSE_SEP = re.compile(r",\s*(?:(and|but|while|whereas|although|though)\s+)?|\s+(and|but|while|whereas|although|though)\s+",
+                        re.I)
+CONTRACTION = re.compile(r"n[’']t\b|(?<=\bcan)not\b", re.I)  # doesn't, isn't, cannot: "not" for the cues
+PRESENCE = r"(?:be\s+)?(?:appear(?:s|ed|ing)?|shown|visible|displayed|present|listed|rendered|seen|there|on\s+screen)\b"
+VERBS = r"(?:show|shows|display|displays|contain|contains|include|includes|list|lists|render|renders|have|has)\b"
+# the texts after the cue in its clause are absent
+CUE_BEFORE = re.compile(r"\bno\b(?!\s+longer)|\b(?:without|neither|nor|none\s+of|instead\s+of|rather\s+than)\b|"
+                        r"\b(?:not|never)\s*(?=\x00)", re.I)
+# the texts before the cue in its clause are absent
+CUE_AFTER = re.compile(rf"\b(?:not|never|no\s+longer)\s+{PRESENCE}|\bdisappear(?:s|ed|ing)?\b|\bvanish(?:es|ed|ing)?\b|"
+                       r"\bgo(?:es)?\s+away\b|\b(?:is|are|was|were|be|been|stays?|remains?|becomes?|gets?)\s+(?:gone|hidden)\b|"
+                       r"\babsent\b", re.I)
+# a negated transitive verb: its object (the texts after it) is absent, else its subject (the texts before it)
+CUE_VERB = re.compile(rf"\b(?:not|never|no\s+longer)\s+{VERBS}", re.I)
+
+
+def _clauses(marked: str) -> list[tuple[int, int]]:
+    """Spans of the clauses of a text whose quotes are tokens; a comma or `and` between two tokens joins a list."""
+    cuts = sorted([(m.start(), m.end(), False) for m in SENTENCE_END.finditer(marked)]
+                  + [(m.start(), m.end(), (m.group(1) or m.group(2) or "and").lower() == "and")
+                     for m in CLAUSE_SEP.finditer(marked)])
+    spans, start = [], 0
+    for begin, end, joins in cuts:
+        if begin < start or (joins and marked[:begin].endswith("\x00") and marked[end:].startswith("\x00")):
+            continue
+        spans.append((start, begin))
+        start = end
+    return spans + [(start, len(marked))]
+
+
+def polarity(expected: str) -> tuple[list[tuple[str, bool]], str]:
+    """The quoted texts of the expected result in order, each with True when its clause says it is absent, and the
+    expected result without its negative clauses (where the tree texts it names are looked for)."""
+    quoted = []
+
+    def hold(match):
+        quoted.append(next(g for g in match.groups() if g))
+        return f"\x00{len(quoted) - 1}\x00"
+    marked = QUOTED.sub(hold, expected or "")
+    negative, positive, last = set(), [], 0
+    for start, end in _clauses(marked):
+        positive.append(marked[last:start])  # the separator: a tree text may span "Save and continue"
+        last = end
+        clause = CONTRACTION.sub(" not", marked[start:end])
+        tokens = [(m.start(), int(m.group(1))) for m in TOKEN.finditer(clause)]
+        cued = False
+        for cue in CUE_BEFORE.finditer(clause):
+            cued = True
+            negative |= {i for at, i in tokens if at > cue.start()}
+        for cue in CUE_AFTER.finditer(clause):
+            cued = True
+            negative |= {i for at, i in tokens if at < cue.start()}
+        for cue in CUE_VERB.finditer(clause):
+            cued = True
+            negative |= {i for at, i in tokens if at > cue.start()} or {i for at, i in tokens if at < cue.start()}
+        positive.append(" | " if cued else marked[start:end])
+    prose = TOKEN.sub(lambda m: quoted[int(m.group(1))], "".join(positive))
+    return [(text, i in negative) for i, text in enumerate(quoted)], prose
+
+
+def classify_texts(case: dict) -> tuple[list[str], list[str]]:
+    """(texts the tree must hold, texts it must not hold): the case's `assert_texts` and `assert_absent_texts` first, then
+    the quoted texts of the expected result by their wording; a listed text keeps its list."""
+    def listed(key):
+        return [t for t in case.get(key) or [] if isinstance(t, str) and t.strip()]
+    shown = listed("assert_texts")
+    hidden = [t for t in listed("assert_absent_texts") if _norm(t) not in {_norm(s) for s in shown}]
+    explicit = {_norm(t) for t in shown + hidden}
+    quoted, _ = polarity(case.get("expected") or "")
+    asserted = {_norm(t) for t, negative in quoted if not negative}
+    for text, negative in quoted:
+        if not text.strip() or _norm(text) in explicit:
+            continue
+        target = hidden if negative and _norm(text) not in asserted else shown
+        if text not in target:
+            target.append(text)
+    return shown, hidden
+
+
 def assertion_texts(case: dict) -> list[str]:
-    """Texts the expected result quotes (the assertion's visible texts and identifiers); case `assert_texts` first."""
-    found = [t for t in case.get("assert_texts") or [] if isinstance(t, str) and t.strip()]
-    for match in QUOTED.finditer(case.get("expected") or ""):
-        text = next(g for g in match.groups() if g)
-        if text.strip() and text not in found:
-            found.append(text)
-    return found
+    """Texts the expected result asserts are shown (visible texts and identifiers); case `assert_texts` first."""
+    return classify_texts(case)[0]
+
+
+def absent_texts(case: dict) -> list[str]:
+    """Texts the expected result says are absent; case `assert_absent_texts` first."""
+    return classify_texts(case)[1]
 
 
 def tree_texts(node, out: set[str] | None = None) -> set[str]:
@@ -307,7 +411,7 @@ def _check_agent(run_dir: Path, scenario: dict, case: dict, files: list[Path], w
     shots = [p for p in files if p.relative_to(run_dir).as_posix().startswith("screenshots/")]
     if not trees:
         problems.append("no accessibility tree in the evidence (gate 27)")
-    texts, valid_stems = set(), set()
+    texts, valid_stems, by_tree = set(), set(), {}
     for path in trees:
         try:
             data = read_json(path)
@@ -334,7 +438,8 @@ def _check_agent(run_dir: Path, scenario: dict, case: dict, files: list[Path], w
             problems.extend(tree_problems)
         else:
             valid_stems.add(path.stem)
-            texts |= tree_texts(data.get("tree", data))
+            by_tree[path.relative_to(run_dir).as_posix()] = tree_texts(data.get("tree", data))
+            texts |= by_tree[path.relative_to(run_dir).as_posix()]
             out.setdefault("digest", {})[path.relative_to(run_dir).as_posix()] = digest(data, case.get("expected") or "")
     if trees and not valid_stems:
         problems.append("no accessibility tree of this case window and platform (gate 27)")
@@ -346,7 +451,7 @@ def _check_agent(run_dir: Path, scenario: dict, case: dict, files: list[Path], w
         problems.append("every screenshot is shared with the other platform's row and none pairs with a valid tree")
     if not window:
         problems.append("the result has no start and end time, so the capture time cannot be checked")
-    wanted = assertion_texts(case)
+    wanted, unwanted = classify_texts(case)
     if valid_stems:
         present = [t for t in wanted if _in_tree(t, texts)]
         absent = [t for t in wanted if t not in present]
@@ -354,8 +459,18 @@ def _check_agent(run_dir: Path, scenario: dict, case: dict, files: list[Path], w
             problems.append("no text the expected result asserts is in the tree: " + "; ".join(wanted[:4]))
         elif absent:
             notes.append("asserted texts not in the tree (the Verifier judges them): " + "; ".join(absent[:6]))
-        if not wanted:  # no quotes: texts of the tree that the expected result names
-            expected = _norm(case.get("expected") or "")
+        listed = {_norm(t) for t in case.get("assert_absent_texts") or [] if isinstance(t, str)}
+        for text in unwanted:  # a negative assertion: found in any valid tree refuses the PASS
+            shown_in = [rel for rel, found in by_tree.items() if _in_tree(text, found, whole=True)]
+            if shown_in:
+                problems.append(f"'{text}' is in the tree {shown_in[0]}, but the expected result says it is absent"
+                                + ("" if _norm(text) in listed else " (read from its wording; assert_texts of the case "
+                                                                      "overrides)"))
+        if unwanted:
+            notes.append("texts treated as absent (negative assertion; their absence alone proves nothing): "
+                         + "; ".join(unwanted[:6]))
+        if not wanted:  # no positive quote: tree texts that the positive clauses of the expected result name
+            expected = _norm(polarity(case.get("expected") or "")[1])
             named = sorted({t for t in texts if len(t) >= 4 and re.search(rf"(?<!\w){re.escape(t)}(?!\w)", expected)})
             if named:
                 wanted = named

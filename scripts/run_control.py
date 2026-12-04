@@ -3,7 +3,7 @@
 
 stop: asks each executor pane that changed device settings to restore them (bounded wait), interrupts and closes
 the run's panes, restores what scripts can restore (stay-awake, system proxy), deletes the run's Proxyman `qa-`
-rules, lists everything left for the tester and records it in run.json. It works from a second terminal.
+rules (and restores Proxyman tools and SSL domains it switched on), lists everything left for the tester and records it in run.json. It works from a second terminal.
 resume: reads the real state (panes, devices, batches, created records, external writes) and returns the actions
 in order: cleanup first, then the batches to merge, finalise or run again. It changes nothing.
 """
@@ -13,7 +13,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from scripts import android, devices, exec_queue, herdr_ctl, profile as profile_mod, proxy_ctl
+from scripts import android, devices, exec_queue, herdr_ctl, profile as profile_mod
 from scripts.common import ROOT, HarnessError, iso, read_json
 
 PLATFORMS = ("ios", "android")
@@ -32,13 +32,16 @@ def _needs_executor_cleanup(session: dict) -> bool:
         return False
     proxy = session["proxy"]
     pending_proxy = proxy["method"] == "app_debug_menu" and proxy["status"] in {"set", "restore_pending"}
+    system = proxy.get("system_proxy") or {}
+    pending_proxy = pending_proxy or (session["platform"] == "ios" and system.get("status") in {"set", "restore_pending"})
     return pending_proxy or any(not s["restored"] and s["by"] == "executor" for s in session["settings"])
 
 
 def cleanup_prompt(platform: str) -> str:
     return (f"STOP. Do not start another case. Restore every setting listed as not restored in device-session-{platform}.json "
-            "(debug menu proxy, account preferences, OS settings), confirm each with python3 qa.py device note ... --restored "
-            "or python3 qa.py device proxy-confirm ... --restored, close the agent-device session and end.")
+            "(debug menu proxy, the iPhone's Wi-Fi proxy, account preferences, OS settings), confirm each with python3 qa.py "
+            "device note ... --restored or python3 qa.py device proxy-confirm ... --restored [--channel system], close the "
+            "agent-device session and end.")
 
 
 def stop(run_dir: Path, by: str, root: Path = ROOT, herdr=None, hard: bool = False, runner=subprocess.run,
@@ -81,8 +84,10 @@ def stop(run_dir: Path, by: str, root: Path = ROOT, herdr=None, hard: bool = Fal
         except HarnessError as exc:
             leftovers.append(f"{platform} device not released: {exc}")
     if profile_mod.module_enabled(data, "proxy"):
-        rules = proxy_ctl.run_rules(run["run_id"], True, mcp_factory)
+        from scripts import proxyman_rules
+        rules = proxyman_rules.cleanup(run_dir, by, root, mcp_factory)  # rules, tools and SSL domains of the run (0.5.10)
         actions += [f"deleted Proxyman rule {name}" for name in rules.get("deleted", [])]
+        actions += [f"restored Proxyman {item}" for item in rules.get("restored", [])]
         leftovers += rules.get("left", [])
     for record in state.read_records(run_dir, root):
         if record["cleanup"] == "pending":
@@ -104,8 +109,8 @@ def cleanup_check(run_dir: Path, root: Path = ROOT, mcp_factory=None) -> list[st
         problems += [f"{session['platform']}: {item}" for item in session["cleanup"].get("leftovers", [])]
     problems += [f"pane {p['role']} is still open" for p in run.get("panes", []) if p["status"] == "open"]
     if profile_mod.module_enabled(data, "proxy"):
-        rules = proxy_ctl.run_rules(run["run_id"], False, mcp_factory)
-        problems += rules.get("left", []) if rules["status"] != "ok" or rules.get("found") else []
+        from scripts import proxyman_rules
+        problems += proxyman_rules.check(run_dir, root, mcp_factory)
     problems += [f"created record {r['key']} not cleaned up" for r in state.read_records(run_dir, root) if r["cleanup"] == "pending"]
     return problems
 
@@ -130,6 +135,8 @@ def resume(run_dir: Path, root: Path = ROOT, herdr=None, runner=subprocess.run) 
             pending = [s["key"] for s in session["settings"] if not s["restored"]]
             if session["proxy"]["status"] in {"set", "restore_pending"}:
                 pending.append("proxy")
+            if (session["proxy"].get("system_proxy") or {}).get("status") in {"set", "restore_pending"}:
+                pending.append("system proxy")
             if pending:
                 actions.append(f"cleanup {session['platform']} first: restore {', '.join(pending)} (executor cleanup prompt)")
         facts.append(f"{session['platform']} device {ref}: released={bool(session['released_at'])}, cleanup={session['cleanup']['status']}")

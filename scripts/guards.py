@@ -58,7 +58,13 @@ AGENT_DEVICE_DENY = re.compile(r"\bagent-device\s+(install|install-from-source|r
                                r"disconnect|auth|plugins|push|shutdown|boot|metro|telephony|daemon\s+stop|trigger-app-event)\b")
 TESTER_CONFIRMS = re.compile(r"^python3 qa\.py (state (consent|accept-plan|accept-risk|accept-requirements|promote|status|"
                              r"resolve-request|reopen-plan|budget-limits|tester-note)|init|upgrade|postman sync|stop|device proxy (set|restore)|"
-                             r"testomat (publish|delete-sandbox)|maintenance candidate)\b")
+                             r"testomat (publish|delete-sandbox|retire)|maintenance candidate)\b")
+# Superagent-only harness commands that are not tester decisions: Proxyman rules and SSL domains of a run (an executor
+# may switch a rule of its run on or off and write a proof, 0.5.10) and messages to executor panes (rule 54, 0.5.10).
+SUPERAGENT_ONLY = re.compile(r"^python3 qa\.py (proxy (rule (add|remove|cleanup)|ssl)|herdr message)\b")
+# Proxyman MCP writes bypass the run's record of rules, tools and SSL domains (rule 14): qa.py proxy does them.
+PROXYMAN_WRITE = re.compile(r"^mcp__.*proxyman.*__(create|update|delete|toggle|enable|disable|set|import|install|uninstall|"
+                            r"retry|quit|clear|resolve|rename)", re.I)
 
 
 class Decision:
@@ -284,6 +290,9 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
     # the prompt repeated the answer); roles and panes never record them.
     if harness and TESTER_CONFIRMS.match(command.strip()) and role != "superagent":
         return deny("Consents, acceptances, run status, init, upgrade and external syncs belong to the superagent and the tester.")
+    if harness and SUPERAGENT_ONLY.match(command.strip()) and role != "superagent":
+        return deny("Proxyman rules, SSL domains and pane messages belong to the superagent; an executor switches a rule of "
+                    "its run on or off with python3 qa.py proxy rule on|off when its order says so.")
     decision = check_device_command(command, role)
     if decision:
         return decision
@@ -315,6 +324,9 @@ def check_device_command(command: str, role: str) -> Decision | None:
 
 
 def check_mcp(tool: str, tool_input: dict, root: Path, role: str) -> Decision | None:
+    if PROXYMAN_WRITE.match(tool):
+        return deny("Proxyman changes go through python3 qa.py proxy rule|ssl ...: the run records each rule, tool and SSL "
+                    "domain and restores them at cleanup (rule 14, gate 12). Proxyman MCP stays for reading flows.")
     if TESTOMAT_WRITE.match(tool):
         return deny("testomat.io writes go through check-tests after the tester accepts the change list (rule 6, gate 20).")
     if ATLASSIAN_WRITE.match(tool):

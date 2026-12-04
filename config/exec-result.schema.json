@@ -85,7 +85,6 @@
         "required": [
           "id",
           "status",
-          "executed_by",
           "attempts",
           "evidence"
         ],
@@ -113,7 +112,8 @@
               "playwright",
               "api-framework",
               "tester"
-            ]
+            ],
+            "description": "Who executed the case; a case never tried (BLOCKED before step 1, NOT_RUN, NOT_APPLICABLE without attempts) may leave it out and the merge takes the case's executor (0.5.10)"
           },
           "attempts": {
             "type": "array",
@@ -291,6 +291,44 @@
                   "minItems": 1
                 }
               }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "PASS",
+                    "FAIL",
+                    "INCONCLUSIVE"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            "then": {
+              "required": [
+                "executed_by"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "attempts": {
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "attempts"
+              ]
+            },
+            "then": {
+              "required": [
+                "executed_by"
+              ]
             }
           }
         ]

@@ -61,7 +61,10 @@ screen). Code, the running app and earlier results never set an expected result 
    the shortest path to the start state in `setup`: API call, deep link or debug menu (rule 49); data
    variants from generators, `python3 qa.py testdata --spec test-data/generators/<name>.json --seed <seed>
    [--run-id <run>]` (rule 36); figma comparison cases when the task implements designs (rule 41).
-4. For every case: `origin` existing, update or new against `testcases/`; automation full, partial (with
+4. For every case: `origin` existing, update or new against `testcases/`; a project case this task makes obsolete
+   (its requirement removed or superseded, merged into or split into other cases) goes into the plan's `retire` list
+   with `id`, `reason` and `replaced_by` instead of `cases` (it is deleted only after the tester names its ID);
+   automation full, partial (with
    `automation_ref` and `continuation_step`) or none from the index (rule 30); regression and automation
    candidates; executor `agent` by default, `tester` only for actions the agent cannot do (biometrics,
    physical cards, MFA, judging sound or haptics); estimate in agent execution minutes (executor steps and checks on the device, not the tester's manual pace) and plan within the time box from the start; batches of at most 10 cases with a
@@ -79,8 +82,8 @@ the time box.
 
 ## Exclusions
 
-No cases for features outside current AC, specification and app (rule 28); outdated cases are marked for
-removal, not kept. No `file:line` as a basis (rule 58). No expected values copied from the app, code or
+No cases for features outside current AC, specification and app (rule 28); outdated cases go into `retire`, not
+kept. No `file:line` as a basis (rule 58). No expected values copied from the app, code or
 earlier runs. No production data or copies of it. No edits to `plan.json`, `requirements/` or project
 `testcases/`. Never read `source/raw/`, `.local/` or `.env.local`. No Jira or testomat.io writes.
 
@@ -147,7 +150,10 @@ cases by priority and origin, estimate against the time box, cut cases, ASSUMPTI
 - Cases that continue each other's end state are ordered with `depends_on` and `execution_order`; their setup
   describes the start state itself, never "end of L-...".
 - A changed expected result of an existing case without a registry change is marked for the tester's
-  decision in the summary (rule 63).
+  decision in the summary (rule 63); the tester's plan acceptance records it.
+- An absence that is the behaviour under test ("no dialog 'X' appears") is its own sentence of the expected result,
+  next to a visible text of the end state; `assert_absent_texts` lists such texts when the wording is not plain, and
+  `assert_texts` the texts that must be shown (the evidence script checks both; absence alone cannot pass a case).
 - Accounts by full identifier from the test account registry, never passwords.
 - One subagent level only: a need for another role goes into `requests/`.
 

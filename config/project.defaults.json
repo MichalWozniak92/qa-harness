@@ -216,6 +216,7 @@
     "wait_poll_seconds": 15,
     "pane_start_timeout_ms": 60000,
     "clear_timeout_ms": 30000,
-    "cleanup_timeout_ms": 300000
+    "cleanup_timeout_ms": 300000,
+    "pane_messages": false
   }
 }

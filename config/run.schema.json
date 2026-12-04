@@ -542,6 +542,42 @@
               "null"
             ],
             "description": "Script panes (exec-manual): the batch the pane runs, so its end closes the right pane"
+          },
+          "messages": {
+            "type": "array",
+            "description": "Messages the superagent sent to the pane (orders/<role>-msg-<n>.md; rule 54, exec.pane_messages, 0.5.10)",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "file",
+                "sent_at",
+                "status_before"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "sent_at": {
+                  "type": "string"
+                },
+                "status_before": {
+                  "type": "string"
+                },
+                "status_after": {
+                  "type": "string"
+                },
+                "interrupted": {
+                  "type": "boolean"
+                },
+                "enter_resent": {
+                  "type": "boolean"
+                },
+                "sha256": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

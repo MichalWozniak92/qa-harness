@@ -311,6 +311,7 @@
           "enum": [
             "system",
             "app_debug_menu",
+            "app_debug_menu+system",
             "none"
           ]
         },

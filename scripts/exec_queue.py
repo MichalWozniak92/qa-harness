@@ -29,10 +29,10 @@ FINISHED = {"done", "cancelled"}
 CLEANUP_LIMITS = {"minutes": 15.0, "tool_calls": 60}
 ACCOUNT_SWITCH_CALLS = 30  # one sign-in with a mailbox code, and the switch back in cleanup (step 4 demo: 70 calls ran out)
 PERMISSIONS = ("- Only the reserved device of this order; agent-device and `python3 qa.py` commands; no other device, no Jira, "
-               "testomat.io or Postman; no app reset or reinstall; a sign-out only to switch the test account (rule 14, "
-               "qa-exec-mobile step 2).")
-# With the tester's consent device-fresh-install in run.json (rule 14, decision 2026-12-04); it overrides the skill's
-# "no reinstall" for this run (rule 1: the tester's instruction comes before skill defaults).
+               "testomat.io or Postman; no app reset or reinstall unless a Fresh install line below allows it; a sign-out "
+               "only to switch the test account (rule 14, qa-exec-mobile step 2).")
+# With the tester's consent device-fresh-install in run.json (rule 14, decision 2026-12-04); the qa-exec-mobile skill
+# follows it since 0.5.10 (exclusions, the Android and agent-device references).
 FRESH_INSTALL_PERMISSION = (
     "- Fresh install (the tester consented in this run): when a case's setup or preconditions ask for a fresh install, "
     "run `python3 qa.py device fresh-install <run> --platform <p>` right before that case, after the session setup, and "
@@ -233,8 +233,10 @@ def setup_targets(run_dir: Path, session: dict, platform: str, targets: set[str]
         awake = target != "phone" or platform != "android" or any(
             s["key"] == "stay_on_while_plugged_in" and not s["restored"] for s in session.get("settings", []))
         proxy = session.get("proxy") or {}
-        proxied = target != "phone" or not proxy_ctl.executor_confirms(platform, proxy.get("method", "none")) \
-            or proxy.get("status") == "set"
+        system = proxy.get("system_proxy")
+        proxied = target != "phone" or ((not proxy_ctl.executor_confirms(platform, proxy.get("method", "none"))
+                                         or proxy.get("status") == "set")
+                                        and (system is None or platform != "ios" or system.get("status") == "set"))
         if not (booted and awake and proxied):
             needed.append(target)
     return needed
@@ -438,8 +440,9 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         "session_setup": is_cleanup or bool(needed),
         "setup_targets": needed,
         "cleanup": is_cleanup or (batch["executor"] != "exec-manual" and bool(agent_batches) and agent_batches[-1]["id"] == batch_id),
-        "proxy": {"method": proxy["method"], "target": proxy.get("target"),
-                  "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target"), proxy["method"])
+        "proxy": {"method": proxy_ctl.COMBINED if proxy.get("system_proxy") else proxy["method"], "target": proxy.get("target"),
+                  "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target"), proxy["method"],
+                                                         with_system=bool(proxy.get("system_proxy")))
                   if proxy_ctl.executor_confirms(batch["platform"], proxy["method"]) else None},
         "accounts": accounts, "notes": list(notes or []),
         "simulator": {"ref": sim["ref"], "name": sim["name"], "agent_device_session": sim["agent_device_session"],
@@ -601,6 +604,7 @@ def _cleanup_setup(order: dict) -> list[str]:
 
 
 def _cleanup_steps(order: dict) -> list[str]:
+    from scripts import proxy_ctl
     platform, items = order["platform"], order["cleanup_items"]
     steps = []
     for entry in items["settings"]:
@@ -636,6 +640,9 @@ def _cleanup_steps(order: dict) -> list[str]:
     if proxy.get("instructions"):
         steps.append(f"Proxy off as its instructions say, then `python3 qa.py device proxy-confirm <run> --platform {platform} "
                      "--restored` (only when you turned it on in this batch or it is still on).")
+    if proxy.get("method") == proxy_ctl.COMBINED and platform == "ios":
+        steps.append("The iPhone's Wi-Fi proxy back to its value before the run, then `python3 qa.py device proxy-confirm "
+                     "<run> --platform ios --channel system --restored`.")
     steps += [f"`python3 qa.py device stay-awake <run> --platform {platform} --off`.",
               "`agent-device close --session <name>` for every session you opened."]
     lines = [f"{n}. {step}" for n, step in enumerate(steps, 1)]
@@ -817,6 +824,9 @@ def _finalize_cleanup(run_dir: Path, run: dict, order: dict, result: dict, reaso
     open_ += [{"key": f"api_restore:{e['account']}", "before": None, "now": None} for e in items["api_restores"]]
     if session["proxy"].get("status") in {"set", "restore_pending"}:
         open_.append({"key": "proxy", "before": session["proxy"].get("before"), "now": session["proxy"].get("after")})
+    system = session["proxy"].get("system_proxy") or {}
+    if system.get("status") in {"set", "restore_pending"}:
+        open_.append({"key": "system_proxy", "before": system.get("before"), "now": system.get("after")})
     for item in open_:
         if (item["key"], item.get("target", "phone")) not in seen:
             block["leftovers"].append(dict(item, why=reason))

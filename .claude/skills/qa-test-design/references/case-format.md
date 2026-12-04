@@ -92,7 +92,8 @@ who has never seen the ticket reads it in testomat.io and runs it without asking
 - Expected result: one or two short sentences of the end state with the visible value ("The newsletter
   switch is still on after reopening Settings", never "changes are saved correctly"); UI texts in single quotes only where
   the case is about the text; values computed by the script marked "computed from <REQ-ID>"; nothing about what
-  should not appear unless the absence is the behaviour under test. When the behaviour is a state the screen
+  should not appear unless the absence is the behaviour under test, and then in a sentence of its own ("No dialog
+  'Privacy preferences' appears") next to a visible text of the end state, because absence alone proves nothing. When the behaviour is a state the screen
   does not show (analytics not sent, a value stored on the server), one plain sentence says where the tester
   sees it ("The debug menu log shows 'Event not sent' for the screen views"); the script or API check itself is
   the plan's `state_check`.

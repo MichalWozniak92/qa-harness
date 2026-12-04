@@ -282,12 +282,163 @@
                   "string",
                   "null"
                 ]
+              },
+              "by": {
+                "enum": [
+                  "script",
+                  "executor",
+                  "tester"
+                ]
+              },
+              "channel": {
+                "enum": [
+                  "app_debug_menu",
+                  "system"
+                ]
               }
             }
           }
         },
         "note": {
           "type": "string"
+        },
+        "restored_by": {
+          "enum": [
+            "script",
+            "executor",
+            "tester"
+          ]
+        },
+        "system_proxy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method",
+            "status"
+          ],
+          "properties": {
+            "method": {
+              "enum": [
+                "system"
+              ]
+            },
+            "status": {
+              "enum": [
+                "not_set",
+                "pending_executor",
+                "set",
+                "restore_pending",
+                "restored",
+                "failed"
+              ]
+            },
+            "network": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "before": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "target": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "after": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "set_at": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              ]
+            },
+            "restored_at": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              ]
+            },
+            "history": {
+              "description": "Every change of the proxy in the run, in order; a debug menu proxy that the app resets on a restart is set again after every launch",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "at",
+                  "action"
+                ],
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "action": {
+                    "enum": [
+                      "set",
+                      "restored"
+                    ]
+                  },
+                  "before": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "after": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "by": {
+                    "enum": [
+                      "script",
+                      "executor",
+                      "tester"
+                    ]
+                  },
+                  "channel": {
+                    "enum": [
+                      "app_debug_menu",
+                      "system"
+                    ]
+                  }
+                }
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "restored_by": {
+              "enum": [
+                "script",
+                "executor",
+                "tester"
+              ]
+            }
+          },
+          "description": "The system proxy (Android global http_proxy by script, the iPhone's Wi-Fi proxy by the executor) next to the debug menu proxy, for native SDK traffic (proxy_method app_debug_menu+system, decision 2026-12-04, 0.5.10)"
         }
       }
     },

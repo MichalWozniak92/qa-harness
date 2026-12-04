@@ -1,4 +1,4 @@
-"""Core contamination test (brief section 15): core files must not carry project facts.
+"""Core contamination test (brief section 15): core files must not carry project facts (scripts/contamination.py).
 
 Terms come from config/project.json (project name, Jira key and site, environment hosts, app IDs),
 config/areas.json, the project-context glossary and the ignored config/contamination-terms.local.txt
@@ -11,34 +11,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from conftest import REPO
-from scripts import core_paths
+from scripts import contamination as contamination_mod, core_paths
 
 
 def project_terms(root: Path) -> set[str]:
-    terms = set()
-    project = root / "config/project.json"
-    if project.is_file():
-        data = json.loads(project.read_text(encoding="utf-8"))
-        tracker = data.get("tracker", {})
-        terms |= {data.get("project_name", ""), tracker.get("project_key", ""), tracker.get("site", "")}
-        for section in ("web", "api"):
-            for url in (data.get(section, {}).get("base_urls") or {}).values():
-                terms.add(urlsplit(url).hostname or "")
-            terms |= set(data.get(section, {}).get("allowed_hosts") or [])
-        for platform in (data.get("platforms") or {}).values():
-            terms |= set((platform.get("app_ids") or {}).values())
-    areas = root / "config/areas.json"
-    if areas.is_file():
-        data = json.loads(areas.read_text(encoding="utf-8"))
-        terms |= set(data.get("areas", data) if isinstance(data, dict) else data)
-    glossary = root / ".claude/skills/project-context/SKILL.md"
-    if glossary.is_file():
-        section = glossary.read_text(encoding="utf-8").split("## Glossary", 1)[-1]
-        terms |= set(re.findall(r"^\s*[-*]\s+\*\*([^*]+)\*\*", section, re.M))
-    local = root / "config/contamination-terms.local.txt"
-    if local.is_file():
-        terms |= {line.strip() for line in local.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")}
-    return {t for t in terms if len(t.strip()) >= 3}
+    """The deployment's terms; area names the template's core already uses at the reference are generic (0.5.10)."""
+    return contamination_mod.project_terms(root, ref=template_ref(root) if (root / "config/project.json").is_file() else None)
 
 
 def template_ref(root: Path) -> str | None:
@@ -73,18 +51,7 @@ def core_files(root: Path) -> list[Path]:
     return changed
 
 
-def contamination(files: list[Path], terms: set[str], root: Path) -> list[str]:
-    found = []
-    for path in files:
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
-        for term in terms:
-            flags = 0 if term.isupper() else re.I  # Jira keys are uppercase; names match in any case
-            if re.search(rf"(?<![\w.-]){re.escape(term)}(?!\w)", text, flags):
-                found.append(f"{path.relative_to(root)}: {term}")
-    return found
+contamination = contamination_mod.contamination
 
 
 def test_core_files_carry_no_project_terms():

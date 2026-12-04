@@ -9,8 +9,15 @@ JWT `exp` leaves enough time, deletes the export and returns the token in memory
 process as an environment variable by api_run.py and masked in every output; it never reaches the run folder, the
 repository or a model. The refresh token is never used: with refresh-token rotation it would sign the app out.
 
-Selection filter, most specific first: the account's `token_match` headers in `config/test-accounts.local.json`, else
-the platform headers of `api.platform_headers` (e.g. the app's channel header per platform).
+Selection filter (`token_filter`; api_run.py filters the captured flows of a check with the same headers). With a
+platform: the platform headers of `api.platform_headers` (e.g. the app's channel header per platform) plus the account's
+`token_match` headers from `config/test-accounts.local.json`, either flat (`{"X-Header": "value"}`) or keyed by platform
+(`{"android": {...}, "ios": {...}}`, the entry of the request's platform). Where a `token_match` header contradicts the
+platform header, the platform header wins: the account is signed in on that platform now (one account, two phones). An
+account's optional `token_subject` (the opaque `sub-xxxxxx` reference that `qa.py api tokens` prints) keeps only that
+subject's tokens; without it, when a contradicting header was dropped and the matching tokens carry more than one
+subject, no token is borrowed until the registry names the subject. Without a platform: the account's flat
+`token_match` headers only.
 """
 from __future__ import annotations
 
@@ -55,15 +62,40 @@ def api_host(data: dict, environment: str | None) -> str:
     return urlsplit(base).hostname or ""
 
 
-def header_filter(data: dict, platform: str | None, account: dict | None) -> dict:
-    if account and account.get("token_match"):
-        return {k.lower(): v for k, v in account["token_match"].items()}
-    headers = ((data.get("api") or {}).get("platform_headers") or {}).get(platform or "") or {}
-    return {k.lower(): v for k, v in headers.items()}
+def _lower(headers: dict) -> dict:
+    return {str(k).lower(): v for k, v in (headers or {}).items()}
 
 
-def candidates(har: dict, wanted: dict, now: float | None = None) -> list[dict]:
-    """Bearer tokens in a HAR, newest first, with the time left and the matching filter. Tokens stay in the entries."""
+def by_platform(account: dict | None) -> bool:
+    """True when the account's `token_match` is keyed by platform ({"android": {...}, "ios": {...}}), False when flat."""
+    match = (account or {}).get("token_match") or {}
+    if not isinstance(match, dict) or (any(isinstance(v, dict) for v in match.values())
+                                       and not all(isinstance(v, dict) for v in match.values())):
+        raise HarnessError(f"token_match of account {(account or {}).get('alias')!r} in config/test-accounts.local.json is "
+                           "either headers ({\"X-Header\": \"value\"}) or one header set per platform "
+                           "({\"android\": {...}, \"ios\": {...}})")
+    return bool(match) and all(isinstance(v, dict) for v in match.values())
+
+
+def token_filter(data: dict, platform: str | None, account: dict | None) -> dict:
+    """What the request of the account's token carries: {"headers": {lowercase name: value}, "subject": the account's
+    `token_subject` or None, "dropped": {name: value} of `token_match` headers the platform header overrode}.
+    One filter for borrow, describe and the flow headers of api_run.py (module docstring)."""
+    match = (account or {}).get("token_match") or {}
+    keyed = by_platform(account)
+    subject = (account or {}).get("token_subject") or None
+    if not platform:
+        return {"headers": {} if keyed else _lower(match), "subject": subject, "dropped": {}}
+    headers = _lower(((data.get("api") or {}).get("platform_headers") or {}).get(platform) or {})
+    extra = _lower(match.get(platform) or {}) if keyed else _lower(match)
+    dropped = {k: v for k, v in extra.items() if k in headers and headers[k] != v}
+    headers.update({k: v for k, v in extra.items() if k not in headers})
+    return {"headers": headers, "subject": subject, "dropped": dropped}
+
+
+def candidates(har: dict, wanted: dict, now: float | None = None, subject: str | None = None) -> list[dict]:
+    """Bearer tokens in a HAR, newest first, with the time left and the matching filter (headers and, when given, the
+    subject reference). Tokens stay in the entries."""
     now = now or time.time()
     found = []
     for entry in (har.get("log") or {}).get("entries") or []:
@@ -76,7 +108,8 @@ def candidates(har: dict, wanted: dict, now: float | None = None) -> list[dict]:
         exp = claims.get("exp")
         found.append({"token": token, "started": entry.get("startedDateTime") or "", "exp": exp,
                       "seconds_left": int(exp - now) if isinstance(exp, (int, float)) else None,
-                      "matches": all(headers.get(k) == v for k, v in wanted.items()), "subject": subject_ref(claims),
+                      "matches": all(headers.get(k) == v for k, v in wanted.items())
+                      and (subject is None or subject_ref(claims) == subject), "subject": subject_ref(claims),
                       "headers": {k: headers.get(k) for k in wanted}})
     return sorted(found, key=lambda c: c["started"], reverse=True)
 
@@ -107,11 +140,28 @@ def borrow(data: dict, environment: str | None, platform: str | None = None, acc
     settings = (data.get("api") or {}).get("token") or {}
     if settings.get("source", "proxyman_bearer") != "proxyman_bearer":
         raise HarnessError(f"api.token.source {settings.get('source')!r} is not supported by this build of the harness")
-    wanted = header_filter(data, platform, account)
-    found = candidates(_export(host, int(settings.get("lookback_minutes", LOOKBACK_MIN)), mcp_factory), wanted, now)
-    valid = [c for c in found if c["matches"] and (c["seconds_left"] or 0) >= int(settings.get("min_validity_seconds", MIN_VALIDITY_S))]
+    wanted = token_filter(data, platform, account)
+    alias = (account or {}).get("alias")
+    if not platform and by_platform(account):
+        raise TokenUnavailable(f"token_match of account {alias} names one header set per platform; give the platform of "
+                               "the request (--platform)")
+    found = candidates(_export(host, int(settings.get("lookback_minutes", LOOKBACK_MIN)), mcp_factory), wanted["headers"],
+                       now, wanted["subject"])
+    minimum = int(settings.get("min_validity_seconds", MIN_VALIDITY_S))
+    # expired tokens of an account signed out earlier on that phone do not make the choice ambiguous
+    subjects = sorted({c["subject"] for c in found if c["matches"] and (c["seconds_left"] or 0) >= minimum})
+    if wanted["dropped"] and not wanted["subject"] and len(subjects) > 1:
+        dropped = ", ".join(f"{k}: {v}" for k, v in wanted["dropped"].items())
+        raise TokenUnavailable(f"The harness cannot tell which session token is account {alias}'s: its token_match "
+                               f"({dropped}) gives way to the {platform} platform headers, and the matching traffic of "
+                               f"{host} carries tokens of {len(subjects)} subjects ({', '.join(subjects)}); the tester adds "
+                               "\"token_subject\" to the account in config/test-accounts.local.json, the account's subject "
+                               f"reference as python3 qa.py api tokens <run> --platform {platform} shows it while only that "
+                               "account is signed in there, then retry")
+    valid = [c for c in found if c["matches"] and (c["seconds_left"] or 0) >= minimum]
     if not valid:
-        who = f"account {account['alias']}" if account else f"platform {platform}"
+        who = (f"account {alias}" if account else f"platform {platform}") + \
+            (f" (token_subject {wanted['subject']})" if wanted["subject"] else "")
         seen = sum(1 for c in found if c["matches"])
         raise TokenUnavailable(f"No valid session token of {who} in the recent traffic of {host} ({seen} matching, all "
                                "expired or too close to expiry); open the app on that device with the proxy on, pull to "
@@ -124,6 +174,6 @@ def describe(data: dict, environment: str | None, platform: str | None = None, a
              mcp_factory=None, now: float | None = None) -> list[dict]:
     """`qa.py api tokens`: what the recent traffic offers, without any token value."""
     host = api_host(data, environment)
-    wanted = header_filter(data, platform, account)
+    wanted = token_filter(data, platform, account)
     return [{k: v for k, v in c.items() if k != "token"}
-            for c in candidates(_export(host, LOOKBACK_MIN, mcp_factory), wanted, now)][:20]
+            for c in candidates(_export(host, LOOKBACK_MIN, mcp_factory), wanted["headers"], now, wanted["subject"])][:20]

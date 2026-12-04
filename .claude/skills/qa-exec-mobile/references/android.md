@@ -12,4 +12,10 @@ From brief section 11 ("Android: maintenance and limits", "Debug menus and switc
   go back to SERVER.
 - Some fixtures still send real requests; their submit is mocked in Proxyman (build step 8), not executed live.
 - Text entry with spaces through the keyboard is `agent-device fill`/`type`; never raw `adb shell input`.
+- A fresh install only through `python3 qa.py device fresh-install <run> --platform android` when the order's
+  Permissions allow it and the case's setup asks for it: the script stops the app and clears its data (`pm clear`); the
+  app stays installed and is not launched, so the case's first launch is the fresh start. Then run the case's steps; the
+  debug menu proxy is off after the clear, so set it again and confirm it before a step that needs the capture.
 - The application is never reinstalled, reset or logged out to make a case pass (rule 14).
+- A debug menu proxy that the tester switched off or on by hand is not yours to confirm: the tester confirms it with
+  `--by tester` (the superagent records it).

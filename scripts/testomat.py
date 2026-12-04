@@ -129,13 +129,14 @@ def main(argv: list[str] | None = None) -> int:
     """`pull --run <run>`: baseline of existing cases at task start (of the publication target with `--target`);
     `conflicts --run <run> --ids @T..`: fresh pull and the cases changed upstream (gate 20); `publish --run <run>`: the
     accepted change list, after the tester's consent (scripts/testomat_publish.py); `delete-sandbox --run <run>`: remove
-    what the run published to the sandbox test project."""
+    what the run published to the sandbox test project; `retire --run <run>`: delete the retired cases the tester named
+    (consent testomatio-delete) and clean up testcases/, id-map.json and the automation index."""
     import argparse
     import sys
     from scripts import profile as profile_mod
     from scripts.common import ROOT
     parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("op", choices=["pull", "conflicts", "publish", "delete-sandbox"])
+    parser.add_argument("op", choices=["pull", "conflicts", "publish", "delete-sandbox", "retire"])
     parser.add_argument("--target", choices=["project", "sandbox"], default="project")
     parser.add_argument("--run", required=True)
     parser.add_argument("--suite-ids")
@@ -145,12 +146,14 @@ def main(argv: list[str] | None = None) -> int:
         data = profile_mod.load(ROOT)
         run = Path(args.run)
         suites = args.suite_ids.split(",") if args.suite_ids else None
-        if args.op in {"publish", "delete-sandbox"}:
+        if args.op in {"publish", "delete-sandbox", "retire"}:
             from scripts import run_folder, testomat_publish
             run_dir = run_folder.resolve_run(ROOT, args.run)
-            outcome = testomat_publish.publish(run_dir, ROOT) if args.op == "publish" else testomat_publish.delete_sandbox(run_dir, ROOT)
+            action = {"publish": testomat_publish.publish, "delete-sandbox": testomat_publish.delete_sandbox,
+                      "retire": testomat_publish.retire}[args.op]
+            outcome = action(run_dir, ROOT)
             print(json.dumps(outcome, indent=2, ensure_ascii=False))
-            return 0 if outcome.get("verified", True) and not outcome.get("still_present") else 3
+            return 0 if outcome.get("verified", True) and not outcome.get("still_present") and not outcome.get("failed") else 3
         if args.op == "pull":
             pull(data, run / "testomat-baseline", suites, where=args.target)
             print(json.dumps({"baseline": str(run / "testomat-baseline"), "tests": len(index_pulled(run / "testomat-baseline"))}))

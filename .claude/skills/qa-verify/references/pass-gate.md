@@ -7,7 +7,7 @@ needs no branch receipt; the build and commit come from `build-provenance.json`.
 ## No PASS without evidence (rule 2)
 
 Every PASS points to executed evidence of this run, this platform and this build: an accessibility tree with the
-asserted text and a screenshot made inside the case window (agent), a JUnit report of this run (Maestro, Playwright,
+asserted text (and without a text the expected result says is absent) and a screenshot made inside the case window (agent), a JUnit report of this run (Maestro, Playwright,
 API framework; rule 12), a passed state check through the API (`ui+state`, rule 59), or the tester's own screenshot or
 recording (exec-manual). Missing or broken evidence is INCONCLUSIVE/no_evidence, never PASS. A status never follows
 from a description.

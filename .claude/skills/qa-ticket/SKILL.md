@@ -81,8 +81,11 @@ For expected results only the requirements registry (rule 58).
    `python3 qa.py state merge <run> proposals/plan-<n>.json`, `python3 qa.py validate testcases <run>` until it
    passes, `python3 qa.py budget <run>`. Show the tester the plan view `task-<KEY>-test-plan.md`, the pending
    requirement IDs with their status, the questions from `clarification-questions.md` grouped by addressee, the
-   case count and the estimate against the time box. Acceptance is the tester's: `python3 qa.py state accept-plan <run> --by <tester name>`
-   (it also writes the registry). `python3 qa.py state step <run> plan --status done`.
+   case count and the estimate against the time box, the cases the plan retires (`retire`, with their reason) and every
+   rule 63 warning of `validate testcases` (an updated case whose expected result changes without a registry change of
+   the run: show the old and the new expected result). Acceptance is the tester's: `python3 qa.py state accept-plan <run>
+   --by <tester name>` (it also writes the registry and records the tester's decision on those changed expected results,
+   `expected_changes_accepted`). `python3 qa.py state step <run> plan --status done`.
 4. **Execution (herdr, automation first, rule 30).** `python3 qa.py state step <run> execute --status in_progress`.
    - Readiness, in parallel where independent: `python3 qa.py herdr check`; `python3 qa.py automation index` and
      `python3 qa.py automation diff <run>` (a case whose plan status differs from the index needs the tester:
@@ -96,8 +99,19 @@ For expected results only the requirements registry (rule 58).
      repository even after the fetch), `python3 qa.py envcheck <run> --apply` (gate 31: dependent cases BLOCKED before
      any batch; after the dependency is fixed a re-run lifts its presets, then `python3 qa.py exec plan <run>` again;
      `intercepted` means a debugging proxy on the host, ask the tester to turn off its SSL Proxying), and, with the tester's consent recorded as `qa.py state consent --action device-proxy`, `python3 qa.py
-     device proxy set <run> --platform <p>` (gate 5; method `app_debug_menu` and the iPhone's Wi-Fi proxy are set by
-     the executor).
+     device proxy set <run> --platform <p>` on every phone of the run (gate 5; method `app_debug_menu` and the iPhone's
+     Wi-Fi proxy are set by the executor; `app_debug_menu+system` sets Android's system proxy by script and leaves the
+     debug menu and the iPhone's Wi-Fi proxy to the executor). A proxy change the tester made by hand (e.g. switched the
+     debug menu proxy off) is recorded with `python3 qa.py device proxy-confirm <run> --platform <p> [--channel system]
+     [--restored] --by tester`.
+   - Proxyman rules (rules 4 and 14, gate 6): never through Proxyman MCP writes (the guard refuses them). With the
+     tester's consent `proxyman-rule` (scope: the rules, cases and platforms), `python3 qa.py proxy rule add <run>
+     --scenario <name> --kind block|status|once --url <pattern with a host> [--method M] [--status N] [--body-file
+     payloads/mocked/<file>.json] [--case L-x] --by superagent` creates `qa-<run_id>-<scenario>` and switches its Proxyman
+     tool on (recorded); `python3 qa.py proxy ssl add <run> <domain> --by superagent` when the rule needs HTTPS
+     decrypted. Name the rule and when to switch it in the case's order note (`exec order --note` or a tester note); the
+     executor switches it with `proxy rule on|off` and writes the proof. Cleanup (`proxy rule cleanup`, also in
+     `qa.py stop`) deletes the rules and restores tools and SSL domains.
    - iOS automation (rule 12): `python3 qa.py build-sim <run> --install` as a background command right after the iOS
      provenance names the commit; it builds the commit under test in a worktree (minutes; reused per commit) and
      installs it on the run's simulator. Until it is installed, iOS orders send automated cases to the agent on the
@@ -131,13 +145,21 @@ For expected results only the requirements registry (rule 58).
      prompts them, waits without a model, merges every result, runs the passive checks and the quick stop, and prints
      one JSON line only at a decision point; every event is in `orders/drive-log.jsonl`. Then act on `stop`:
      `blocked` (tell the tester in Polish which pane needs an answer, `python3 qa.py herdr notify` was sent; start the
-     drive again, it waits for the other panes meanwhile), `quick_stop` (gate 18: show the critical FAIL and ask),
+     drive again, it waits for the other panes meanwhile; when the project allows pane messages and the answer is a
+     fact or a decision you have, e.g. a rule switched as the pane asked, answer with a message instead, below), `quick_stop` (gate 18: show the critical FAIL and ask),
      `budget` (gate 23: stop and ask; `python3 qa.py state budget-limits` after the tester's word), `requests` (run the
      requested roles), `merge_refused` (show the refusal; never edit a result yourself), `no_result` (read the pane
      once, then prompt the same order once or `python3 qa.py exec finalize`), `order_refused`, `start_blocked`,
      `manual_batch` (the tester's batch, below), `queue_empty` (execution is over), `timeout` (start it again). Show
      `python3 qa.py status <run>` to the tester at each stop. The manual commands (`exec order`, `herdr start|clear|
      prompt|wait-any`, `state merge`, `exec quick-stop`) stay for a single batch the drive cannot handle.
+   - Pane messages (rule 54; only with `exec.pane_messages` on in the profile): to answer a pane that waits for an
+     answer or to correct a running batch, write `orders/<role>-msg-<n>.md` (next free n) with exactly two sections,
+     `## Reply to` (the step, case or question it answers) and `## Instruction` (facts and what to do; no conversation,
+     no identifiers or codes, aliases only), then `python3 qa.py herdr message <run> <role> --file
+     orders/<role>-msg-<n>.md` (`--interrupt` closes an open permission or question dialog first; that dialog is
+     otherwise the tester's). A message never changes an expected result (rule 63) and never replaces a new order for
+     new cases. The tester's own answers in the pane stay possible.
    - The tester's batch (exec-manual) runs after the last agent batch of the platform: `python3 qa.py exec order` for it,
      then `python3 qa.py herdr start-manual <run> --batch <id>`; tell the tester in Polish what the pane needs (the
      command prints the keys: evidence first, then the verdict; TalkBack or other device settings the tester switches
@@ -178,9 +200,11 @@ For expected results only the requirements registry (rule 58).
      `python3 qa.py defect link <run> --case <id> --platform <p> --key <KEY-n> --by <tester>`; without a key,
      `python3 qa.py defect suggest <run>` after the next sync lists matches for one choice.
    `python3 qa.py state step <run> verify_report --status done --note "<verdict, counts, drafts>"`.
-6. **Maintenance (rule 35).** `python3 qa.py maintenance changes <run>` (change list, regression delta, candidates),
-   then the `qa-publish-tests` procedure (`.claude/skills/qa-publish-tests/SKILL.md`): the tester's acceptance, the
-   publication and its read-back (gate 20). `python3 qa.py maintenance check <run>` (gate 19) and
+6. **Maintenance (rule 35).** `python3 qa.py maintenance changes <run>` (change list, regression delta, candidates;
+   a candidate the tester decided in an earlier run keeps that decision with `carried from run <id>`: show it, the tester
+   may decide again with `maintenance candidate`), then the `qa-publish-tests` procedure
+   (`.claude/skills/qa-publish-tests/SKILL.md`): the tester's acceptance, the publication and its read-back, and the
+   deletion of retired cases the tester names by ID (gate 20). `python3 qa.py maintenance check <run>` (gate 19) and
    `python3 qa.py state step <run> maintain --status done`.
    App knowledge (decision 2026-12-03): `python3 qa.py knowledge pending --run <run>` lists what executors proposed in
    their results and what the tester explained during the task (tester notes; `python3 qa.py knowledge propose --run

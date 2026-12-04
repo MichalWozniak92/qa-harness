@@ -64,7 +64,7 @@
       "number": 5,
       "name": "Phone network",
       "when": "Session start and before claiming a timeout",
-      "condition": "Recorded Wi-Fi and proxy (off or Proxyman) on every phone; Proxyman recording on.",
+      "condition": "Recorded Wi-Fi and proxy (off or Proxyman) on every phone, both parts of app_debug_menu+system (debug menu and system proxy, 0.5.10); Proxyman recording on.",
       "owner": "device-env",
       "automation": "partial",
       "modules": [
@@ -79,14 +79,14 @@
       "number": 6,
       "name": "Mock use proof",
       "when": "Before a Mocked FE pass",
-      "condition": "A flow handled by a qa- rule in Proxyman and a visible effect in the UI.",
+      "condition": "A flow handled by a qa- rule in Proxyman (get_flow_detail debuggingTools, proof file in proxy/ from python3 qa.py proxy rule proof, 0.5.10) and a visible effect in the UI.",
       "owner": "executor, verifier",
       "automation": "yes",
       "modules": [
         "proxy"
       ],
       "build_step": 8,
-      "script": "scripts/proxy_ctl.py",
+      "script": "scripts/proxyman_rules.py",
       "test": "tests/test_proxy_ctl.py"
     },
     {
@@ -161,7 +161,7 @@
       "number": 12,
       "name": "Cleanup",
       "when": "Before handing over the result",
-      "condition": "Proxy, flags, AssistiveTouch and processes restored; qa- Proxyman rules removed or listed; exec-auto simulators closed; created records deleted or listed (rule 60).",
+      "condition": "Proxy (both parts of app_debug_menu+system), flags, AssistiveTouch and processes restored; the run's qa- Proxyman rules deleted and the Proxyman tools and SSL domains it switched on restored or listed (proxy/proxyman.json, 0.5.10); exec-auto simulators closed; created records deleted or listed (rule 60).",
       "owner": "device-env",
       "automation": "partial",
       "modules": [
@@ -187,7 +187,7 @@
       "number": 14,
       "name": "AC coverage",
       "when": "Before plan acceptance",
-      "condition": "Every AC has a case or a reason; cases without AC and risk marked for removal; limit kept; source and technique for every case; basis in the registry, never file:line; computed values marked; expected-result changes without a registry change marked for the tester.",
+      "condition": "Every AC has a case or a reason; cases without AC and risk marked for removal; limit kept; source and technique for every case; basis in the registry, never file:line; computed values marked; expected-result changes without a registry change of the run (pending or applied) shown to the tester before the plan acceptance, which records the decision (expected_changes_accepted, 0.5.10).",
       "owner": "planner, superagent",
       "automation": "yes",
       "modules": [
@@ -257,7 +257,7 @@
       "number": 19,
       "name": "Maintenance",
       "when": "Before closing the task",
-      "condition": "maintenance_check.py: testcase-changes.md (also 'no changes' with a reason), regression-delta.md, candidate decisions, affected automation fixed or marked.",
+      "condition": "maintenance_check.py: testcase-changes.md (also 'no changes' with a reason), regression-delta.md, candidate decisions (carried from earlier runs with their run, 0.5.10), affected automation fixed or marked, retired cases deleted or taken out of the plan.",
       "owner": "superagent, reporter",
       "automation": "yes",
       "modules": [
@@ -271,7 +271,7 @@
       "number": 20,
       "name": "testomat.io publication",
       "when": "Before every testomat.io write",
-      "condition": "Tester consent in run.json for the listed items, no conflict with the base version, verifying read after the write.",
+      "condition": "Tester consent in run.json for the listed items (a deletion names each ID, 0.5.10), no conflict with the base version, verifying read after the write (a deleted test no longer readable); one push retry after a network or TLS error.",
       "owner": "superagent, hook",
       "automation": "yes",
       "modules": [

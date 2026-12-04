@@ -123,7 +123,8 @@ def cmd_device(args) -> int:
         else:
             _print(devices.load_session(run_dir, platform, ROOT)["proxy"])
     elif op == "proxy-confirm":
-        _print(proxy_ctl.confirm(run_dir, platform, args.before, args.after, args.restored, ROOT))
+        _print(proxy_ctl.confirm(run_dir, platform, args.before, args.after, args.restored, ROOT, channel=args.channel,
+                                 by=args.by))
     elif op == "network":
         _print(proxy_ctl.network_check(run_dir, platform, ROOT))
     return 0
@@ -232,6 +233,8 @@ def cmd_herdr(args) -> int:
         _print(herdr_ctl.wait_any(run_dir, args.timeout_ms, ROOT, roles=args.role))
     elif op == "interrupt":
         _print(herdr_ctl.interrupt(run_dir, args.role, ROOT, hard=args.hard))
+    elif op == "message":
+        _print(herdr_ctl.message(run_dir, args.role, args.file, ROOT, interrupt_first=args.interrupt))
     elif op == "close":
         _print({"closed": herdr_ctl.close(run_dir, args.role, ROOT)})
     return 0
@@ -464,6 +467,10 @@ def register(sub) -> None:
             o.add_argument("--field", help="the setting's API field (api.state_fields)")
         elif name == "proxy-confirm":
             o.add_argument("--before"); o.add_argument("--after"); o.add_argument("--restored", action="store_true")
+            o.add_argument("--channel", choices=["app", "system"], default="app",
+                           help="system: the system (Wi-Fi) part of proxy_method app_debug_menu+system")
+            o.add_argument("--by", choices=["executor", "tester"], default="executor",
+                           help="tester: a change the tester made by hand (e.g. the debug menu proxy switched off)")
         elif name == "account":
             o.add_argument("--alias", required=True)
     s.set_defaults(handler=cmd_device)
@@ -499,7 +506,7 @@ def register(sub) -> None:
     o.add_argument("--wait-ms", type=int, default=540000)
     s.set_defaults(handler=cmd_exec)
 
-    s = sub.add_parser("herdr", help="herdr panes: check, start, clear, prompt, wait-any, interrupt, close, notify, read")
+    s = sub.add_parser("herdr", help="herdr panes: check, start, clear, prompt, message, wait-any, interrupt, close, notify, read")
     ops = s.add_subparsers(dest="op", required=True)
     ops.add_parser("check")
     o = ops.add_parser("notify"); o.add_argument("title"); o.add_argument("--body", default="")
@@ -512,6 +519,9 @@ def register(sub) -> None:
     o = ops.add_parser("wait-any"); o.add_argument("run"); o.add_argument("--timeout-ms", type=int, default=540000)
     o.add_argument("--role", action="append")
     o = ops.add_parser("interrupt"); o.add_argument("run"); o.add_argument("role"); o.add_argument("--hard", action="store_true")
+    o = ops.add_parser("message", help="send a pane one message file orders/<role>-msg-<n>.md (exec.pane_messages, rule 54)")
+    o.add_argument("run"); o.add_argument("role"); o.add_argument("--file", required=True)
+    o.add_argument("--interrupt", action="store_true", help="a pane with an open dialog: close it (Esc) first")
     o = ops.add_parser("close"); o.add_argument("run"); o.add_argument("--role", action="append")
     s.set_defaults(handler=cmd_herdr)
 

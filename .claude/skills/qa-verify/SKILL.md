@@ -16,7 +16,9 @@ never execute, never start roles: what needs another role goes into a request fi
 
 The executor's status is only a claim. `python3 qa.py verify order` already ran `validate_evidence.py` (gate 27):
 creation time inside the case window, platform and build of the tree, copies of other evidence (sha256 against the
-run and the ledger), the asserted texts in the tree, mock proof. Its verdict per row (`ok`, `fail`, `undecided`) and a
+run and the ledger), the asserted texts in the tree (texts the expected result says are absent must not be in any
+cited tree: shown, the row fails; absent, they prove nothing alone, so a row with only such texts is `undecided`), mock
+proof (a `proxy/...-rule-proof.json` naming the run's `qa-` rule). Its verdict per row (`ok`, `fail`, `undecided`) and a
 digest of each valid tree are in the order. You see the plan, the evidence and the collector summaries; you never see
 the executor's transcript or the conversation (brief section 4). `python3 qa.py state merge` runs the same script rules again
 and refuses your whole proposal if one row breaks them.

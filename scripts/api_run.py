@@ -173,8 +173,7 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
         return result
     headers = dict(api.get("headers") or {})
     headers.update((api.get("platform_headers") or {}).get(platform or "", {}))
-    flow_headers = {k.lower(): v for k, v in ((api.get("platform_headers") or {}).get(platform or "") or {}).items()}
-    flow_headers.update({k.lower(): v for k, v in ((account or {}).get("token_match") or {}).items()})
+    flow_headers = api_token.token_filter(data, platform, account)["headers"]  # the same filter as the borrowed token
     writes = consented_writes(run)
     junit = run_dir / "junit" / f"{case or 'api'}-{run['run_id']}-api-{kind}{per_account}-{platform or 'api'}.xml"
     junit.parent.mkdir(parents=True, exist_ok=True)

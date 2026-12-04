@@ -10,6 +10,12 @@ the local adb server and its daemon.
   --udid <udid>`). It returns the first
   interactive snapshot with `@refs`. Resuming: continue from the current state, do not reopen a live session.
 - Before Maestro runs, `python3 qa.py exec maestro` closes your session (one driver at a time); open it again after.
+- A fresh install on the iPhone restarts the phone, which ends your session. When `python3 qa.py device fresh-install`
+  prints that TestFlight is open, open the session again on TestFlight: `agent-device open com.apple.TestFlight
+  --platform ios --udid <serial> --session <name> --foreground`. When it prints that the iPhone is locked, stop and ask
+  the tester in the pane to unlock it (the pane shows `blocked`; the case stays BLOCKED with "unlock the iPhone, then
+  fresh-install --resume" if nobody answers); after the answer run `python3 qa.py device fresh-install <run> --platform
+  ios --resume`, then open the session as above.
 - End the batch that has cleanup with `agent-device close --session <name>`.
 
 ## Loop
@@ -39,4 +45,12 @@ the local adb server and its daemon.
 
 ## Never
 `install`, `reinstall`, `uninstall`, `settings`, `proxy`, `push`, `shutdown`, `boot`, `connect`, `auth`, `mcp`,
-`plugins`, `metro`, `telephony` (the guard refuses them; rule 14).
+`plugins`, `metro`, `telephony` (the guard refuses them; rule 14). Apps are installed and reset only by `python3 qa.py
+device fresh-install`.
+
+## TestFlight (the one exception)
+During a fresh install on the iPhone, after the script opened TestFlight: find the app of the run (its name or bundle
+ID from the script's message), tap Install (or Update), wait until its button reads Open and never tap Open, so the app
+stays unlaunched for the case. If TestFlight shows several builds, open the app's Previous Builds and install the run's
+build. Touch nothing else in TestFlight (no other app, no settings, no sign-in), then `python3 qa.py device
+fresh-install <run> --platform ios --confirm` and open the session on the app under test again.

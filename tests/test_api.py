@@ -28,7 +28,7 @@ def test_token_candidates_and_borrowing(deployed, api_run_dir):
     described = api_token.describe(data, "staging", "ios", None, mcp, now)
     assert all("token" not in row for row in described) and len(described) == 3
     account = {"alias": "customer B", "token_match": {"X-Tenant-Channel": "app-android"}}
-    assert api_token.borrow(data, "staging", "ios", account, mcp, now)["token"] == android
+    assert api_token.borrow(data, "staging", None, account, mcp, now)["token"] == android  # no platform: account headers
     with pytest.raises(api_token.TokenUnavailable, match="all expired"):
         api_token.borrow(data, "staging", "ios", None, FakeMCP(har=har(entry(token=stale))), now)
     with pytest.raises(api_token.TokenUnavailable, match="exported no flows"):
@@ -140,7 +140,8 @@ def test_setup_writes_need_consent_and_are_recorded(deployed, api_run_dir):
     run = api_run_dir
     state.assign_account(run, "android", "customer B", deployed)
     _prepare(run, "test_l_aaaa02_setup.py")
-    mcp = FakeMCP(har=har(entry(token=jwt(time.time() + 600))))  # customer B matches the iOS channel
+    # customer B's iOS token_match gives way to the Android platform header: it is signed in on the Android phone now
+    mcp = FakeMCP(har=har(entry(token=jwt(time.time() + 600), channel="app-android")))
     fake = FakePytest(write_log=True)
     api_run.check(run, "L-aaaa02", "android", "setup", deployed, fake, mcp)
     assert json.loads(fake.env["QA_API_WRITES"]) == []  # no consent yet: the client refuses writes

@@ -7,7 +7,7 @@ import pytest
 from conftest import set_profile, write_json
 from exec_fakes import FakeDevice
 from scripts import automation_index, devices, env_check, exec_queue, execution_ledger, maestro_run, state, validate_orders
-from scripts.common import HarnessError, iso
+from scripts.common import HarnessError, iso, read_json
 
 
 @pytest.fixture
@@ -422,3 +422,20 @@ def test_preset_of_a_ui_state_case_has_no_state_check(exec_run, deployed):
                                  deployed)
     scenario = next(s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"] if s["id"] == plan["cases"][2]["id"])
     assert count == 1 and scenario["status"] == "NOT_RUN" and "state_check" not in scenario and "checked_scope" not in scenario
+
+
+def test_a_case_never_tried_merges_without_executed_by(exec_run, deployed, reserved):
+    """0.5.10: an executor returned BLOCKED cases it never started without executed_by; the merge refused them."""
+    exec_queue.build_queue(exec_run, deployed)
+    exec_queue.write_order(exec_run, "android-b1", deployed)
+    blocked = {"id": "L-aaaa02", "status": "BLOCKED", "reason": "setup not doable: the Proxyman rule is missing",
+               "unblock": "create the rule", "attempts": [], "evidence": []}
+    write_json(exec_run / "results/exec-android-b1.json", _result(exec_run, cases=[blocked]))
+    state.merge_result(exec_run, exec_run / "results/exec-android-b1.json", deployed)
+    row = next(s for s in state.load(exec_run, "run-results.json", deployed)["scenarios"] if s["id"] == "L-aaaa02")
+    assert row["status"] == "BLOCKED" and row["executed_by"] == "agent"
+    tried = dict(_case("L-aaaa02", "FAIL"), executed_by=None)
+    tried.pop("executed_by")
+    from scripts.jsonschema_lite import validate
+    schema = read_json(deployed / "config/exec-result.schema.json")
+    assert any("executed_by" in e for e in validate(_result(exec_run, cases=[tried]), schema))

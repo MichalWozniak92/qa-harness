@@ -10,6 +10,8 @@ Entry points: `python3 qa.py herdr <op>` (runs outside the sandbox, which blocks
   .cache/panes/<role>.json for the guard hooks.
 - wait-any: waits without a model for the first event of the run's panes (done, blocked, exited, timeout) and
   enforces the batch time and cost limits from outside the pane (rule 65); prints one JSON line.
+- message: one message file (orders/<role>-msg-<n>.md) to a waiting, blocked (after --interrupt) or running pane, when
+  the profile allows it (exec.pane_messages, rule 54, 0.5.10); only the path goes into the pane.
 - interrupt, close, notify (herdr toast, osascript when no client is attached, step 0 B4), read, start-script.
 Never `herdr server stop` and never plain `herdr` in a pane (brief section 8, resilience rules).
 """
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess
 import time
@@ -220,6 +223,110 @@ def prompt(run_dir: Path, role: str, order_md: str, root: Path = ROOT, herdr: He
     _state().update_batch(run_dir, batch["id"], {"status": "running", "started_at": iso(),
                                                  "attempts": int(batch.get("attempts") or 0) + 1}, root)
     return {"role": role, "batch": batch["id"], "status": status}
+
+
+MESSAGE_SECTIONS = ["Reply to", "Instruction"]
+MESSAGE_NAME = re.compile(r"^orders/(exec-[a-z]+)-msg-[1-9][0-9]*\.md$")
+MAX_MESSAGE_CHARS = 4000
+# rule 54: a message carries facts and an instruction, never the conversation or a summary of it
+CONVERSATION = re.compile(r"\b(as (we|I) (discussed|agreed)|we discussed|our conversation|this conversation|the conversation|"
+                          r"the chat|transcript|summary of (the|our)|earlier (in|today) (the|this) (chat|session))\b", re.I)
+SECRET = re.compile(r"(\bBearer\s+[A-Za-z0-9._-]{20,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|\b\d{6}\b(?=.*\bcode\b))", re.I)
+
+
+def check_message(run_dir: Path, rel: str, role: str, root: Path = ROOT) -> list[str]:
+    """A pane message is a small order: the template sections only, facts and an instruction, no conversation, no test
+    account identifier, code or token (rules 9 and 54)."""
+    problems = []
+    match = MESSAGE_NAME.match(rel)
+    if not match:
+        return [f"{rel}: a message is orders/<role>-msg-<n>.md in the run folder"]
+    if match.group(1) != role:
+        problems.append(f"{rel} is named for {match.group(1)}, not {role}")
+    path = Path(run_dir) / rel
+    if not path.is_file():
+        return problems + [f"{rel} does not exist: write it first"]
+    text = path.read_text(encoding="utf-8")
+    if len(text) > MAX_MESSAGE_CHARS:
+        problems.append(f"{rel} has {len(text)} characters; a message is short (limit {MAX_MESSAGE_CHARS}), a new batch "
+                        "goes into an order")
+    sections = re.findall(r"^## (.+)$", text, re.M)
+    if sections != MESSAGE_SECTIONS:
+        problems.append(f"sections must be exactly {MESSAGE_SECTIONS}, found {sections} (rule 54)")
+    if CONVERSATION.search(text):
+        problems.append(f"{rel} refers to the conversation ({CONVERSATION.search(text).group(0)!r}); write the fact or "
+                        "the decision itself (rule 54)")
+    if SECRET.search(text):
+        problems.append(f"{rel} holds what looks like a token or a one-time code (rule 9)")
+    from scripts import account_mask
+    if account_mask.mask_text(text, account_mask.load(root))[1]:
+        problems.append(f"{rel} names a test account identifier; use the account's alias (rule 9)")
+    return problems
+
+
+def message(run_dir: Path, role: str, rel: str, root: Path = ROOT, herdr: Herdr | None = None, interrupt_first: bool = False,
+            poll: float = 1.0) -> dict:
+    """Send an executor pane one message file (exec.pane_messages, rule 54; decision 2026-12-04, 0.5.10): the answer a
+    waiting pane asked for, or a correction of a running batch. Only the path goes into the pane ("Read <path>"); the
+    file stays in orders/ and the send is recorded on the pane in run.json. A pane with an open dialog (`blocked`) is
+    answered only after `--interrupt` closes the dialog."""
+    import hashlib
+    herdr = herdr or Herdr()
+    run_dir = Path(run_dir).resolve()
+    data = profile_mod.load(root)
+    if not (data.get("exec") or {}).get("pane_messages"):
+        raise HarnessError("Pane messages are off for this project (exec.pane_messages in config/project.json, rule 54); "
+                           "the tester answers in the pane, or interrupt the batch and send a new order")
+    if role not in PANE_ROLES:
+        raise HarnessError(f"{role} is not an executor pane role")
+    run = _state().load(run_dir, "run.json", root)
+    if not [p for p in _open_panes(run, [role]) if p["kind"] == "agent"]:
+        raise HarnessError(f"{role} has no open agent pane in this run")
+    rel = Path(rel).as_posix()
+    if Path(rel).is_absolute():
+        try:
+            rel = Path(rel).resolve().relative_to(run_dir).as_posix()
+        except ValueError:
+            raise HarnessError(f"{rel} is outside the run folder") from None
+    problems = check_message(run_dir, rel, role, root)
+    if problems:
+        raise HarnessError("Message refused:\n  " + "\n  ".join(problems))
+    before = agent_info(herdr, role)["agent_status"]
+    if before == "missing":
+        raise HarnessError(f"{role} has no running agent (python3 qa.py herdr start)")
+    interrupted = False
+    if before == "blocked":
+        if not interrupt_first:
+            raise HarnessError(f"{role} shows a dialog (permission or question) that the tester answers in the pane; with "
+                               "--interrupt the dialog is closed (Esc) and the message follows")
+        herdr.call("agent", "send-keys", role, "esc", ok_errors=("agent_not_found",))
+        interrupted = True
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and agent_info(herdr, role)["agent_status"] == "blocked":
+            time.sleep(poll)
+    path = run_dir / rel
+    herdr.call("agent", "prompt", role, f"Read {path}: a message from the superagent for your batch.")
+    after, resent = agent_info(herdr, role)["agent_status"], False
+    if before != "working":  # a settled pane starts working on the message; text left in the input box gets one Enter
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and after not in {"working", "blocked"}:
+            time.sleep(poll)
+            after = agent_info(herdr, role)["agent_status"]
+        if after not in {"working", "blocked"}:
+            herdr.call("agent", "send-keys", role, "enter", ok_errors=("agent_not_found",))
+            resent = True
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and after not in {"working", "blocked"}:
+                time.sleep(poll)
+                after = agent_info(herdr, role)["agent_status"]
+    entry = {"file": rel, "sent_at": iso(), "status_before": before, "status_after": after, "interrupted": interrupted,
+             "enter_resent": resent, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()[:16]}
+    pane = _open_panes(_state().load(run_dir, "run.json", root), [role])[-1]
+    _state().update_pane(run_dir, role, {"messages": list(pane.get("messages") or []) + [entry]}, root, pane["pane_id"])
+    if before != "working" and after not in {"working", "blocked"}:
+        raise HarnessError(f"{role} did not start on the message (still {after}); read the screen with python3 qa.py "
+                           "herdr read before sending it again")
+    return dict(entry, role=role, delivered="queued for the running batch" if before == "working" else "started")
 
 
 def notify(title: str, body: str, herdr: Herdr | None = None, runner=subprocess.run) -> dict:

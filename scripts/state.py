@@ -329,7 +329,13 @@ def accept_plan(run_dir: Path, accepted_by: str, root: Path = ROOT) -> dict:
         plan = load(run_dir, "plan.json", root)
         if plan["status"] != "proposed":
             raise HarnessError(f"Only a proposed plan can be accepted; plan status is {plan['status']}")
-        plan.update(status="accepted", accepted_by=accepted_by, accepted_at=iso())
+        from scripts.validate_testcases import expected_changes
+        accepted_at = iso()
+        # rule 63: an updated case whose expected result changes without a registry change of the run is the tester's
+        # decision; accepting the plan in which the change is shown is that decision (0.5.10)
+        changed = expected_changes(run_dir, plan, root)
+        plan.update(status="accepted", accepted_by=accepted_by, accepted_at=accepted_at,
+                    expected_changes_accepted=[{"id": cid, "by": accepted_by, "at": accepted_at} for cid in changed])
         save(run_dir, "plan.json", plan, root)
         _plan_view(run_dir, plan, run)
         registry = _apply_requirements(run_dir, run, accepted_by, root)
@@ -464,6 +470,9 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
                 raise HarnessError(f"{item['id']} is not in plan.json")
             if result["platform"] not in cases[item["id"]]["platforms"]:
                 raise HarnessError(f"{item['id']} is not planned for {result['platform']}")
+        for item in result["cases"]:  # a case never tried may come without executed_by (0.5.10): the case's executor
+            if not item.get("executed_by"):
+                item["executed_by"] = "tester" if cases[item["id"]].get("executor") == "tester" else "agent"
         problems = [p for p in (_retry_problem(item, retries) for item in result["cases"]) if p]
         checks = {item["id"]: _state_check(run_dir, item["id"], result["platform"]) for item in result["cases"]
                   if cases[item["id"]]["assertion_scope"] == "ui+state"}
@@ -752,7 +761,7 @@ def reopen_plan(run_dir: Path, by: str, reason: str, root: Path = ROOT) -> dict:
         plan = load(run_dir, "plan.json", root)
         if plan["status"] != "accepted":
             raise HarnessError("Only an accepted plan can be reopened")
-        plan.update(status="proposed", accepted_by=None, accepted_at=None)
+        plan.update(status="proposed", accepted_by=None, accepted_at=None, expected_changes_accepted=[])
         save(run_dir, "plan.json", plan, root)
         run["merges"].append({"source": "plan.json", "target": "plan.json", "at": iso(), "note": f"reopened by {by}: {reason}"})
         save(run_dir, "run.json", run, root)
@@ -809,7 +818,8 @@ def merge_proposal(run_dir: Path, proposal_path: Path, root: Path = ROOT) -> dic
                 raise HarnessError("The plan is already accepted; a change needs a new proposal round with the tester")
             _stale(proposal, plan)
             payload = dict(proposal["payload"])
-            for fixed in ("schema_version", "revision", "run_id", "issue", "status", "accepted_by", "accepted_at"):
+            for fixed in ("schema_version", "revision", "run_id", "issue", "status", "accepted_by", "accepted_at",
+                          "expected_changes_accepted"):
                 payload.pop(fixed, None)
             plan.update(payload)
             plan["status"] = "proposed"

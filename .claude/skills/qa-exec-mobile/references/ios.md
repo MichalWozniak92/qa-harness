@@ -16,9 +16,18 @@ From brief sections 8 and 11 and the step 0 and step 4 checks (decision log C2, 
 - The order's proxy instructions say how the debug menu opens and where the proxy is set. Frameworks that ignore the
   system proxy (Flutter) use the debug menu on iOS too; the setting may reset on every launch: set it again after a
   launch and confirm each time (`python3 qa.py device proxy-confirm`).
-- Wi-Fi proxy in Settings (`system` method on the iPhone): Settings > Wi-Fi > (i) of the network > Configure Proxy >
-  Manual > Server and Port > Save; restore to the value seen before (usually Off). Use the labels of the phone's language
-  (`ios_settings_labels` in the profile). The proxy is stored per Wi-Fi network.
+- Wi-Fi proxy in Settings (`system` method on the iPhone, and the system part of `app_debug_menu+system`, confirmed
+  with `--channel system`): Settings > Wi-Fi > (i) of the network > Configure Proxy > Manual > Server and Port > Save;
+  restore to the value seen before (usually Off). Use the labels of the phone's language (`ios_settings_labels` in the
+  profile). The proxy is stored per Wi-Fi network. After the debug menu proxy is on, iOS may ask whether the app may find
+  devices on the local network: Allow (Proxyman runs on the Mac in the local network).
+
+## Fresh install (iPhone)
+Only when the order's Permissions allow it and the case asks for it. Deleting the app does not clear all of its data
+until the phone restarts, so `python3 qa.py device fresh-install <run> --platform ios` deletes the app, restarts the phone
+and opens TestFlight. The restart ends your agent-device session: open it again on TestFlight, install the run's build
+there and `--confirm` (`references/agent-device.md`, TestFlight). A locked phone after the restart: ask the tester in the
+pane to unlock it, then `--resume`. The app stays unlaunched until the case's first step.
 - Launch arguments (`-<UserDefaults key> <value>`, `-AppleLanguages "(pl)"`) go through `python3 qa.py device condition`
   (language) or the order; after such a launch attach the session without `--relaunch`, which would drop them.
 - AssistiveTouch (shake to open some debug menus) is off by default because it shows on screenshots; switch it on only

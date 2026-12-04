@@ -19,12 +19,13 @@ check against `base_revision`, then `plan.json` with status `proposed`), and the
 ## Payload fields
 
 `level` (lite or full), `time_box_minutes` (or null), `estimate_minutes`, `estimate_basis`, `risks`, `cases`,
-`cut_cases` and `charters`. Required case fields: `id`, `title`, `suite`, `priority`, `technique`, `basis`,
+`cut_cases`, `charters` and, when the task makes project cases obsolete, `retire` (`id`, `reason`, optional
+`replaced_by`; a retired case is never also in `cases`). Required case fields: `id`, `title`, `suite`, `priority`, `technique`, `basis`,
 `classification`, `platforms`, `executor`, `assertion_scope`, `automation`, `origin`, `steps`, `expected`.
 Optional: `group`, `type`, `coverage_item`, `labels`, `state_check`, `automation_ref`, `continuation_step`
 (both required for `automation: partial`), `regression_candidate`, `automation_candidate`, `batch`,
 `depends_on`, `assumption`, `setup`, `preconditions`, `data`, `execution_notes`, `any_of`, `computed_from`,
-`estimate_minutes`; plan-level `execution_order` lists the cases that continue each other's end state.
+`assert_texts`, `assert_absent_texts`, `estimate_minutes`; plan-level `execution_order` lists the cases that continue each other's end state.
 `basis` never matches `file.ext:line` (rule 58). Set `coverage_item` and `estimate_minutes` on every case
 even though the schema allows leaving them out: gate 14 and rule 16 need them.
 

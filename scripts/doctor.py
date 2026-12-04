@@ -306,12 +306,29 @@ def check_devices(data: dict | None, modules: list[str], runner=subprocess.run) 
     return results
 
 
-def check_proxy(home: Path = HOME) -> list:
+def check_proxy(home: Path = HOME, mcp_factory=None) -> list:
     path = home / "Library/Application Support/com.proxyman.NSProxy/mcp-handshake.json"
     if not path.is_file():
         return [("WARN", "Proxyman MCP", "handshake file not found: enable MCP in Proxyman")]
     mode = stat.S_IMODE(path.stat().st_mode)
-    return [("OK" if mode == 0o600 else "FAIL", "Proxyman MCP handshake", f"mode {oct(mode)} (expected 0o600, step 0 D5)")]
+    results = [("OK" if mode == 0o600 else "FAIL", "Proxyman MCP handshake", f"mode {oct(mode)} (expected 0o600, step 0 D5)")]
+    return results + (check_proxyman_licence(mcp_factory) if mcp_factory else [])
+
+
+def check_proxyman_licence(mcp_factory) -> list:
+    """D4: Proxyman Free limits MCP calls per session, which rule commands and flow exports need (0.5.10)."""
+    try:
+        with mcp_factory() as client:
+            answer = client.call("get_license_status")
+    except Exception as exc:  # noqa: BLE001 - Proxyman not running: a warning, not a failure
+        return [("WARN", "Proxyman licence", f"not read ({str(exc)[:120]}); start Proxyman")]
+    text = (answer.get("text") or "").lower()
+    if answer.get("is_error") or not text:
+        return [("WARN", "Proxyman licence", "get_license_status answered nothing")]
+    if "pro is active" in text and '"is_expired" : true' not in text:
+        return [("OK", "Proxyman licence", "Pro active (MCP calls not limited)")]
+    return [("WARN", "Proxyman licence", "not Pro: MCP calls per session are limited; rule commands and flow exports may "
+                                         "stop (step 0 D4)")]
 
 
 def check_code_map(root: Path, runner=subprocess.run) -> list:
@@ -343,6 +360,42 @@ def check_core_drift(root: Path) -> list:
     return [("OK", "core files", f"same as the template at {found['base'][:12]} (last qa.py upgrade)")]
 
 
+def check_finished_runs(root: Path, data: dict) -> list:
+    """Runs still active (or paused) although every step is done or skipped. The close step closes a task run since 0.5.7,
+    the last final step a run of a kind without one since 0.5.8; runs finished before stayed open, so their consents still
+    count for the guard and a new run of their ticket is refused. A run.json that cannot be read is skipped."""
+    from scripts import run_folder
+    try:
+        base = run_folder.artifact_root(root, data)
+    except (HarnessError, KeyError):
+        return []
+    results = []
+    for path in sorted(base.glob("*/*/run.json")) + sorted(base.glob("*/run.json")):
+        try:
+            run = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(run, dict) or not isinstance(run.get("steps"), list):
+            continue
+        steps = [s for s in run["steps"] if isinstance(s, dict)]
+        if run.get("status") not in {"active", "paused"} or not steps \
+                or any(s.get("status") not in {"done", "skipped"} for s in steps):
+            continue
+        closer = next((s for s in steps if s.get("id") == "close"), None) \
+            or max(reversed(steps), key=lambda s: str(s.get("finished_at") or ""))
+        where = path.parent.relative_to(Path(root).resolve()).as_posix()  # artifact_root is resolved inside the root
+        issue = run.get("issue")
+        label = f"{run.get('kind') or 'run'} {issue}" if issue else run.get("kind") or "run"
+        effects = (["its consents still count for the guard"] if run["status"] == "active" else []) \
+            + ([f"a new run of {issue} is refused"] if issue else [])
+        why = "set before 0.5.7 or skipped" if closer.get("id") == "close" else "set before 0.5.8"
+        results.append(("WARN", "finished run", f"{where} ({label}) is still {run['status']} although every step is done "
+                        f"or skipped: its {closer.get('id')} step should have closed it ({why}, it closed nothing)"
+                        + (f", so {' and '.join(effects)}" if effects else "") + "; when its work is over, close it: "
+                        f"python3 qa.py state status {path.parent.name} closed"))
+    return results
+
+
 def check_credentials(data: dict, runner=subprocess.run) -> list:
     suffixes = sorted({s for c in data.get("test_commands", []) for s in c.get("secrets", {}).values()}
                       | {p["keychain_service"] for p in data.get("provenance_sources", []) if p.get("keychain_service")})
@@ -367,13 +420,14 @@ def run(root: Path = ROOT, versions_only: bool = False) -> list:
     if versions_only:
         return results
     results += check_settings(root) + check_isolation(root) + check_parent_content(root) + check_workspace(root) + check_git_hooks(root)
-    results += check_dev_venv(root) + check_herdr()
+    results += check_dev_venv(root) + check_herdr() + check_finished_runs(root, data or defaults)
     if {"mobile-ios", "mobile-android"} & set(modules):
         results += check_mobile(modules)
         if data:
             results += check_devices(data, modules)
     if "proxy" in modules:
-        results += check_proxy()
+        from scripts.proxy_ctl import _mcp
+        results += check_proxy(HOME, mcp_factory=None if versions_only else _mcp)
     if data:
         results += check_credentials(data) + check_code_map(root) + check_core_drift(root)
     return results

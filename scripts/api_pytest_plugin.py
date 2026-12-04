@@ -6,9 +6,10 @@ Fixtures:
 - `captured`: the app's own requests to the API host since the UI step, from Proxyman, sanitized (secret headers,
   queries and JSON fields redacted): `captured("PATCH", "/v1/me/notifications")` returns a list of
   {method, path, status, started, request, response} with parsed JSON bodies, oldest first. Only the check's platform
-  (its `api.platform_headers`, plus the account's `token_match`) and, when a flow's bearer is readable, the account of
-  the borrowed token: two platforms running the same case in parallel never see each other's traffic. With no traffic
-  of the platform at all since the UI step the test is skipped, and api_run.py reports the check as BLOCKED.
+  (api_token.token_filter: its `api.platform_headers`, plus the account's `token_match` where it does not contradict
+  them) and, when a flow's bearer is readable, the account of the borrowed token: two platforms running the same case
+  in parallel never see each other's traffic. With no traffic of the platform at all since the UI step the test is
+  skipped, and api_run.py reports the check as BLOCKED.
 - `save_payload`: writes a sanitized JSON body to `payloads/real/<case>-<name>.json` in the run folder as evidence.
 
 The model writes the test (its assertion comes from the case's expected result and state check, rule 63); the runner

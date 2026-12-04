@@ -311,6 +311,12 @@
             "sandbox"
           ],
           "description": "Where /qa-publish-tests writes: the project (keychain qa-harness.<slug>.testomat) or a sandbox test project (qa-harness.<slug>.testomat-sandbox; decision 2026-12-02)"
+        },
+        "push_retry_pause_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300,
+          "description": "Pause before the one retry of a publication push that failed like a network or TLS error (0.5.10, default 20)"
         }
       }
     },
@@ -432,9 +438,10 @@
             "proxy_method": {
               "enum": [
                 "system",
-                "app_debug_menu"
+                "app_debug_menu",
+                "app_debug_menu+system"
               ],
-              "description": "How the device reaches Proxyman: the system or Wi-Fi proxy (brief section 10) or the application's own debug menu proxy setting, for frameworks that ignore the system proxy (decision 2026-11-30)."
+              "description": "How the device reaches Proxyman: the system or Wi-Fi proxy (brief section 10), the application's own debug menu proxy setting, for frameworks that ignore the system proxy (decision 2026-11-30), or both together, so native SDK traffic is captured next to the app's own (decision 2026-12-04, 0.5.10)."
             },
             "simulator": {
               "type": "object",
@@ -478,9 +485,10 @@
             "proxy_method": {
               "enum": [
                 "system",
-                "app_debug_menu"
+                "app_debug_menu",
+                "app_debug_menu+system"
               ],
-              "description": "How the device reaches Proxyman: the system or Wi-Fi proxy (brief section 10) or the application's own debug menu proxy setting, for frameworks that ignore the system proxy (decision 2026-11-30)."
+              "description": "How the device reaches Proxyman: the system or Wi-Fi proxy (brief section 10), the application's own debug menu proxy setting, for frameworks that ignore the system proxy (decision 2026-11-30), or both together, so native SDK traffic is captured next to the app's own (decision 2026-12-04, 0.5.10)."
             }
           }
         }
@@ -1192,6 +1200,10 @@
           "minimum": 0,
           "maximum": 200,
           "description": "Extra tool calls per test account switch in an agent batch (the switch and the switch back in cleanup); default 30"
+        },
+        "pane_messages": {
+          "type": "boolean",
+          "description": "The superagent may send an executor pane a message file (an answer to a waiting or blocked pane, a correction of a running one) through python3 qa.py herdr message (rule 54, 0.5.10)"
         }
       }
     },

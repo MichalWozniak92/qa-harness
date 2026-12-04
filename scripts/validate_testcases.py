@@ -10,7 +10,9 @@ run's pending entries) and the profile:
 - every accepted AC of the ticket has a case or an `uncovered_ac` entry with a reason;
 - the scenario limit holds, cut cases carry their risk (rule 56), IDs are unique, `depends_on` resolves;
 - an `update` case whose expected result differs from the project file without a registry change in this run
-  is flagged for the tester (rule 63), and new or updated cases have a draft file in the run;
+  is flagged for the tester (rule 63): a warning before the plan acceptance, which records the tester's decision
+  (`expected_changes_accepted`), an error after an acceptance without that record; registry changes of the run count
+  while pending and after the acceptance applied them; new or updated cases have a draft file in the run;
 - style warnings for the short checklist form (tester's decision 2026-12-04, calibration round 3): an expected
   result with states after earlier steps or longer than two short sentences, setup or preconditions with case IDs,
   document references or more than a short sentence, a technical identifier or value in the title, more than
@@ -85,7 +87,9 @@ def validate(run_dir: Path, root: Path = ROOT) -> dict:
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         errors.append(f"{dup}: duplicate case ID")
     risks = {r["id"] for r in plan.get("risks", [])}
-    pending_keys = {p.stem for p in (run_dir / "requirements-pending").glob("*.json")} if (run_dir / "requirements-pending").is_dir() else set()
+    pending_keys = registry_keys(run_dir)
+    accepted_changes = {e["id"] for e in plan.get("expected_changes_accepted") or []}
+    decided = []
     project_cases = testcase_files.load_all(root)
     covered = set()
     for case in cases:
@@ -130,12 +134,15 @@ def validate(run_dir: Path, root: Path = ROOT) -> dict:
             draft = run_dir / "testcases" / testcase_files.slug(case["suite"]) / f"{cid}.test.md"
             if not draft.is_file():
                 warnings.append(f"{cid}: no draft file {draft.relative_to(run_dir)}")
-        if case.get("origin") == "update" and cid in project_cases:
-            before = " ".join(project_cases[cid].get("expected", "").split())
-            after = " ".join(case.get("expected", "").split())
-            key = basis.rsplit("-AC", 1)[0] if "-AC" in basis else None
-            if before and before != after and key not in pending_keys:
-                errors.append(f"{cid}: expected result changed without a registry change in this run; the tester decides (rule 63)")
+        if cid in changed_expected(case, project_cases, pending_keys):
+            if cid in accepted_changes:
+                decided.append(cid)  # the tester accepted the changed expected result with the plan (rule 63, 0.5.10)
+            elif plan.get("status") == "accepted":
+                errors.append(f"{cid}: expected result changed without a registry change in this run and without the "
+                              "tester's decision; reopen the plan and accept it again (rule 63)")
+            else:
+                warnings.append(f"{cid}: expected result changed without a registry change in this run; show the change "
+                                "to the tester: accepting the plan records the decision (rule 63)")
     issue = run.get("issue")
     if issue:
         explained = {u["id"] for u in plan.get("uncovered_ac", [])}
@@ -154,7 +161,38 @@ def validate(run_dir: Path, root: Path = ROOT) -> dict:
         for hypothesis in charter.get("hypotheses", []):
             if not hypothesis.get("source", "").strip():
                 errors.append(f"{charter['id']}: hypothesis without a source")
-    return {"run": str(run_dir), "cases": len(cases), "errors": errors, "warnings": warnings, "passed": not errors}
+    return {"run": str(run_dir), "cases": len(cases), "errors": errors, "warnings": warnings, "passed": not errors,
+            "expected_changes_accepted": decided}
+
+
+def registry_keys(run_dir: Path) -> set[str]:
+    """Source keys whose registry documents this run changed: pending in `requirements-pending/` or already applied by
+    the plan acceptance (`requirements-pending/accepted/`); before 0.5.10 only the pending ones counted, so every update
+    was reported again after the acceptance."""
+    folder = Path(run_dir) / "requirements-pending"
+    if not folder.is_dir():
+        return set()
+    return {p.stem for p in folder.glob("*.json")} | {p.stem for p in (folder / "accepted").glob("*.json")}
+
+
+def changed_expected(case: dict, project_cases: dict, keys: set[str]) -> set[str]:
+    """{case ID} when an updated case's expected result differs from the project's case and the run changed no registry
+    document of its basis (rule 63); an empty set otherwise."""
+    cid = case["id"]
+    if case.get("origin") != "update" or cid not in project_cases:
+        return set()
+    before = " ".join(project_cases[cid].get("expected", "").split())
+    after = " ".join(case.get("expected", "").split())
+    basis = case.get("basis", "").strip()
+    key = basis.rsplit("-AC", 1)[0] if "-AC" in basis else None
+    return {cid} if before and before != after and key not in keys else set()
+
+
+def expected_changes(run_dir: Path, plan: dict, root: Path = ROOT) -> list[str]:
+    """Updated cases of the plan whose expected result changes without a registry change of the run (rule 63)."""
+    project_cases = testcase_files.load_all(root)
+    keys = registry_keys(run_dir)
+    return sorted(cid for case in plan.get("cases", []) for cid in changed_expected(case, project_cases, keys))
 
 
 def validate_file(path: Path) -> dict:

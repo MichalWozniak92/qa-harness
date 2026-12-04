@@ -43,7 +43,9 @@ expectation (rule 63).
    - Proxy `app_debug_menu`: open the app, open its debug menu as the order describes, read the proxy value shown,
      set the order's target, then `python3 qa.py device proxy-confirm <run> --platform <platform> --before "<seen>" --after "<target>"`.
      iOS `system`: set the iPhone's Wi-Fi proxy in Settings as the order says and confirm the same way. Android
-     `system` is already set by the superagent; `none` needs nothing.
+     `system` is already set by the superagent; `none` needs nothing. `app_debug_menu+system` is both: the debug menu
+     as above for the app's own traffic, and the system proxy for native SDKs (analytics, consent, messaging): on the
+     iPhone set its Wi-Fi proxy and confirm with `--channel system`; on Android the superagent's script set it already.
    - `python3 qa.py device boot-check <run> --platform <platform>` (gate 3), then open the session:
      Android `agent-device open <app_id> --platform android --serial <serial> --session <agent_device_session> --foreground`;
      iPhone `agent-device open <app_id> --platform ios --udid <serial> --session <agent_device_session> --foreground`;
@@ -85,6 +87,8 @@ expectation (rule 63).
    - **Assertion.** Check the expected result in the accessibility tree (`agent-device snapshot -i`, `wait text`, `is`).
      For PASS also `python3 qa.py device tree <run> --platform <platform> --case <id> --label pass` and
      `python3 qa.py device shot ... --label pass`; both go into evidence (gate 27: `validate_evidence.py` checks capture time, platform and asserted text before the Verifier).
+     A text the expected result says is absent ("no dialog 'X' appears") must not be in any tree you cite: check it with
+     `wait absent` and cite the tree of the end state, not an earlier one that still shows it.
    - **State check (`ui+state`, rule 59).** Right after the UI step the order names, run `python3 qa.py api check <run>
      --case <id> --platform <platform> --ui-step-at <the case's start time>`: the runner gives the observation, not you
      (the captured requests it reads start at that time). PASS: add the printed JUnit and
@@ -93,11 +97,19 @@ expectation (rule 63).
    - **Failure.** Before FAIL repeat the case once from a clean starting state, same device and data. Both attempts go
      into `attempts[]` (`retry: true` on the second). PASS on the retry stays FAIL with "non-reproducible, 1 of 2
      attempts" in `observed` (brief section 8).
+   - **Fresh install.** When the order's Permissions allow it and the case's setup or preconditions ask for a fresh
+     install: `python3 qa.py device fresh-install <run> --platform <platform>` right before the case (`references/android.md`,
+     `references/ios.md`), never otherwise and never to make a case pass.
+   - **Proxyman rule.** A case whose setup names a Proxyman rule of the run (`qa-<run_id>-<scenario>`, listed in the
+     order): the superagent created it; switch it on or off only where the steps say so with `python3 qa.py proxy rule
+     on|off <run> --scenario <scenario> --by <your role>`, never through Proxyman itself. After the case, `python3 qa.py
+     proxy rule proof <run> --scenario <scenario> --case <id> --platform <platform> --start <start> --end <end>` and add
+     the printed `proxy/...-rule-proof.json` to the evidence (gate 6).
    - **Setup you cannot do.** Before step 1 check that every setup item of the case is done or doable by you: a
      Proxyman rule, an API call, a network condition or a second device that the order does not say is prepared is
-     not doable. Such a case is BLOCKED with `attempts: []` and what unblocks it; never execute it without its setup,
-     because the result would not test the case (first demo: an HTTP 500 case ran without its rule and reported a
-     false FAIL).
+     not doable. Such a case is BLOCKED with `attempts: []` and what unblocks it (you may leave `executed_by` out of a
+     case you never started); never execute it without its setup, because the result would not test the case (first
+     demo: an HTTP 500 case ran without its rule and reported a false FAIL).
    - **Blocked.** Try alternatives first (other path, existing data, reversible setup); then BLOCKED with the attempts
      and what unblocks it (rule 10). Unclear or contradictory expected result: INCONCLUSIVE `clarification_needed`.
    - **Mocked responses.** When a Proxyman rule or mock answered the case's requests, set `data_mode: "Mocked FE"` on
@@ -134,9 +146,12 @@ expectation (rule 63).
    line (output format).
 
 ## Exclusions
-No Jira, testomat.io or Postman. No other device than the order's. No app reinstall, reset or data clearing; a
-sign-out only to switch the test account (step 2). No other mailbox message or app than the step 2 code. No OS settings except through `python3 qa.py device ...` (rule 14). No raw `adb` or `maestro` (the guard refuses
-them). Never read step screenshots, recordings or raw logs; when you must look at an image, `python3 qa.py image prep
+No Jira, testomat.io or Postman. No other device than the order's. No app reinstall, reset or data clearing except
+`python3 qa.py device fresh-install` when the order's Permissions allow it (the tester's consent, rule 14); a sign-out
+only to switch the test account (step 2). No other mailbox message or app than the step 2 code and, during a fresh
+install on the iPhone, the TestFlight app (`references/agent-device.md`). No OS settings except through
+`python3 qa.py device ...` (rule 14). No Proxyman changes except `python3 qa.py proxy rule on|off` of a rule the order
+names. No raw `adb` or `maestro` (the guard refuses them). Never read step screenshots, recordings or raw logs; when you must look at an image, `python3 qa.py image prep
 <run> <file> [--crop x,y,w,h]` and read the file in `prepped/`. No edits of `run.json`, `plan.json` or
 `run-results.json`. No new expectations.
 
@@ -174,6 +189,10 @@ Reply line: `<batch_id>: <n> PASS, <n> FAIL, <n> BLOCKED, <n> other; result: <re
 - Login, MFA, permission or consent prompts that need a human: stop there; the pane shows `blocked` and the tester
   answers in the pane. Try a normal login once, never more (rule 9). A one-time code from the test mailbox on the
   device is part of a normal login; any other MFA is typed by the tester.
+- A message from the superagent arrives as one line `Read <run>/orders/<role>-msg-<n>.md: ...` (only when the project
+  allows pane messages, rule 54). Read that file: it answers the question you stopped at or corrects the running batch,
+  and it counts as part of your order. Finish the current step first, then follow it; when it contradicts the order's
+  expected results, the order wins (rule 63) and you say so in `observed`.
 - Debugging: one hypothesis at a time; after two false leads write what you know in `observed` and move on (rule 23).
 - A FLAG_SECURE screen gives black captures: a platform limit, not an app failure (`references/android.md`).
 - Another executor works on the other platform at the same time with the same case IDs; you never touch its device
