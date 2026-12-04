@@ -3,7 +3,9 @@
 `judge()` sends one rubric from evals/rubrics/<name>.md and one artifact through an isolated `claude -p`
 (prompts/judge.md plus the rubric as the system prompt, the artifact as data, config/judge.schema.json,
 no tools, no session). A score counts only when its criterion is in the rubric, is scored exactly once and
-its quote occurs verbatim (whitespace-normalised) in the artifact; rejected scores come back as errors.
+its quote occurs verbatim (whitespace-normalised) in the artifact; rejected scores come back as errors. A rubric
+whose JSON block names `"view": "published-case"` judges the published view of a case file (what testomat.io
+shows), and the quotes are checked against that view.
 
 Calibration: before a rubric counts in gate 26 the tester scores at least 10 artifacts in a sheet
 (`sheet`, saved as evals/rubrics/calibration/<rubric>.json), the judge scores the same items and
@@ -31,7 +33,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts import claude_print  # noqa: E402
+from scripts import claude_print, testcase_files  # noqa: E402
 from scripts.common import ROOT, HarnessError, is_relative_to, iso, now_utc, read_json, write_json_atomic  # noqa: E402
 from scripts.jsonschema_lite import validate  # noqa: E402
 
@@ -50,6 +52,7 @@ CALL_CAP_USD = 0.5
 MIN_CALL_USD = 0.01
 SCALE = (1, 2, 3, 4, 5)
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+VIEWS = {"published-case": testcase_files.public_text}
 
 
 def normalise(text: str) -> str:
@@ -92,7 +95,17 @@ def load_rubric(root: Path, name: str) -> dict:
     ids = [c["id"] for c in criteria]
     if len(set(ids)) != len(ids):
         raise HarnessError(f"{RUBRICS}/{name}.md: duplicate criterion ids")
-    return {"name": name, "text": text, "criteria": [{"id": c["id"], "name": c["name"]} for c in criteria]}
+    view = meta.get("view")
+    if view is not None and view not in VIEWS:
+        raise HarnessError(f"{RUBRICS}/{name}.md: unknown view {view!r} (known: {', '.join(sorted(VIEWS))})")
+    return {"name": name, "text": text, "criteria": [{"id": c["id"], "name": c["name"]} for c in criteria], "view": view}
+
+
+def artifact_view(spec: dict, artifact_text: str) -> str:
+    """The text the judge sees: a rubric with `"view": "published-case"` judges a case file as testomat.io shows it
+    (title, Basis, Automation, Setup, Preconditions, Data, steps, expected result; tester's decision 2026-12-04)."""
+    view = VIEWS.get(spec.get("view")) if isinstance(spec, dict) else None
+    return view(artifact_text) if view else str(artifact_text)
 
 
 @dataclass
@@ -158,6 +171,7 @@ def judge(root: Path, rubric, artifact_text: str, runner=None, model: str = DEFA
     spec = rubric if isinstance(rubric, dict) else load_rubric(root, rubric)
     if not str(artifact_text).strip():
         raise HarnessError("The artifact to judge is empty")
+    artifact_text = artifact_view(spec, artifact_text)
     body = str(artifact_text).replace("</artifact>", "<\\/artifact>")
     kwargs = {"runner": runner} if runner else {}
     result = claude_print.run(model, system_prompt(root, spec), f"<artifact>\n{body}\n</artifact>\n",

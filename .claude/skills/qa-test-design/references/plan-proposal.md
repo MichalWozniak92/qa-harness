@@ -23,7 +23,8 @@ check against `base_revision`, then `plan.json` with status `proposed`), and the
 `classification`, `platforms`, `executor`, `assertion_scope`, `automation`, `origin`, `steps`, `expected`.
 Optional: `group`, `type`, `coverage_item`, `labels`, `state_check`, `automation_ref`, `continuation_step`
 (both required for `automation: partial`), `regression_candidate`, `automation_candidate`, `batch`,
-`depends_on`, `assumption`, `setup`, `preconditions`, `data`, `computed_from`, `estimate_minutes`.
+`depends_on`, `assumption`, `setup`, `preconditions`, `data`, `execution_notes`, `any_of`, `computed_from`,
+`estimate_minutes`; plan-level `execution_order` lists the cases that continue each other's end state.
 `basis` never matches `file.ext:line` (rule 58). Set `coverage_item` and `estimate_minutes` on every case
 even though the schema allows leaving them out: gate 14 and rule 16 need them.
 
@@ -51,7 +52,7 @@ even though the schema allows leaving them out: gate 14 and rule 16 need them.
     "cases": [
       {
         "id": "L-3f9a1c",
-        "title": "Cart: valid 10% code lowers the total of 3 items",
+        "title": "Cart: a valid discount code lowers the total",
         "suite": "checkout",
         "priority": "P0",
         "group": "main",
@@ -71,22 +72,22 @@ even though the schema allows leaving them out: gate 14 and rule 16 need them.
         "automation_candidate": false,
         "batch": 1,
         "assumption": false,
-        "setup": "Cart of buyer.alpha@example.com with 3 x Mug (9.99 EUR) open",
-        "preconditions": "Flag new_checkout on",
-        "execution_notes": "API: create the cart (POST /carts for the account), then open deep link shop://cart",
+        "setup": "Signed in as buyer.alpha@example.com, cart with 3 x Mug (9.99 EUR) open",
+        "preconditions": "New checkout on",
+        "execution_notes": "API: create the cart (POST /carts for the account), then open deep link shop://cart; flag new_checkout on in the debug menu",
         "data": "Code SAVE10 from generator discount-codes, seed 4711",
         "steps": [
           "Tap the discount code field",
           "Type SAVE10",
-          "Tap Apply"
+          "Tap 'Apply'"
         ],
-        "expected": "The total shows 26.97 EUR (computed from SHOP-12-AC1) and the line 'Discount SAVE10 -3.00 EUR' is visible",
+        "expected": "The total shows 26.97 EUR (computed from SHOP-12-AC1) with the line 'Discount SAVE10 -3.00 EUR'.",
         "computed_from": "SHOP-12-AC1",
         "estimate_minutes": 6
       }
     ],
     "cut_cases": [
-      {"id": "L-77aa01", "title": "Cart: 12-character code is accepted", "risk": "Codes at the length limit may be refused; boundary untested",
+      {"id": "L-77aa01", "title": "Cart: a code at the length limit is accepted", "risk": "Codes at the length limit may be refused; boundary untested",
        "area": "checkout", "ac": "SHOP-12-AC3", "weight": "low"}
     ],
     "charters": [
@@ -108,7 +109,11 @@ Notes on the example:
 
 - 26.97 is not typed by hand: `python3 qa.py design computed --registry requirements/SHOP-12.json --id SHOP-12-AC1`
   returned it from the rule `round_money(price * qty * (1 - discount_pct / 100))`.
-- The setup reaches the cart by API and deep link (rule 49); the UI steps start where the tested path starts.
+- The setup is the start state in a short sentence; how the executor reaches it (API cart, deep link, flag) is in
+  `execution_notes` (rule 49), which never reach testomat.io. The UI steps start where the tested path starts.
+- The title names the behaviour without values; the expected result is the end state in one sentence.
+- The case file and testomat.io carry the same title, Basis, Automation, Setup, Preconditions, Data, steps and
+  expected result; the other fields stay with the harness (tester's decision 2026-12-04).
 - The case changes state, so it is `ui+state` and the state check is done by the API executor (rule 59).
 - The cut case keeps its remaining risk; the report puts it under "Open risks" (rules 21 and 56).
 - Every hypothesis names a source; a hypothesis without one is dropped (rule 27).

@@ -12,7 +12,14 @@ ledger and the automation index; the testomat.io ID lives only in `testcases/id-
     tags: regression, smoke
     -->
     ## <Title>
-    ...metadata lines, steps, expected result, Pass/Fail...
+    ...metadata lines, steps, expected result...
+
+The file keeps every field the harness needs (technique, coverage item, state check, executor and the rest).
+testomat.io and the test-case rubric see the published view (`public_text`): the title, the fields Basis,
+Automation, Setup, Preconditions and Data, the steps and the expected result (tester's decision 2026-12-04,
+calibration round 3). An assumption-based case says so in its published Basis. Files written before 0.5.9
+end with a generic `**Pass:** ... **Fail:** ...` line; the published view drops it and new files no longer
+carry it.
 """
 from __future__ import annotations
 
@@ -36,6 +43,9 @@ FIELDS = [("group", "Group"), ("type", "Type"), ("technique", "Technique"), ("ba
           ("automation_ref", "Automation ref"), ("setup", "Setup"), ("preconditions", "Preconditions"), ("data", "Data"),
           ("computed_from", "Computed from"), ("assumption", "ASSUMPTION")]
 LABEL_TO_KEY = {label.lower(): key for key, label in FIELDS}
+PUBLIC_FIELDS = ("basis", "automation", "setup", "preconditions", "data")
+PASS_LINE = re.compile(r"^\*\*Pass:\*\*")
+ASSUMPTION_NOTE = " (assumption, not confirmed yet)"
 
 
 def new_id(suite: str, title: str, taken: set[str] | None = None) -> str:
@@ -67,10 +77,32 @@ def render(case: dict) -> str:
         lines.append(f"- **{label}:** {', '.join(value) if isinstance(value, list) else value}")
     lines += ["", "### Steps", ""]
     lines += [f"{n}. {step}" for n, step in enumerate(case["steps"], 1)]
-    lines += ["", "### Expected result", "", case["expected"], "",
-              f"**Pass:** {case.get('pass_criterion') or 'the expected result is observed exactly'}. "
-              f"**Fail:** {case.get('fail_criterion') or 'anything else'}.", ""]
+    lines += ["", "### Expected result", "", case["expected"], ""]
     return "\n".join(lines)
+
+
+def public_text(text: str) -> str:
+    """The published view of one case file (testomat.io, rubric judge): harness-only field lines and the
+    generic Pass/Fail line removed, the Basis marked when the case rests on an assumption. Anything else in
+    the file (headings, tags, steps, expected result, tables) stays as written."""
+    lines = str(text).splitlines()
+    assumption = any((m := FIELD.match(line.strip())) and m.group("label").lower() == "assumption" for line in lines)
+    out: list[str] = []
+    for line in lines:
+        match = FIELD.match(line.strip())
+        key = LABEL_TO_KEY.get(match.group("label").lower()) if match else None
+        if key and key not in PUBLIC_FIELDS:
+            continue
+        if key == "basis" and assumption and "assumption" not in line.lower():
+            line = line.rstrip() + ASSUMPTION_NOTE
+        if PASS_LINE.match(line.strip()):
+            continue
+        if not line.strip() and out and not out[-1].strip():
+            continue
+        out.append(line)
+    while out and not out[-1].strip():
+        out.pop()
+    return "\n".join(out) + "\n"
 
 
 def parse(text: str, case_id: str | None = None) -> dict:

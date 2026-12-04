@@ -4,6 +4,28 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.5.9 (2026-12-04, rubric calibration round 3: cases as short checklist entries)
+
+- Case form: a short regression checklist entry (tester's notes on the round 3 sheet). Plain titles without values
+  or code identifiers; setup and preconditions a short phrase each, without case IDs or document references (the
+  order of cases goes into `depends_on` and `execution_order`); a few steps, a navigation path as one step, every
+  step saying where to act (path from the code map or app knowledge, otherwise an ASSUMPTION with a question);
+  the expected result is only the end state in one or two sentences with its visible value, plus one plain
+  sentence on where the tester sees a state the screen does not show; devices A and B; `any_of` only for options
+  of one control group on one screen. qa-test-design, `case-format.md` and `plan-proposal.md` follow it.
+- No Pass/Fail line in case files any more (`testcase_files.render`); files written before still parse.
+- testomat.io receives the published view of a case (`testcase_files.public_text`): title, tags, Basis,
+  Automation, Setup, Preconditions, Data, steps and expected result; an assumption-based case says so after its
+  Basis. The other fields stay in the case file and the plan for the harness.
+- The test-case rubric judges the published view (`"view": "published-case"` in a rubric's JSON block; quotes are
+  checked against the view) and its levels follow the checklist form (one end state, code identifiers, references
+  in setup, devices by role, vague results such as "saved correctly", invisible states).
+- `qa.py validate testcases` warns (never fails) on the checklist form: states after earlier steps, long expected
+  results, case IDs or document references in setup and preconditions, code identifiers or values in titles, more
+  than six steps.
+- Carried from the first deployment unchanged: the execution queue follows the plan's `execution_order` inside a
+  batch; `qa.py device fresh-install` resets the app with the tester's consent (rule 14 amended).
+
 ## 0.5.8 (2026-12-03, after build step 5: harness gaps from real tickets)
 
 - Runs of a kind without a close step (discovery, review, static) close when every step is done or skipped, so their

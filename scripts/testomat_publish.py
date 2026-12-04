@@ -7,7 +7,8 @@ Only after the tester accepted the change list (`qa.py state consent <run> --act
    the project's own keychain entry `qa-harness.<slug>.testomat-sandbox`, decision 2026-12-02);
 2. a fresh pull of the target is compared with the baseline pulled at task start; a case changed upstream in the
    meantime is held back and shown to the tester with both versions, never overwritten (gate 20);
-3. the accepted drafts are written into a temporary folder named after the root suite and pushed with
+3. the published view of the accepted drafts (`testcase_files.public_text`: Basis, Automation, Setup, Preconditions,
+   Data, steps, expected result) is written into a temporary folder named after the root suite and pushed with
    `check-tests push --update-ids` (the step 2 check: the folder becomes the root suite, IDs are written back);
 4. a verifying read pulls the target again and checks every pushed ID and title;
 5. the IDs go to `testcases/id-map.json` and the drafts to the project's `testcases/` (project target only; a sandbox
@@ -25,7 +26,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from scripts import profile as profile_mod, state, testomat
+from scripts import profile as profile_mod, state, testcase_files, testomat
 from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic, write_text_atomic
 
 CONSENT = "testomatio-publish"
@@ -63,7 +64,9 @@ def build_push_folder(run_dir: Path, items: list[dict], root_suite: str) -> tupl
     order: dict[str, list[str]] = {}
     texts: dict[str, list[str]] = {}
     for item in items:
-        draft = (Path(run_dir) / item["draft"]).read_text(encoding="utf-8")
+        # testomat.io gets the published view: Basis, Automation, Setup, Preconditions, Data, steps and the
+        # expected result; the harness fields stay in the project's case file (tester, 2026-12-04)
+        draft = testcase_files.public_text((Path(run_dir) / item["draft"]).read_text(encoding="utf-8"))
         # check-tests push takes only **/*.test.md without --files (step 5 demo: a .md file pushed nothing, exit 0)
         name = re.sub(r"[^a-z0-9]+", "-", item["suite"].lower()).strip("-") + ".test.md"
         if name not in texts:

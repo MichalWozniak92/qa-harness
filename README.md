@@ -138,7 +138,7 @@ flowchart TB
 | `docs/harness/decision-log.md` | Template decisions and build checks; `docs/decision-log.md` holds the project's own decisions. |
 | `docs/` (project) | Profile, process map, data rules, roles matrix, code map, capabilities, `source/` (ingested materials), `test-plan/`, `app-knowledge.json` and its view `app-knowledge.md` (facts about using the app you accepted, per area; only `qa.py knowledge` writes them). |
 | `requirements/` (project) | Requirements registry, the test oracle, one JSON per ticket or document. |
-| `testcases/` (project) | Cases in check-tests Markdown, one file per case named by its local ID `L-<hex>`. |
+| `testcases/` (project) | Cases in check-tests Markdown, one file per case named by its local ID `L-<hex>`, written as short checklist entries. testomat.io receives their published view (title, Basis, Automation, Setup, Preconditions, Data, steps, expected result); the other fields (technique, coverage item, state check, executor and the rest) stay with the harness. |
 | `evals/golden/` (project) | Golden tickets: sources from before the first QA finding and `expected.json` (drafted by the harness, corrected by the tester). |
 | `runs/` (ignored) | Private run folders (0700): orders, results, proposals, sources, evidence, state. |
 | `.local/` (ignored) | Client data and credentials: the SQLite database, review sheets, browser profile. Roles cannot read it. |
@@ -394,7 +394,7 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
    `automation/index.json`), `regression-delta.md` and the automation candidates; you decide each candidate
    (`python3 qa.py maintenance candidate <run> <case> accepted|rejected|deferred --by <you>`) and accept the change list
    (`python3 qa.py state consent <run> --action testomatio-publish --scope all|L-x,...`); `/qa-publish-tests` pulls the
-   target again, holds back cases changed upstream since the task started, pushes the rest with check-tests, reads
+   target again, holds back cases changed upstream since the task started, pushes the published view of the rest with check-tests, reads
    them back and writes the IDs to `testcases/id-map.json` (gate 20); `python3 qa.py maintenance check <run>` (gate 19).
    With `testomatio.publish_target: sandbox` the publication goes to a test project (keychain entry
    `qa-harness.<project_slug>.testomat-sandbox`) and `python3 qa.py testomat delete-sandbox --run <run>` removes it.

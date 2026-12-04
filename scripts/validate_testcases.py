@@ -10,7 +10,11 @@ run's pending entries) and the profile:
 - every accepted AC of the ticket has a case or an `uncovered_ac` entry with a reason;
 - the scenario limit holds, cut cases carry their risk (rule 56), IDs are unique, `depends_on` resolves;
 - an `update` case whose expected result differs from the project file without a registry change in this run
-  is flagged for the tester (rule 63), and new or updated cases have a draft file in the run.
+  is flagged for the tester (rule 63), and new or updated cases have a draft file in the run;
+- style warnings for the short checklist form (tester's decision 2026-12-04, calibration round 3): an expected
+  result with states after earlier steps or longer than two short sentences, setup or preconditions with case IDs,
+  document references or more than a short sentence, a technical identifier or value in the title, more than
+  six steps.
 """
 from __future__ import annotations
 
@@ -29,6 +33,35 @@ from scripts.common import ROOT, HarnessError, read_json
 REQ_ID = re.compile(r"^([A-Z][A-Z0-9_]*-[1-9][0-9]*-AC[1-9][0-9]*|[A-Z0-9][A-Z0-9_-]*-R[1-9][0-9]*)$")
 CODE_REF = re.compile(r"[\w/.-]+\.[A-Za-z]{1,6}:\d+")
 COMPUTED = re.compile(r"computed from\s+([A-Z0-9][A-Z0-9_-]*-(?:AC|R)\d+)", re.I)
+AFTER_STEP = re.compile(r"\bafter steps? \d", re.I)
+START_REFS = re.compile(r"\bL-[0-9a-f]{6,12}\b|app-knowledge|code[- ]map|\bK-\d+\b|\bquestion [A-Z]*-?[A-Z]?\d", re.I)
+TECHNICAL = re.compile(r"\b[a-z]+_[a-z0-9_]+\b|=|\b[A-Z]+\s+/\S+|/v\d+/")
+MAX_START_CHARS = 160
+MAX_EXPECTED_CHARS = 300
+MAX_STEPS = 6
+
+
+def style_warnings(case: dict, label: str) -> list[str]:
+    """Short checklist form of a case (tester's decision 2026-12-04): warnings, never errors."""
+    found = []
+    expected = str(case.get("expected") or "")
+    if AFTER_STEP.search(expected):
+        found.append(f"{label}: the expected result describes only the state after the last step; a state after an "
+                     "earlier step is a case of its own")
+    if len(expected) > MAX_EXPECTED_CHARS:
+        found.append(f"{label}: expected result of {len(expected)} characters; one or two short sentences of the end state")
+    for key in ("setup", "preconditions"):
+        value = str(case.get(key) or "")
+        if START_REFS.search(value):
+            found.append(f"{label}: {key} refers to another case or a document; describe the start state, and put the "
+                         "order of cases into depends_on or execution_order and executor details into execution_notes")
+        elif len(value) > MAX_START_CHARS:
+            found.append(f"{label}: {key} of {len(value)} characters; a short phrase or sentence")
+    if TECHNICAL.search(str(case.get("title") or "")):
+        found.append(f"{label}: the title holds a technical identifier or a value; name the behaviour as a user sees it")
+    if len(case.get("steps") or []) > MAX_STEPS:
+        found.append(f"{label}: {len(case['steps'])} steps; a checklist case has a few, with a navigation path as one step")
+    return found
 
 
 def _requirements(root: Path, run_dir: Path) -> dict[str, dict]:
@@ -93,6 +126,7 @@ def validate(run_dir: Path, root: Path = ROOT) -> dict:
             if dep not in ids:
                 errors.append(f"{cid}: depends_on {dep} is not in the plan")
         if case.get("origin") in {"new", "update"}:
+            warnings += style_warnings(case, cid)
             draft = run_dir / "testcases" / testcase_files.slug(case["suite"]) / f"{cid}.test.md"
             if not draft.is_file():
                 warnings.append(f"{cid}: no draft file {draft.relative_to(run_dir)}")
@@ -137,8 +171,6 @@ def validate_file(path: Path) -> dict:
         errors.append(f"{path.name}: no numbered steps under '### Steps'")
     if not case["expected"]:
         errors.append(f"{path.name}: no '### Expected result'")
-    if "**Pass:**" not in path.read_text(encoding="utf-8"):
-        errors.append(f"{path.name}: no explicit '**Pass:** ... **Fail:** ...' line")
     if not case.get("technique"):
         errors.append(f"{path.name}: no technique (rule 32)")
     basis = case.get("basis", "")
@@ -146,7 +178,7 @@ def validate_file(path: Path) -> dict:
         errors.append(f"{path.name}: no basis (rule 58)")
     elif CODE_REF.search(basis):
         errors.append(f"{path.name}: basis {basis!r} is a code reference; code is never the oracle (rule 58)")
-    return {"run": str(path), "cases": 1, "errors": errors, "warnings": [], "passed": not errors}
+    return {"run": str(path), "cases": 1, "errors": errors, "warnings": style_warnings(case, path.name), "passed": not errors}
 
 
 def main(argv: list[str] | None = None) -> int:

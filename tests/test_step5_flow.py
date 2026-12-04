@@ -358,6 +358,12 @@ def test_publish_needs_acceptance_holds_back_conflicts_and_reads_back(exec_run, 
     run = state.load(exec_run, "run.json", deployed)
     assert run["external_writes"][-1]["status"] == "verified"
     assert any((deployed / "testcases").rglob("L-aaaa01.test.md"))
+    # 0.5.9: testomat.io gets the published view; the project's case file keeps the harness fields
+    pushed = "\n".join(fake.pushed.values())
+    assert "**Basis:**" in pushed and "**Technique:**" not in pushed and "**Executor:**" not in pushed
+    assert "**Pass:**" not in pushed and "### Steps" in pushed
+    project_file = next((deployed / "testcases").rglob("L-aaaa01.test.md")).read_text()
+    assert "**Technique:**" in project_file and "**Executor:**" in project_file
 
 
 def test_a_push_that_creates_nothing_promotes_nothing(exec_run, deployed, monkeypatch):

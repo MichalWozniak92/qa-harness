@@ -115,21 +115,37 @@ cases by priority and origin, estimate against the time box, cut cases, ASSUMPTI
 - Missing information is an ASSUMPTION (case flag `assumption: true`) plus a closed question to the
   addressee in `docs/process-map.md`, added to `clarification-questions.md` under "From the Planner"
   (rules 11 and 19).
-- Steps hold one action each with data written out; every case ends with an explicit Pass and Fail line.
-- One case per behaviour. When every option of a group behaves the same (each toggle saves its new state, each
+- Cases read like a short regression checklist (tester's decision 2026-12-04, calibration round 3; the form is
+  in `references/case-format.md`): a plain title without values or technical names; setup and preconditions a
+  short phrase or sentence each with no case IDs or document references; a few steps, one action each, a
+  navigation path as one step with the app's labels; an expected result of one or two sentences that describes
+  only the state after the last step, with its visible value; no Pass and Fail line. testomat.io receives only
+  the title, Basis, Automation, Setup, Preconditions, Data, steps and expected result; the other fields serve the
+  harness.
+- One case per behaviour, one trigger and one end state. A state after an earlier step that matters is a case of
+  its own; a different trigger is a different case (signing out and in vs leaving and reopening the screen).
+  When every option of one control group on one screen behaves the same (each toggle saves its new state, each
   toggle fails offline the same way), the steps say "any toggle in the Notifications section" and `any_of`
-  lists the options; each run's order picks one at random. A separate case may change all options together; a
-  variants table only when each option has its own expected value. A different trigger is a different case
-  (signing out and in vs leaving and reopening the screen). A case may name several AC in its basis (tester,
+  lists the options; each run's order picks one at random. Different features are never one `any_of` group,
+  even when one requirement names them together. A separate case may change all options together; a variants
+  table only when each option has its own expected value. A case may name several AC in its basis (tester,
   steps 2 and 5).
-- Short for the tester (step 5 calibration): the title names the behaviour, never values or states; setup and
-  preconditions in at most two short sentences each (named account, start values, start screen), executor
-  details in `execution_notes`; the expected result in one to three short sentences with exact values.
+- Every step says where to act. The path to a feature or screen is in the step ("Profile → Order history"), taken
+  from the code map or app knowledge; `execution_notes` hold only how the executor prepares (API, debug menu,
+  proxy, which phone is device A). When no source shows the path, the case is an ASSUMPTION with a question;
+  never guess an entry point.
 - Steps are actions only: an expected observation is the expected result, a restore of the start state belongs
   to the cleanup, and a wait needs a duration from a requirement or a visible condition ("until the toggles
   show values"), never an invented one. Check a starting state against the code map before using it: an entry
   point that needs the network (Settings on the Account tab) is opened before the network goes off, and an
   error screen that the earlier tab already loaded data for cannot appear.
+- Two devices are device A and device B unless the case is about a platform; a case for one platform says so in
+  its preconditions ("Android only").
+- A behaviour the screen does not show (data sent, a value stored on the server) gets one plain sentence in the
+  expected result on where the tester sees it (a debug menu log line, a request in the proxy, the other device);
+  the script or API check is the `state_check`.
+- Cases that continue each other's end state are ordered with `depends_on` and `execution_order`; their setup
+  describes the start state itself, never "end of L-...".
 - A changed expected result of an existing case without a registry change is marked for the tester's
   decision in the summary (rule 63).
 - Accounts by full identifier from the test account registry, never passwords.
@@ -137,15 +153,17 @@ cases by priority and origin, estimate against the time box, cut cases, ASSUMPTI
 
 ## Example of a good result
 
-Case `L-3f9a1c` "Cart: valid 10% code lowers the total of 3 items": P0, technique equivalence
-partitioning, basis SHOP-12-AC1, coverage item "valid code class", setup by API cart plus deep link
-`shop://cart`, expected "Total shows 26.97 EUR (computed from SHOP-12-AC1)", `ui+state` with "exactly one
-discount line, total 26.97 EUR via GET /cart", estimate 6 min, automation none, regression candidate.
+Case `L-3f9a1c` "Cart: a valid discount code lowers the total": P0, technique equivalence partitioning, basis
+SHOP-12-AC1, coverage item "valid code class", setup "Signed in as buyer.alpha@example.com, cart with 3 x Mug
+(9.99 EUR) open" (the API cart and deep link `shop://cart` in `execution_notes`), three steps, expected "The total
+shows 26.97 EUR (computed from SHOP-12-AC1) with the line 'Discount SAVE10 -3.00 EUR'.", `ui+state` with "exactly
+one discount line, total 26.97 EUR via GET /cart", estimate 6 min, automation none, regression candidate.
 
 ## For the tester
 
 Check the AC coverage (every AC has a case or a reason), open two expected results and find them in the
-registry, check that each `ui+state` case says what is checked and by whom, and read the cut list with its
-risks before accepting. Hallucination signs: a requirement ID that is not in the registry, an expected
+registry, check that each `ui+state` case says what is checked and by whom, read two cases as a tester who never saw the
+ticket would (could you run them from testomat.io without asking?), and read the cut list with its risks before
+accepting. Hallucination signs: a requirement ID that is not in the registry, an expected
 value without "computed from" that you cannot find in a requirement, a risk or hypothesis without a source,
 a deep link or debug menu entry missing from the code map, an estimate without a basis.

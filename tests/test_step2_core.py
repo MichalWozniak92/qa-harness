@@ -244,9 +244,10 @@ def test_gate14_coverage_assumption_and_expected_change(run_dir, deployed, capsy
     case_file = testcase_files.write_case(run_dir, payload["cases"][1])
     assert validate_testcases.main([str(case_file), "--json"]) == 0
     broken = case_file.parent / "L-eeeeee.test.md"
-    broken.write_text(case_file.read_text().replace("- **Basis:** QAT-123-AC3", "- **Basis:** lib/a.dart:3").replace("**Pass:**", "x"))
+    broken.write_text(case_file.read_text().replace("- **Basis:** QAT-123-AC3", "- **Basis:** lib/a.dart:3"))
     file_errors = validate_testcases.validate_file(broken)["errors"]
-    assert any("code reference" in e for e in file_errors) and any("Pass:" in e for e in file_errors)
+    # 0.5.9: no Pass/Fail line any more (tester's decision 2026-12-04), so its absence is no error
+    assert any("code reference" in e for e in file_errors) and not any("Pass:" in e for e in file_errors)
     proc = subprocess.run([sys.executable, str(deployed / "scripts/validate_testcases.py"), str(case_file)], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr  # runs directly from the post-write hook
 

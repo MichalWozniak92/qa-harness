@@ -23,6 +23,8 @@ acceptance of the change list in `run.json` (rule 6, gate 20), and every write i
 
 The accepted cases in testomat.io, read back and verified; their IDs in `testcases/id-map.json` and the drafts in the
 project's `testcases/` (project target), or in `testomat-sandbox-ids.json` of the run (sandbox target).
+testomat.io gets each case's published view (title, Basis, Automation, Setup, Preconditions, Data, steps, expected
+result; decision 2026-12-04); the project's case file keeps the harness fields.
 
 ## Sources
 
