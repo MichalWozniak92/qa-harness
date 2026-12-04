@@ -8,7 +8,9 @@ needs the tester's consent (`--allow-major`).
 
 - qa-exec-mobile follows the fresh install by script (rule 14, 0.5.9): exclusions, the Android reference, a TestFlight
   exception in the agent-device reference, and on the iPhone the session opened again after the restart (a locked phone
-  is BLOCKED for the tester, then `--resume`). The order's permissions name the reinstall only with the consent.
+  is BLOCKED for the tester, then `--resume`). The order's permissions name the reinstall only with the consent. The
+  iPhone's Wi-Fi proxy is the one OS setting the executor changes in the Settings app when the order's Proxy line says so
+  (the 0.5.10 demo: the iOS executor read "no OS settings" in the exclusions and left it unset).
 - Proxy on every tested phone: `proxy_method: app_debug_menu+system` sets the debug menu proxy and the system proxy
   together (Android's system proxy by script, the iPhone's Wi-Fi proxy by the executor with `--channel system`), records
   and restores both; the collector exports flows when only the system proxy covers a case. `device proxy-confirm --by

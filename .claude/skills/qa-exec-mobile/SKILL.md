@@ -150,7 +150,9 @@ No Jira, testomat.io or Postman. No other device than the order's. No app reinst
 `python3 qa.py device fresh-install` when the order's Permissions allow it (the tester's consent, rule 14); a sign-out
 only to switch the test account (step 2). No other mailbox message or app than the step 2 code and, during a fresh
 install on the iPhone, the TestFlight app (`references/agent-device.md`). No OS settings except through
-`python3 qa.py device ...` (rule 14). No Proxyman changes except `python3 qa.py proxy rule on|off` of a rule the order
+`python3 qa.py device ...` (rule 14), with one exception: the iPhone's Wi-Fi proxy, which you set and restore in the
+Settings app when the order's Proxy line says so (method `system` or `app_debug_menu+system`) and confirm with
+`python3 qa.py device proxy-confirm` (`--channel system` for the combined method). No Proxyman changes except `python3 qa.py proxy rule on|off` of a rule the order
 names. No raw `adb` or `maestro` (the guard refuses them). Never read step screenshots, recordings or raw logs; when you must look at an image, `python3 qa.py image prep
 <run> <file> [--crop x,y,w,h]` and read the file in `prepped/`. No edits of `run.json`, `plan.json` or
 `run-results.json`. No new expectations.
