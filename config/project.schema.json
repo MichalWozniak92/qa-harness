@@ -489,6 +489,51 @@
                 "app_debug_menu+system"
               ],
               "description": "How the device reaches Proxyman: the system or Wi-Fi proxy (brief section 10), the application's own debug menu proxy setting, for frameworks that ignore the system proxy (decision 2026-11-30), or both together, so native SDK traffic is captured next to the app's own (decision 2026-12-04, 0.5.10)."
+            },
+            "emulator_build": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Android APK build for the emulator from the application repository (build_apk.py, build step 6)",
+              "properties": {
+                "prepare": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
+                  }
+                },
+                "build_command": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                },
+                "apk_glob": {
+                  "type": "string"
+                },
+                "env_files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "path"
+                    ],
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "template": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -1204,6 +1249,11 @@
         "pane_messages": {
           "type": "boolean",
           "description": "The superagent may send an executor pane a message file (an answer to a waiting or blocked pane, a correction of a running one) through python3 qa.py herdr message (rule 54, 0.5.10)"
+        },
+        "superagent_fresh_session_tokens": {
+          "type": "integer",
+          "minimum": 50000,
+          "description": "Superagent context (tokens) above which exec drive's stops advise a new session resumed from run.json (default 180000)"
         }
       }
     },
@@ -1213,6 +1263,105 @@
         "type": "string"
       },
       "description": "Overrides of config/report-labels.json for the HTML report and the handoff check"
+    },
+    "automation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Automation module (build step 6): the automation agent's own targets, the mutation probe's proxy subflow, validation and quarantine settings",
+      "properties": {
+        "targets": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ios": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "simulator": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Simulator name for the automation agent (not the iOS executor's)"
+                }
+              }
+            },
+            "android": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "avd": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "AVD name of the emulator for the automation agent"
+                }
+              }
+            }
+          }
+        },
+        "proxy_on_subflow": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Subflow (relative to automation/maestro/) that turns the app's proxy on with ${QA_PROXY}; the mutation probe inserts it after every launchApp"
+        },
+        "proxy_host": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Proxy host per platform as the target sees the Mac (ios 127.0.0.1, android 10.0.2.2)"
+        },
+        "validation_runs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "quarantine": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "window": {
+              "type": "integer",
+              "minimum": 3
+            },
+            "flaky_to_quarantine": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "green_to_release": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "pr_flow_minutes": {
+          "type": "number",
+          "minimum": 0.1,
+          "description": "Assumed minutes per flow in the pr suite until the ledger has durations"
+        },
+        "order_limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "minutes": {
+              "type": "number",
+              "minimum": 1
+            },
+            "tool_calls": {
+              "type": "integer",
+              "minimum": 10
+            },
+            "cost_usd": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
     }
   }
 }

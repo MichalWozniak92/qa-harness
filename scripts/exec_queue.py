@@ -100,7 +100,8 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
     cleanups = [b for b in run.get("batches", []) if b.get("kind") == "cleanup" and b["status"] in {"pending", "ordered"}]
     # The queue rebuilds only front batches; API batches are written by write_api_order and are never rebuilt here
     # (dropping an ordered api-b<n> made the next API order reuse its number and overwrite it; decision 2026-12-03).
-    queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"} or b["executor"] == "exec-api"]
+    queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"}
+             or b["executor"] in {"exec-api", "exec-auto"}]  # API and automation agent orders are never rebuilt here
     # Only a running batch holds its cases; cases of interrupted or finished batches without a result (returned[],
     # no result file) go back into the queue (brief section 8).
     taken = {(c, b["platform"]) for b in queue if b["status"] == "running" for c in b["cases"]}
@@ -160,6 +161,8 @@ def _group_rank(name: str | None) -> int:
 
 def next_batch(run: dict, platform: str | None = None) -> dict | None:
     for batch in run.get("batches", []):
+        if batch["executor"] in {"exec-api", "exec-auto"}:
+            continue  # started by the superagent (API subagent, automation agent pane), never by the queue
         if batch["status"] in {"pending", "ordered"} and (platform is None or batch["platform"] == platform):
             if batch["executor"] == "exec-manual" and any(
                     b["platform"] == batch["platform"] and b["executor"] != "exec-manual" and b["status"] not in FINISHED | {"interrupted", "failed"}
@@ -383,7 +386,11 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
                                "re-accepts the plan first (python3 qa.py state reopen-plan, gate 4)")
         entry = automation_index.lookup(root, case_id)
         target, agent_reason = "phone", None
-        if entry and batch["executor"] != "exec-manual" and batch["platform"] not in entry.get("platforms", []):
+        if entry and entry.get("quarantine") and batch["executor"] != "exec-manual":
+            agent_reason = ("the automation is in quarantine (rule 50: 3 flaky runs in its last 10); its result is not "
+                            "evidence, so the agent runs the case")
+            entry = None
+        elif entry and batch["executor"] != "exec-manual" and batch["platform"] not in entry.get("platforms", []):
             agent_reason = f"the flow is not validated on {batch['platform']} (index platforms: {', '.join(entry['platforms'])})"
             entry = None
         elif entry and batch["platform"] == "ios" and batch["executor"] != "exec-manual":
@@ -404,7 +411,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
             "basis": case["basis"], "critical": _critical(case, data), "steps_hash": execution_ledger.steps_hash(case),
             "estimate_minutes": case.get("estimate_minutes"), "target": target,
             "account": account_of(run, case, batch["platform"]), "api_setup": "setup" in api_work(case),
-            "execution_notes": case.get("execution_notes"), "any_pick": any_pick(run["run_id"], case, batch["platform"])})
+            "execution_notes": case.get("execution_notes"), "any_pick": any_pick(run["run_id"], case, batch["platform"]),
+            "transient": bool(case.get("transient"))})
     is_cleanup = batch.get("kind") == "cleanup"
     items = cleanup_items(run_dir, run, session, batch["platform"], root) if is_cleanup else None
     previous = previous_result(run, batch)
@@ -524,6 +532,11 @@ def render_order(order: dict) -> str:
                            ("Execution notes", "execution_notes")):
             if case.get(key):
                 lines.append(f"- {label}: {case[key]}")
+        if case.get("transient") and case["run_as"] != "maestro":
+            lines.append(f"- Brief message (shown about two seconds): start `python3 qa.py device record {run} --platform "
+                         f"{order['platform']} --case {case['id']} start` before the triggering step, stop it right after, then "
+                         f"`python3 qa.py image frames {run} --case {case['id']} --platform {order['platform']} --recording "
+                         "<the recording>`; add the recording and the frames-ocr.json it prints to the evidence (gate 27).")
         if case.get("any_pick"):
             pick = case["any_pick"]
             lines.append(f"- Any {pick['name']}: use **{pick['option']}** in this run (picked at random from "

@@ -43,7 +43,9 @@ a reply of at most 15 lines.
 
 The requirement in the registry and the case's expected result (rule 58) decide what must be true; the evidence
 decides what was true; the executor's `observed` text is a claim, never proof. A runner's report (JUnit of this run on
-this build, rule 12) outranks a description. When sources disagree, the row is INCONCLUSIVE, not PASS.
+this build, rule 12) outranks a description, except a report that passed only on the immediate re-run or comes from an
+automation in quarantine: that is never evidence (rule 50; the evidence script refuses it). When sources disagree, the
+row is INCONCLUSIVE, not PASS.
 
 ## Scope
 

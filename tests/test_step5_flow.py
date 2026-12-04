@@ -289,7 +289,7 @@ def test_maintenance_change_list_candidates_and_gate_19(exec_run, deployed):
     assert {i["kind"] for i in data["items"]} == {"new"} and (exec_run / "regression-delta.md").is_file()
     assert maintenance.check(exec_run) == []
     plan = state.load(exec_run, "plan.json", deployed)
-    plan["cases"][0]["automation_candidate"] = True
+    plan["cases"][2]["automation_candidate"] = True  # a case without automation (a full one is never a candidate)
     state.save(exec_run, "plan.json", plan, deployed)
     from scripts import testcase_files
     case = plan["cases"][1]
@@ -302,9 +302,9 @@ def test_maintenance_change_list_candidates_and_gate_19(exec_run, deployed):
     assert update["diff"] and update["automation_followup"]
     assert "pending" in (exec_run / "testcase-changes.md").read_text()
     assert "without the tester's decision" in maintenance.check(exec_run)[0]
-    assert maintenance.decide(exec_run, "L-aaaa01", "accepted", "Tester")["decision"] == "accepted"
+    assert maintenance.decide(exec_run, "L-aaaa03", "accepted", "Tester")["decision"] == "accepted"
     with pytest.raises(HarnessError, match="decision must be"):
-        maintenance.decide(exec_run, "L-aaaa01", "maybe", "Tester")
+        maintenance.decide(exec_run, "L-aaaa03", "maybe", "Tester")
     with pytest.raises(HarnessError, match="not an automation candidate"):
         maintenance.decide(exec_run, "L-ffff01", "accepted", "Tester")
     assert maintenance.check(exec_run) == []

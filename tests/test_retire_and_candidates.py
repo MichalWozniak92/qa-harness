@@ -126,10 +126,10 @@ def test_retire_refuses_a_sandbox_target(exec_run, deployed):
 
 def test_candidate_decisions_are_carried_from_earlier_runs(exec_run, deployed):
     plan = state.load(exec_run, "plan.json", deployed)
-    plan["cases"][0]["automation_candidate"] = True
+    plan["cases"][2]["automation_candidate"] = True  # cases with full automation are never candidates (build step 6)
     plan["cases"][1]["automation_candidate"] = True
     state.save(exec_run, "plan.json", plan, deployed)
-    first, second = plan["cases"][0]["id"], plan["cases"][1]["id"]
+    first, second = plan["cases"][2]["id"], plan["cases"][1]["id"]
     older = run_folder.create_run(deployed, "QAT-77", platforms=["android"])
     newer = run_folder.create_run(deployed, "QAT-78", platforms=["android"])
     write_json(older / "automation-candidates.json", {"schema_version": 1, "candidates": [

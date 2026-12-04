@@ -1,6 +1,7 @@
-# Development-only dependencies for the harness test suite (runtime code uses the Python standard library only).
+# Development-only dependencies for the harness test suite and the automation lint (Ruff, gate 17); runtime code uses the Python standard library only.
 # Install: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 pytest==9.2.0
 pytest-cov==7.1.0
 coverage==7.17.5
 pytest-xdist==3.8.0
+ruff==0.17.6

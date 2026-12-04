@@ -377,6 +377,21 @@
                 "uniqueItems": true
               }
             }
+          },
+          "automation_level": {
+            "enum": [
+              "ui",
+              "api"
+            ],
+            "description": "The Planner's proposed automation level for a candidate: business logic belongs to an API test, not the UI (brief section 9)"
+          },
+          "automation_exclusion": {
+            "type": "string",
+            "description": "Why the case is never automated (exploratory, screen reader, push on a physical iPhone, 3DS, camera, biometrics, NFC, one-off migration, feature to be removed; rule 31)"
+          },
+          "transient": {
+            "type": "boolean",
+            "description": "The expected result is a message shown only briefly: the executor records around the triggering step and reads the frames by OCR (python3 qa.py image frames)"
           }
         },
         "if": {

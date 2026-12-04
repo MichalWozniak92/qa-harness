@@ -58,7 +58,14 @@ AGENT_DEVICE_DENY = re.compile(r"\bagent-device\s+(install|install-from-source|r
                                r"disconnect|auth|plugins|push|shutdown|boot|metro|telephony|daemon\s+stop|trigger-app-event)\b")
 TESTER_CONFIRMS = re.compile(r"^python3 qa\.py (state (consent|accept-plan|accept-risk|accept-requirements|promote|status|"
                              r"resolve-request|reopen-plan|budget-limits|tester-note)|init|upgrade|postman sync|stop|device proxy (set|restore)|"
-                             r"testomat (publish|delete-sandbox|retire)|maintenance candidate)\b")
+                             r"testomat (publish|delete-sandbox|retire|junit)|maintenance candidate|"
+                             r"automation (decide|approve-assertions))\b")
+# The automation module (build step 6): the automation agent's pane runs its own target's flows and the lint only; the
+# superagent reserves targets, writes orders, merges, probes, reviews and runs suites and reports.
+AUTOMATION_AGENT_OPS = {"run", "validate", "hierarchy", "lint", "index"}
+AUTOMATION_SUPERAGENT = re.compile(r"^python3 qa\.py (automation (candidates|target|release|order|merge|gate|probe|review-order|"
+                                   r"defect-check|diff|propose)|suite|regression|release-readiness|build-apk|impact)\b")
+AUTOMATION_OP = re.compile(r"^python3 qa\.py automation ([a-z-]+)")
 # Superagent-only harness commands that are not tester decisions: Proxyman rules and SSL domains of a run (an executor
 # may switch a rule of its run on or off and write a proof, 0.5.10) and messages to executor panes (rule 54, 0.5.10).
 SUPERAGENT_ONLY = re.compile(r"^python3 qa\.py (proxy (rule (add|remove|cleanup)|ssl)|herdr message)\b")
@@ -412,6 +419,39 @@ def _writes_result(tool: str, tool_input: dict) -> bool:
     return tool in WRITE_TOOLS and bool(RESULT_FILE.search(path))
 
 
+def check_automation(tool: str, tool_input: dict, root: Path, cwd: str | None, role: str) -> Decision | None:
+    """The automation agent writes only automation/ and its result, drives only its own target through the harness and
+    never a phone (rule 39); executors never write automation; the reviewer writes only its review (build step 6)."""
+    if tool in WRITE_TOOLS:
+        relpath = rel(root, tool_input.get("file_path", "") or "", cwd)
+        in_automation = bool(relpath) and relpath.startswith("automation/")
+        if role == "pane:exec-auto":
+            if not (in_automation or (relpath and re.search(r"/results/exec-auto-[a-z]+-b\d+\.json$", "/" + relpath))):
+                return deny("The automation agent writes only under automation/ and its result file (brief section 4).")
+        elif role.startswith("pane:") and in_automation:
+            return deny("Executors never write automation; accepted candidates go to the automation agent (rule 31).")
+        elif role == "subagent:automation-reviewer" and not (relpath and re.search(r"(^|/)automation-review[^/]*\.md$", relpath)):
+            return deny("The automation reviewer writes only automation-review.md in the run folder (brief section 9).")
+    if tool != "Bash":
+        return None
+    command = (tool_input.get("command") or "").strip()
+    if role == "pane:exec-auto":
+        if AGENT_DEVICE.search(command) or re.match(r"^python3 qa\.py (device|exec)\b", command):
+            return deny("The automation agent never drives the executors' phones (rule 39): python3 qa.py automation "
+                        "hierarchy|run|validate act on its own simulator or emulator.")
+        match = AUTOMATION_OP.match(command)
+        if match and match.group(1) not in AUTOMATION_AGENT_OPS:
+            return deny(f"python3 qa.py automation {match.group(1)} belongs to the superagent; the automation agent runs "
+                        f"{', '.join(sorted(AUTOMATION_AGENT_OPS))}.")
+        return None
+    if role != "superagent" and AUTOMATION_OP.match(command) and not (role == "subagent:automation-reviewer"
+                                                                     and AUTOMATION_OP.match(command).group(1) == "lint"):
+        return deny("python3 qa.py automation belongs to the superagent and the automation agent (build step 6).")
+    if role != "superagent" and AUTOMATION_SUPERAGENT.match(command):
+        return deny("Suites, impact, regression plans, readiness reports and automation orders belong to the superagent.")
+    return None
+
+
 def check_pane_limits(payload: dict, root: Path, env: dict) -> Decision | None:
     """Loop guard (three identical calls) and context or tool-call limits with a grace period."""
     tool, tool_input = payload.get("tool_name", ""), payload.get("tool_input") or {}
@@ -465,6 +505,9 @@ def pre_tool_use(payload: dict, root: Path = ROOT, env: dict | None = None) -> D
         if decision:
             return decision
     decision = check_paths(tool, tool_input, root, payload.get("cwd"), role)
+    if decision:
+        return decision
+    decision = check_automation(tool, tool_input, root, payload.get("cwd"), role)
     if decision:
         return decision
     if tool == "Bash":

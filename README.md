@@ -4,11 +4,13 @@ A QA harness for Claude Code: one superagent that talks to the tester and delega
 role subagents and herdr panes, with switchable modules per project. This repository is the
 **template**; each project gets a clone in a folder of the application repository (for example `qa/`).
 
-> Status: build step 5 with the fixes of 0.5.6-0.5.10, the minimal harness (the whole task loop: discovery, plan, execution in herdr panes with
-> automation first on an iPhone with its simulator and an Android phone in parallel, state checks through the API, a
-> sceptical Verifier behind a script evidence check, the report, the change list for testomat.io, retest mode, the
-> daily summary), proven on a first real project. Steps 6-9 (automation module, web and Figma comparison, Proxyman
-> mocks, the rest) start after real tickets on this harness.
+> Status: build step 6 (0.6.0): the minimal harness of steps 0-5 (the whole task loop: discovery, plan, execution in
+> herdr panes with automation first on an iPhone with its simulator and an Android phone in parallel, state checks
+> through the API, a sceptical Verifier behind a script evidence check, the report, the change list for testomat.io,
+> retest mode, the daily summary) plus the automation module: candidates by the rule of three and the regression
+> criteria, the automation agent on its own simulator or emulator, gate 17 with the mutation probe and the reviewer,
+> flaky tests with quarantine, change impact, regression runs with the release readiness report and the local suites
+> `pr`, `nightly`, `rc`. Steps 7-9 (web and Figma comparison, Proxyman mocks, the rest) follow.
 
 ## What it is
 
@@ -104,6 +106,22 @@ flowchart TB
   the `exec-manual` pane, a script without a model, after the last agent batch. Results merge through `qa.py state`;
   `qa.py exec drive` runs the dispatch loop as a script and returns to the superagent only at a decision point, and
   `platform-comparison.tsv` lines the platforms up before a comment.
+- **Automation** (module `automation`, build step 6): a case becomes an automation candidate by the rule of three (3
+  verified PASS on 3 builds with the same steps), by the regression criteria (tag `regression`) or as the check of a
+  fixed defect, and only when its feature is stable (ticket Done, requirements accepted, no view file of its area changed
+  since its last execution) and it is not excluded (exploratory, screen reader, push on a physical iPhone, 3DS, camera,
+  biometrics, NFC, one-off migration, retired). The drive stops once per new candidate; after the tester accepts, the
+  automation agent (`exec-auto` pane, Sonnet) writes Maestro flows on its own simulator or emulator with the harness
+  build of the commit under test, in parallel with the executors, and validates each flow three times. Gate 17 then
+  needs the lint, the mutation probe (the flow must fail in its assertion with a Proxyman rule that breaks the data),
+  the assertion guard, the automation reviewer's verdict (Sonnet, fresh context) and, for a fixed defect, a FAIL on the
+  build before the fix and a PASS after it; the tester reviews every line before the commit. Every automation run writes
+  a runner row to the ledger: a PASS only on the immediate re-run is flaky, 3 flaky runs in the last 10 put the flow in
+  quarantine (its result is not evidence, the agent runs the case), 3 green runs bring it back.
+- **Regression and suites:** a regression run splits the project's regression set (optionally the subset of the change
+  impact between builds) into the automated part, run as the `rc` suite from the command line, and a checklist for the
+  agent or the tester; `release_readiness.py` closes it with facts per critical path, exit criteria, open defects,
+  quarantine and open risks. The suites `pr`, `nightly` and `rc` run locally on demand.
 - **Verification and report:** `validate_evidence.py` checks every PASS without a model (gate 27: capture time inside
   the case window, platform and build of the tree, copies of other evidence by hash, the asserted text in the tree, a
   passing JUnit of this run for automation); the Verifier (Sonnet, background) judges only what the script could not
@@ -130,7 +148,7 @@ flowchart TB
 | `qa.py` | The only command line of the harness (`python3 qa.py <command>`); it is also the only writer of state files. |
 | `CLAUDE.md` | Hard rules every session reads (under 200 lines). |
 | `.claude/settings.json`, `.claude/hooks/` | Permissions (allow, ask, deny), sandbox, hooks; protected, changed only through template pull requests. |
-| `.claude/agents/` | Role definitions: background subagents (`requirements`, `static-analysis`, `planner`, `consultant`, `provenance`, `exec-api`, `verifier`, `reporter`, `log-triage`) and pane roles (`exec-android`, `exec-ios`); project additions are `project-*.md`. |
+| `.claude/agents/` | Role definitions: background subagents (`requirements`, `static-analysis`, `planner`, `consultant`, `provenance`, `exec-api`, `verifier`, `reporter`, `log-triage`, `automation-reviewer`) and pane roles (`exec-android`, `exec-ios`, `exec-auto`); project additions are `project-*.md`. |
 | `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), `qa-publish-tests` (change list to testomat.io), `qa-daily`, role skills `qa-*` (`qa-verify`, `qa-report` among them); `project-context` is generated per project. |
 | `config/` | Core configuration: profile defaults and schemas, modules, roles, gates, rules, statuses, tool versions, database schema and named queries, capabilities catalogue. `config/project.json` and `config/areas.json` are the project's. |
 | `scripts/` | Deterministic scripts (standard library only): Jira sync and fetch, enrichment, validators, test design, test data, ingest, renderer, evals. |
@@ -144,10 +162,12 @@ flowchart TB
 | `.local/` (ignored) | Client data and credentials: the SQLite database, review sheets, browser profile. Roles cannot read it. |
 | `.cache/` (ignored) | Builds, worktrees, hook state; roles may read it. |
 | `automation/` (project) | `maestro/` suite (flows declare covered cases in `# qa-case:` header comments, elements without an id in `# qa-selector-gap:`) and `index.json`, built by `qa.py automation index`. Selector order: id (Flutter Semantics identifier), accessibility label, structure relative to an element with an id, visible text last. |
-| `ledger/` (project) | `executions.jsonl`: one row per execution, appended only by `qa.py state`. |
+| `ledger/` (project) | `executions.jsonl`: one verified row per final execution (appended by `qa.py state`) and one runner row per automation run (task, suite, validation; the flaky rate and the quarantine come from them). |
+| `runs/suites/<suite>-<platform>-<stamp>/` (ignored) | One suite run: a JUnit report per flow run, `summary.json`, `summary.md`. |
+| `runs/task-<KEY>/<run_id>/` automation | `automation-candidates.json`, `automation-target-<platform>.json`, `automation-runs/`, `automation-validation/`, `automation-probes/`, `automation-review.md`, `automation-gate-<case>.json`, `fixed-defect-<case>.json`, `impact.md`, `regression-scope.json`, `release-readiness.md` and `.html`. |
 | `config/claude/pane-settings.json` | Settings added to every executor pane (`--settings`): allow and deny rules, the full sandbox block. |
 | `config/test-accounts.local.json` (project, ignored) | Test account identifiers and roles, never passwords (gate 31 account checks); `token_match` headers (flat, or one set per platform) tell which traffic carries the account's session token, and an optional `token_subject` (the `sub-xxxxxx` reference `qa.py api tokens` prints) tells two accounts apart on one phone; the platform headers win over a contradicting `token_match`, so one account works on both phones. |
-| `.cache/builds/<commit>/`, `.cache/worktrees/<commit>/` | iOS simulator builds of the commit under test and the application worktrees they come from (`qa.py build-sim`). |
+| `.cache/builds/<commit>/`, `.cache/worktrees/<commit>/` | iOS simulator builds and Android emulator APKs of a commit and the application worktrees they come from (`qa.py build-sim`, `qa.py build-apk`). |
 | `automation/api/` (project) | API tests in pytest, moved there from a run folder only through the change list; the harness plugin gives the fixtures `api`, `captured`, `save_payload`, `qa_case`. |
 | `.cache/panes/`, `.cache/context/` | Current batch limits per pane for the guard hooks; status line metrics per session. |
 | `tests/` | Deterministic harness tests (no model, devices or network) with a coverage gate of 80%. |
@@ -201,6 +221,7 @@ flowchart TB
 | pytest | 9.2.0 | core | `.venv/bin/python -m pytest --version` |
 | pytest-cov | 7.1.0 | core | `.venv/bin/python -m pip show pytest-cov` |
 | pytest-xdist | 3.8.0 | core | `.venv/bin/python -m pip show pytest-xdist` |
+| ruff | 0.17.6 | automation | `.venv/bin/ruff --version` |
 | coverage | 7.17.5 | core | `.venv/bin/python -m coverage --version` |
 <!-- requirements:end -->
 
@@ -444,10 +465,48 @@ change when regression pass^k drops; `python3 qa.py eval rescore [--baseline]` s
 you change an `expected.json`, with no model call), rubric judge (`python3 qa.py judge sheet|calibrate|score`; the
 sheet comes as JSON for the scores and Markdown for reading, `calibrate --round N [--control]` keeps a history per round
 and model in `evals/rubrics/calibration.json`, and a control run with another model never replaces the main record),
-`retest` (above), `daily` (above), `status`. The critic eval checks that the Verifier rejects planted false evidence
+`retest` (above), `daily` (above), `status`, `regression`, `automation` and `qa.py suite` (above). The critic eval checks that the Verifier rejects planted false evidence
 (an old screenshot, a loader, another build, a success message without an effect, another platform's tree):
 `python3 scripts/eval_critic.py run --k 3` (pass^k must stay 1; run it before any change of the Verifier's skill or
 model).
+
+**Automation** (module `automation`). During execution the drive stops once for new automation candidates: you
+accept all, choose or defer them (`python3 qa.py automation decide <run> --case L-x --decision accepted --by <you>`;
+`python3 qa.py automation candidates <run>` lists them with the reasons, the stability checks and the cases left out with
+why). For accepted ones the superagent reserves the automation agent's own device (`python3 qa.py automation target <run>
+--platform ios|android`: a simulator other than the iOS executor's, or the AVD named in the profile, with the harness
+build of the commit under test), writes the order (`python3 qa.py automation order`) and starts the `exec-auto` pane; the
+agent writes the flows, lints them (`python3 qa.py automation lint`) and validates each three times (`python3 qa.py
+automation validate`), while the executors keep the phones. Then the superagent merges its result (`automation merge`),
+runs the mutation probe (`python3 qa.py automation probe <run> --case L-x --platform <p>`: the flow's `# qa-mutation:`
+rule in Proxyman must make it fail in its assertion; with your consent `proxyman-rule`), for a fixed defect the
+before-and-after check (`python3 qa.py automation defect-check <run> --case L-x --platform <p> --fix-commit <sha>`, rule
+57), the reviewer (`automation review-order`, the `automation-reviewer` subagent) and gate 17 (`python3 qa.py automation
+gate <run> --case L-x`). You review the diff (`automation-diff.patch`) line by line; an assertion changed without a
+requirement change waits for your separate decision (`automation approve-assertions`). After your acceptance the flow is
+committed in the deployment, the index lists it as `full` and the change list publishes the case as automated.
+`python3 qa.py ledger stats [--case L-x]` shows executions, executors, builds, flaky runs and the quarantine; `python3
+qa.py stats flaky_automations` counts flaky and failed runs per case.
+
+**Suites.** `python3 qa.py suite pr|nightly|rc --platform ios|android --device <udid|serial>` (or `--run <run>` for that
+run's automation target) runs locally, on demand: `pr` the flows tagged `suite-pr` and the automated cases of the areas a
+change touches (`--base`/`--head`, within `suite_pr_max_minutes`), `nightly` the automated regression outside the
+quarantine, `rc` nightly plus the critical paths' automation. Quarantined flows run after the suite and only feed the
+flaky statistics. `--dry-run` lists the flows. Output: `runs/suites/<suite>-<platform>-<stamp>/` with JUnit per flow and
+`summary.md`.
+
+**Regression.** `python3 qa.py start <KEY> --mode regression` (the release ticket), `python3 qa.py impact <run> [--base
+<rev>]` (changed areas, shared components, API contracts, the open defects of each area, a smoke set and a regression
+subset with reasons; you decide what runs), `python3 qa.py regression plan <run> [--impact] [--include L-x ...]` (the
+plan proposal holds the checklist: regression cases without full automation or in quarantine; `regression-scope.json`
+holds the automated part), plan acceptance, the checklist through the executors and your `exec-manual` pane, the
+automated part with `python3 qa.py suite rc --platform <p> --run <run>`, its JUnit into testomat.io as the run's
+results with your consent (`python3 qa.py testomat junit --run <run> --suite <suite folder>`, read back), and
+`python3 qa.py release-readiness <run> [--summary]` (critical paths, exit criteria, open defects with the data date,
+quarantine, impact, open risks verbatim, risk acceptances; never a recommendation). After a release, `python3 qa.py stats
+escaped_defects --param release=<Jira version>` (or `since=YYYY-MM-DD`) lists defects reported after it per area with
+that area's coverage before the release. Mode `automation` (`--mode automation`) works through the project's accepted
+candidates without a ticket (`python3 qa.py automation candidates <run> --project`).
 
 **Numbers.** Ask the superagent "how many open bugs by priority and area"; it runs
 `python3 qa.py stats bugs_by_area` (a count or at most 50 rows, with the data date and scope; stale data is synced
@@ -461,7 +520,9 @@ API write consent, the device proxy consent, a budget overrun
 (`qa.py state budget-limits`), a failed critical case (gate 18), questions in a pane (login, MFA, unlock), your
 `exec-manual` cases, leftovers after cleanup,
 rubric calibration scores, golden-ticket `expected.json`, a P0 PASS without an independent check, the verdict, each
-defect (you reproduce and file it, then give the key), possible duplicates, automation candidates, the test case change
+defect (you reproduce and file it, then give the key), possible duplicates, automation candidates (at the end of a
+batch), the mutation probe's Proxyman rule, every generated automation line and assertion changes without a requirement
+change, the JUnit import of a regression run, a fresh superagent session when the drive says the context is large, the test case change
 list and conflicts held back at publication, the Regression plan check in testomat.io, every write to Jira, testomat.io
 or Postman.
 
@@ -481,7 +542,9 @@ or Postman.
 | `jira_sync_window_months`, `db_max_staleness_hours`, `stats_max_rows` | Sync window (24), staleness before a counting query syncs first (4 h), row cap (50). |
 | `enrich_issue_types`, `enrich_batch_size`, `enrich_backfill_limit`, `enrich_budget_usd` | Enrichment scope and budget (the budget comes from the pilot measurement). |
 | `critical_paths`, `env_dependencies`, `test_commands`, `user_roles`, `process_map` | From discovery and the interview. |
-| `exec` | `max_cases_per_batch` (10), `agent_failure_retries` (1), `wait_poll_seconds`, pane start, `/clear` and cleanup timeouts. |
+| `exec` | `max_cases_per_batch` (10), `agent_failure_retries` (1), `wait_poll_seconds`, pane start, `/clear` and cleanup timeouts, `superagent_fresh_session_tokens` (180,000: above it the drive's stops advise a new superagent session resumed from `run.json`). |
+| `automation` | `targets.ios.simulator` and `targets.android.avd` (the automation agent's own devices), `proxy_on_subflow` (a subflow under `automation/maestro/` that turns the app's proxy on with `${QA_PROXY}`; the mutation probe inserts it after every `launchApp`), `proxy_host` per platform (127.0.0.1 for the simulator, 10.0.2.2 for the emulator), `validation_runs` (3), `quarantine` (window 10, 3 flaky in, 3 green out), `pr_flow_minutes`, `order_limits`. |
+| `platforms.android.emulator_build` | The APK build for the emulator: `prepare` commands, `build_command`, `apk_glob`, `env_files` (`qa.py build-apk`). |
 | `platforms.<p>.proxy_method`, `platforms.<p>.debug` | `system` (device proxy; on the iPhone the executor sets the Wi-Fi proxy in Settings) or `app_debug_menu` (the app's own proxy switch; `debug.open` and `debug.proxy_setting` tell the executor how). |
 | `platforms.ios.simulator_build`, `platforms.ios.simulator` | The simulator build: `workspace` or `project`, `scheme`, `configuration`, or a `build_command` with its `app_glob` (e.g. a Flutter `build ios --simulator`), `prepare` commands, ignored `env_files` with their committed template; the simulator name and OS version to reserve. |
 | `api` | Module api: `base_urls` per environment, `allowed_hosts`, `allowed_write_methods`, `headers` and `platform_headers` (static, non-secret; the platform headers also pick the borrowed token), `token.source` (`proxyman_bearer`), `openapi`, `redact_keys`, `state_fields` (API fields holding account state: writes record their values and an API restore record lists what it restored). |
@@ -512,7 +575,8 @@ flowchart LR
   result (rules 51-53). The sync costs zero tokens; enrichment sends one issue's title, sanitized description,
   environment and components, and re-runs only when the content hash changes.
 - Tables: `jira_issues`, `jira_links`, `enrichment` (with the FTS index `issues_fts`), `testcases`, `executions`,
-  `run_results`, `defect_links`, `sync_state`. The database is rebuilt from Jira with `python3 qa.py sync --full`.
+  `automation_runs` (runner rows of the ledger), `jira_versions` (release dates for `escaped_defects`), `run_results`,
+  `defect_links`, `sync_state`. The database is rebuilt from Jira with `python3 qa.py sync --full`.
 - Conversation memory exists only in the superagent; roles get an order file and inputs (rule 54).
 - Execution data: `automation/index.json` (automation status per case), `device-session-<platform>.json` (reserved device,
   build, every changed setting before and after), `results/exec-*.json` (executor results, merged into
@@ -551,6 +615,16 @@ flowchart LR
   entry's account field and re-add it. A plain `system_ping` passes with any valid key, so preflight also reads
   `project_info`.
 - **Allow rules ignored, "workspace has not been trusted".** Start Claude Code in `qa/` once and accept trust.
+- **The automation agent's emulator does not boot.** `python3 qa.py automation target` starts the AVD of
+  `automation.targets.android.avd` and waits up to 4 minutes for `sys.boot_completed`; its log is `.cache/emulator.log`.
+  Check the name with `emulator -list-avds`; a cold boot without a snapshot is slower.
+- **Mutation probe `inconclusive`.** No request hit the rule: the proxy-on subflow did not turn the app's proxy on
+  (check `automation.proxy_on_subflow` and `automation.proxy_host`: 127.0.0.1 on the simulator, 10.0.2.2 on the emulator)
+  or the `# qa-mutation:` URL pattern does not match the request. `failed_elsewhere`: the flow stopped before its
+  assertion (the rule broke navigation); choose data the assertion reads, or `# qa-mutation-none:` with the reason.
+- **A flow passes only on the re-run.** That result is flaky and never evidence; after 3 flaky runs in the last 10 the
+  flow is in quarantine (`python3 qa.py ledger stats --case L-x`) and the agent runs the case until 3 green runs bring it
+  back. Fix the wait or the selector, never the assertion.
 - **`qa.py app-repo sync` stops with "pull --ff-only refused".** The application's branch has local commits or local
   changes in the way of the incoming ones. Bring it up to date yourself (commit, stash or rebase), then the superagent
   syncs again; it never merges or discards your work. "detached HEAD" or "no upstream": check out the branch under test

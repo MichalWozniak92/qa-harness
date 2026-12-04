@@ -319,6 +319,18 @@ def test_secrets_and_personal_data_in_application_logs(run):
     assert not leaks(report) and not leaks(json.dumps(result))
 
 
+def test_google_api_key_in_ios_logs_is_low_and_on_android_high(run):
+    key = "AIza" + "B" * 35
+    write(run / "artifacts/L-aaaa01/ios/simulator-log.txt", f"2026-12-02 10:00:01.123456+0100 Default Shop: maps key {key}\n")
+    write(run / "artifacts/L-aaaa01/android/logcat.txt", logcat("32", "Maps", f"key {key}") + "\n")
+    result = pc.run_logs(run, {"logs": {"app_tags": []}})
+    severities = {f["platform"]: f["severity"] for f in result["findings"] if f["kind"] == "api_key:google_api_key"}
+    assert severities == {"ios": "low", "android": "high"}  # tester's decision 2026-12-04
+    assert result["counts"]["by_severity"] == {"high": 1, "low": 1}
+    custom = pc.run_logs(run, {"logs": {"app_tags": [], "kind_severity": {"api_key:google_api_key": "medium"}}})
+    assert {f["severity"] for f in custom["findings"]} == {"medium", "low"}
+
+
 def test_logcat_without_an_identified_app_process_is_checked_whole(run):
     write(run / "artifacts/L-aaaa01/android/logcat.txt",
           logcat("31", "System", "boot") + "\n" + logcat("32", "Shop", f"user {EMAIL}") + "\n")
@@ -390,7 +402,7 @@ def test_report_written_before_sections_keeps_its_localization_part(run, root):
     ({"traffic": {"ignore_paths": ["("]}}, "invalid regex in `traffic.ignore_paths`"),
     ({"traffic": {"header_exceptions": ["server: ("]}}, "invalid regex in `traffic.header_exceptions`"),
     ({"traffic": {"ignore_checks": ["nope"]}}, "unknown checks in `traffic`: nope"),
-    ({"traffic": {"severity": {"plain_http": "low"}}}, "values must be one of high, medium, info"),
+    ({"traffic": {"severity": {"plain_http": "urgent"}}}, "values must be one of high, medium, low, info"),
     ({"logs": {"severity": {"plain_http": "high"}}}, "unknown checks in `logs`: severity.plain_http"),
     ([], "must be an object"),
 ])

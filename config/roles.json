@@ -173,7 +173,8 @@
       "kind": "pane",
       "model": "sonnet",
       "build_step": 6,
-      "summary": "Automation agent on simulator or emulator."
+      "summary": "Automation agent on its own simulator or emulator: Maestro flows for accepted candidates, validated three times (qa-automation).",
+      "skill": "qa-automation"
     },
     "automation-reviewer": {
       "kind": "subagent",

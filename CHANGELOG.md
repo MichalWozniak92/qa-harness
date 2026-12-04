@@ -4,6 +4,68 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.6.0 (2026-12-04, build step 6: the automation module)
+
+- Automation candidates (rule 31, `scripts/automation_candidates.py`, `python3 qa.py automation candidates|decide`): the
+  rule of three on verified ledger rows, the regression criteria (tag `regression`, with a PASS to automate from), the
+  check of a fixed defect (a retest item with a Jira key) and the Planner's candidates; stability checks (ticket Done in the
+  database, registry requirements accepted, no view file of the case's area changed since its last execution, the same
+  steps in recent executions; a check that cannot be made is shown as unknown) and the exclusions of brief section 9 (and
+  the plan's `automation_exclusion`); `automation_level` from the Planner; a rejected candidate returns only after its
+  steps changed. `exec drive` stops once per new candidate (`candidates`); `maintenance changes` uses the same module.
+- The automation agent (`exec-auto` pane, Sonnet, skill `qa-automation`, `scripts/automation_agent.py`): its own target
+  (`automation target`: a simulator other than the iOS executor's, or the AVD of the profile, booted and released by the
+  run, with the harness build of the commit under test; `scripts/build_apk.py` builds the Android APK in a worktree like
+  the simulator build), orders queued as exec-auto batches (`automation order`), runs on its target (`automation run`,
+  `hierarchy`), three consecutive green validation runs (`automation validate`), its result merged with the index rebuilt
+  and runner rows in the ledger (`automation merge`; drive stop `automation_result`). The guard keeps it in
+  `automation/` and on its own target (no phones, no agent-device) and keeps executors out of `automation/`.
+- Gate 17 (`scripts/automation_lint.py`, `python3 qa.py automation lint|gate`): Maestro syntax (`maestro check-syntax`),
+  always-true, empty and AI assertions, a check of the end state at the end of every flow and subflow, fixed pauses,
+  coordinates and text selectors only with a `# qa-selector-gap:` line, no conditional logic beyond a platform branch,
+  secrets and account identifiers, `# qa-case:` headers, a suite tag on full flows; Ruff (0.17.6, dev dependency) and own
+  checks for Python API tests. The gate adds three green runs, the mutation probe, the assertion guard (or the tester's
+  approval, `automation approve-assertions`), the reviewer's verdict and the fixed-defect proof.
+- Mutation probe (`scripts/mutation_probe.py`, `automation probe`): the flow's `# qa-mutation:` Proxyman rule (through
+  `proxyman_rules.py`, consent `proxyman-rule`) on a probe copy of the suite with the project's proxy-on subflow after
+  every `launchApp` (`automation.proxy_on_subflow`, `${QA_PROXY}`); verdict `killed_in_assertion`, `survived` (gate 17
+  fails), `failed_elsewhere` or `inconclusive` from Maestro's failing command and the rule's proof;
+  `# qa-mutation-none:` records why no rule can break the assertion.
+- Automation reviewer (`automation-reviewer` subagent, Sonnet, skill `qa-automation-review`, `automation review-order`):
+  the diff, lint, validation, probe and guard results in a fresh context, `automation-review.md` with a verdict.
+- Fixed-defect automation (rule 57, `automation defect-check`): builds before and after the fix, FAIL in an assertion
+  before and PASS after, the build under test reinstalled; `--unbuildable` records the reason.
+- Flaky tests (rule 50): a failed Maestro run runs again at once and a PASS on the re-run is flaky (not evidence: the
+  executor runs the case as the agent, the evidence script refuses the report); runner rows in the ledger; 3 flaky runs
+  in the last 10 put an automation in quarantine (orders send its case to the agent), 3 green runs bring it back; the
+  index keeps `flaky_rate` and the quarantine; `python3 qa.py ledger stats`.
+- Suites (`python3 qa.py suite pr|nightly|rc`, `scripts/suite.py`, local on demand, decision 2026-12-04): flows by tags
+  and the index (`suite-*` tags; `regression` means nightly and rc), `pr` from the change impact within
+  `suite_pr_max_minutes`, `rc` with the critical paths, quarantined flows apart, JUnit per run, a filtered summary.
+- Change impact (`scripts/impact.py`, `python3 qa.py impact`): changed files between the last tested commit and the head,
+  areas from `config/areas.json`, shared components from the import graph (`code_deps.py`), OpenAPI path changes with
+  the API tests, Postman requests and cases that name them, open defects per area, a smoke set and a regression subset
+  with reasons, `impact.md`.
+- Regression runs (`python3 qa.py regression plan`, `scripts/regression_plan.py`): the regression set (or the impact
+  subset) split into the automated part (the `rc` suite) and the checklist (the plan proposal), `regression-scope.json`;
+  release readiness (`python3 qa.py release-readiness`, `scripts/release_readiness.py`): critical paths with their
+  results and builds, exit criteria, open defects with the data date, quarantine, impact, open risks verbatim, risk
+  acceptances, an optional Haiku business summary; no recommendation.
+- JUnit into testomat.io (`python3 qa.py testomat junit`, `scripts/testomat_junit.py`): only for a regression run with the
+  consent `testomatio-junit`; the testomat.io ID of each case written into the report, `@testomatio/reporter xml` with the
+  key masked, the write recorded in `external_writes` and read back.
+- Named queries `flaky_automations` and `escaped_defects` (release from the new `jira_versions` table synced with the
+  project, or `since`); database migration 0002 (`automation_runs`, `jira_versions`).
+- A message shown only briefly: the order marks plan cases with `transient`, the executor records around the step and
+  `python3 qa.py image frames` reads the frames by OCR (`scripts/frames.py`); the evidence script accepts an asserted text
+  found there when no tree caught it.
+- Superagent cost (open item after step 5: 241 turns, context 69k to 297k tokens, USD 13 of a USD 15 retest): `exec drive`
+  stops carry `fresh_session` when the superagent's context is above `exec.superagent_fresh_session_tokens` (180,000), so
+  the superagent proposes a new session resumed from `run.json` at that decision point.
+- Passive checks: a Google API key in iOS logs is `low` (new severity level), configurable per kind and platform
+  (`kind_severity`); a code, session or token in a URL stays high (tester's decisions 2026-12-04).
+- `qa.py stop` and gate 12 release and check the automation agent's targets; gates `implemented_through_step` 6.
+
 ## 0.5.10 (2026-12-04, harness gaps from the first project's second task and from 0.5.9)
 
 - qa-exec-mobile follows the fresh install by script (rule 14, 0.5.9): exclusions, the Android reference, a TestFlight

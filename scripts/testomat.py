@@ -130,22 +130,33 @@ def main(argv: list[str] | None = None) -> int:
     `conflicts --run <run> --ids @T..`: fresh pull and the cases changed upstream (gate 20); `publish --run <run>`: the
     accepted change list, after the tester's consent (scripts/testomat_publish.py); `delete-sandbox --run <run>`: remove
     what the run published to the sandbox test project; `retire --run <run>`: delete the retired cases the tester named
-    (consent testomatio-delete) and clean up testcases/, id-map.json and the automation index."""
+    (consent testomatio-delete) and clean up testcases/, id-map.json and the automation index; `junit --run <run> --suite
+    <folder>`: the automation results of a regression run (consent testomatio-junit, scripts/testomat_junit.py)."""
     import argparse
     import sys
     from scripts import profile as profile_mod
     from scripts.common import ROOT
     parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("op", choices=["pull", "conflicts", "publish", "delete-sandbox", "retire"])
+    parser.add_argument("op", choices=["pull", "conflicts", "publish", "delete-sandbox", "retire", "junit"])
     parser.add_argument("--target", choices=["project", "sandbox"], default="project")
     parser.add_argument("--run", required=True)
     parser.add_argument("--suite-ids")
     parser.add_argument("--ids", nargs="*", default=[])
+    parser.add_argument("--suite", help="junit: a qa.py suite folder (its main group's reports)")
+    parser.add_argument("--junit", nargs="*", default=[], help="junit: report files")
+    parser.add_argument("--title")
     args = parser.parse_args(argv)
     try:
         data = profile_mod.load(ROOT)
         run = Path(args.run)
         suites = args.suite_ids.split(",") if args.suite_ids else None
+        if args.op == "junit":
+            from scripts import run_folder, testomat_junit
+            run_dir = run_folder.resolve_run(ROOT, args.run)
+            files, case_of = testomat_junit.files_from_suite(Path(args.suite)) if args.suite else ([Path(f) for f in args.junit], None)
+            outcome = testomat_junit.send(run_dir, files, ROOT, args.title, case_of)
+            print(json.dumps(outcome, indent=2, ensure_ascii=False))
+            return 0 if outcome.get("verified") else 3
         if args.op in {"publish", "delete-sandbox", "retire"}:
             from scripts import run_folder, testomat_publish
             run_dir = run_folder.resolve_run(ROOT, args.run)

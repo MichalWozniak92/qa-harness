@@ -8,8 +8,14 @@ header comments, so the Maestro syntax stays untouched:
     # qa-continuation-step: 3                 partial: first case step the agent executes
     # qa-continuation: Settings shows the Notifications section   partial: state asserted at the end of the prefix
     # qa-platforms: android, ios              default: android
+    # qa-mutation: status 500 GET https://api.example.com/v1/orders*    the mutation probe's rule (gate 17)
+    # qa-mutation: status 200 GET https://api.example.com/v1/orders* body=payloads/mocked/empty-orders.json
+    # qa-mutation-none: the asserted labels are static texts of the app bundle    no rule can break it (reason)
+    # qa-fixed-defect: ABC-123 fix=1a2b3c4d                                       automation of a fixed defect (rule 57)
 
-`runFlow` references become the prefix subflow list. `last_green_build` and `flaky` survive a rebuild.
+The Maestro `tags:` of the flow become `tags` and `suites` (suite-pr, suite-nightly, suite-rc; `regression` implies
+nightly and rc, brief section 9). `runFlow` references become the prefix subflow list. `last_green_build`, `flaky`,
+`flaky_rate` and the quarantine survive a rebuild; the quarantine is computed from the ledger's runner rows (rule 50).
 """
 from __future__ import annotations
 
@@ -25,9 +31,63 @@ from scripts.jsonschema_lite import validate
 SUITE = "automation/maestro"
 INDEX = "automation/index.json"
 SCHEMA = "config/automation-index.schema.json"
-HEADER = re.compile(r"^#\s*qa-(case|automation|continuation-step|continuation|platforms):\s*(.+?)\s*$")
+HEADER = re.compile(r"^#\s*qa-(case|automation|continuation-step|continuation|platforms|mutation-none|mutation|fixed-defect):"
+                    r"\s*(.+?)\s*$")
+MUTATION_KINDS = {"status", "block", "once"}
+SUITE_TAGS = {"suite-pr": "pr", "suite-nightly": "nightly", "suite-rc": "rc"}
 RUN_FLOW = re.compile(r"runFlow:\s*(?:\n\s+file:\s*)?[\"']?([^\"'\n]+\.ya?ml)")
 CASE_ID = re.compile(r"^L-[0-9a-f]{6,12}$")
+
+
+def parse_tags(text: str) -> list[str]:
+    """Maestro `tags:` in the flow's config section (before the first `---`), as a block list or an inline list."""
+    head = text.split("\n---", 1)[0] if "\n---" in text else ""
+    inline = re.search(r"^tags:\s*\[(.*?)\]\s*$", head, re.M)
+    if inline:
+        return [t.strip().strip("'\"") for t in inline.group(1).split(",") if t.strip()]
+    block = re.search(r"^tags:\s*\n((?:[ \t]+-[^\n]*\n?)+)", head, re.M)
+    return [line.strip()[1:].strip().strip("'\"") for line in block.group(1).splitlines() if line.strip()] if block else []
+
+
+def suites_of(tags: list[str]) -> list[str]:
+    found = {SUITE_TAGS[t] for t in tags if t in SUITE_TAGS}
+    if "regression" in tags:
+        found |= {"nightly", "rc"}
+    return sorted(found)
+
+
+def parse_mutation(value: str | None, none_reason: str | None) -> dict | None:
+    """`status 500 GET <url> [body=<file>]`, `block [METHOD] <url>`, `once 503 [METHOD] <url>`; or none with a reason."""
+    if none_reason:
+        return {"kind": "none", "reason": none_reason}
+    if not value:
+        return None
+    tokens = value.split()
+    kind = tokens.pop(0).lower() if tokens else ""
+    if kind not in MUTATION_KINDS:
+        raise HarnessError(f"qa-mutation kind must be one of {', '.join(sorted(MUTATION_KINDS))}: {value!r}")
+    spec: dict = {"kind": kind, "method": "ANY", "status": None, "body": None, "url": None}
+    for token in tokens:
+        if token.isdigit():
+            spec["status"] = int(token)
+        elif token.startswith("body="):
+            spec["body"] = token[5:]
+        elif re.fullmatch(r"[A-Z]+", token):
+            spec["method"] = token
+        else:
+            spec["url"] = token
+    if not spec["url"] or (kind in {"status", "once"} and not spec["status"]):
+        raise HarnessError(f"qa-mutation needs a URL with a host and, for {kind}, a status: {value!r}")
+    return spec
+
+
+def parse_fixed_defect(value: str | None) -> dict | None:
+    if not value:
+        return None
+    match = re.fullmatch(r"([A-Z][A-Z0-9_]*-[1-9][0-9]*)(?:\s+fix=([0-9a-f]{7,40}))?", value.strip())
+    if not match:
+        raise HarnessError(f"qa-fixed-defect is '<JIRA-KEY> [fix=<commit>]': {value!r}")
+    return {"key": match.group(1), "fix_commit": match.group(2)}
 
 
 def parse_flow(path: Path, suite_root: Path) -> list[tuple[str, dict]]:
@@ -59,6 +119,10 @@ def parse_flow(path: Path, suite_root: Path) -> list[tuple[str, dict]]:
              "continuation_step": int(meta["continuation-step"]) if meta.get("continuation-step", "").isdigit() else None,
              "continuation_state": meta.get("continuation"), "last_green_build": None, "flaky": False,
              "sha256": hashlib.sha256(text.encode()).hexdigest()[:16]}
+    tags = parse_tags(text)
+    entry.update(tags=tags, suites=suites_of(tags) if status == "full" else [],
+                 mutation=parse_mutation(meta.get("mutation"), meta.get("mutation-none")),
+                 fixed_defect=parse_fixed_defect(meta.get("fixed-defect")))
     if status == "partial" and (entry["continuation_step"] is None or not entry["continuation_state"]):
         raise HarnessError(f"{path}: a partial flow needs qa-continuation-step and qa-continuation (gate 21)")
     found = []
@@ -84,15 +148,44 @@ def build(root: Path = ROOT) -> dict:
                 old = (previous.get("entries") or {}).get(case) or {}
                 if old.get("sha256") == entry["sha256"]:
                     entry["last_green_build"] = old.get("last_green_build")
-                entry["flaky"] = bool(old.get("flaky"))
+                for key in ("flaky", "quarantine"):
+                    entry[key] = bool(old.get(key))
+                entry["quarantined_at"] = old.get("quarantined_at")
+                entry["flaky_rate"] = old.get("flaky_rate")
                 entries[case] = entry
     index = {"schema_version": 1, "generated_at": iso(), "suite_root": SUITE, "entries": entries}
+    from scripts import execution_ledger
+    execution_ledger.apply_quarantine(index, execution_ledger.read(root), profile_quarantine(root))
     errors = validate(index, read_json(root / SCHEMA))
     if errors:
         raise HarnessError("automation index is invalid: " + "; ".join(errors[:5]))
     (root / INDEX).parent.mkdir(parents=True, exist_ok=True)
     write_json_atomic(root / INDEX, index, mode=0o644)
     return index
+
+
+def profile_quarantine(root: Path) -> dict:
+    from scripts import profile as profile_mod
+    try:
+        data = profile_mod.load(root)
+    except (HarnessError, OSError, ValueError):
+        return {}
+    return ((data.get("automation") or {}).get("quarantine")) or {}
+
+
+def refresh_quarantine(root: Path = ROOT) -> list[dict]:
+    """Recompute flaky rate and quarantine of every entry from the ledger (after runner rows were appended); returns the
+    entries whose quarantine changed."""
+    path = Path(root) / INDEX
+    if not path.is_file():
+        return []
+    from scripts import execution_ledger
+    index = load(root)
+    before = {case: bool(e.get("quarantine")) for case, e in index["entries"].items()}
+    execution_ledger.apply_quarantine(index, execution_ledger.read(root), profile_quarantine(root))
+    write_json_atomic(path, index, mode=0o644)
+    return [{"case_id": case, "quarantine": bool(e.get("quarantine")), "flaky_rate": e.get("flaky_rate")}
+            for case, e in index["entries"].items() if bool(e.get("quarantine")) != before.get(case)]
 
 
 def load(root: Path = ROOT, missing_ok: bool = False) -> dict:

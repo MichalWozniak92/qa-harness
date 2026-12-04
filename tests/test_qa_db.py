@@ -1,3 +1,4 @@
+from pathlib import Path
 import contextlib
 import json
 import sqlite3
@@ -7,6 +8,8 @@ import pytest
 
 from scripts import profile, qa_db
 from scripts.common import HarnessError, iso
+
+LATEST = 1 + len(list((Path(__file__).resolve().parents[1] / "migrations/db").glob("*.sql")))  # schema.sql is 1
 
 
 @pytest.fixture
@@ -26,7 +29,7 @@ def add_issues(path, count, status_category="To Do", priority="P2", issue_type="
 
 def test_init_creates_private_database_with_fts(db, deployed):
     assert stat.S_IMODE(db.stat().st_mode) == 0o600 and stat.S_IMODE(db.parent.stat().st_mode) == 0o700
-    assert qa_db.init(deployed) == 1  # idempotent
+    assert qa_db.init(deployed) == LATEST  # idempotent
     with contextlib.closing(sqlite3.connect(db)) as conn, conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
     assert {"jira_issues", "jira_links", "enrichment", "issues_fts", "testcases", "executions", "run_results",
@@ -35,12 +38,12 @@ def test_init_creates_private_database_with_fts(db, deployed):
 
 def test_migrations_apply_in_order(deployed):
     folder = deployed / "migrations/db"
-    (folder / "0002_add_note.sql").write_text("ALTER TABLE testcases ADD COLUMN note TEXT;")
-    assert qa_db.init(deployed) == 2
-    (folder / "0004_gap.sql").write_text("SELECT 1;")
+    (folder / f"{LATEST + 1:04d}_add_note.sql").write_text("ALTER TABLE testcases ADD COLUMN note TEXT;")
+    assert qa_db.init(deployed) == LATEST + 1
+    (folder / f"{LATEST + 3:04d}_gap.sql").write_text("SELECT 1;")
     with pytest.raises(HarnessError, match="without gaps"):
         qa_db.init(deployed)
-    (folder / "0004_gap.sql").unlink()
+    (folder / f"{LATEST + 3:04d}_gap.sql").unlink()
     (folder / "bad name.sql").write_text("")
     with pytest.raises(HarnessError, match="Bad migration name"):
         qa_db.init(deployed)

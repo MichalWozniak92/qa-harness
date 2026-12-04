@@ -55,7 +55,7 @@ DEFAULT_GLOBS = ["**/*.arb", "**/*.lproj/*.strings", "**/*.xcstrings", "**/res/v
 SKIP_DIRS = frozenset({"build", "node_modules", "Pods"})
 SEVERITY = {"missing_key": "high", "placeholder_mismatch": "high", "empty_value": "medium", "extra_key": "info",
             "identical_to_base": "info"}
-SEVERITY_ORDER = {"high": 0, "medium": 1, "info": 2}
+SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 ISO_639_1 = frozenset((
     "aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cs cu cv cy da de dv dz ee el "
     "en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik in io is it "
@@ -610,6 +610,7 @@ TRAFFIC_DEFAULTS = {
     "api_key_patterns": API_KEY_PATTERNS,
     "ignore_checks": [],
     "severity": {},                    # {"server_version_header": "medium"}
+    "kind_severity": {},               # {"param:session": "high"}; a kind with "@<platform>" applies on that platform only
 }
 LOG_DEFAULTS = {
     "globs": ["artifacts/**/logcat.txt", "artifacts/**/crash.txt", "artifacts/**/simulator-log.txt",
@@ -626,6 +627,9 @@ LOG_DEFAULTS = {
     "max_line_chars": 4000,
     "ignore_checks": [],
     "severity": {},
+    # Tester's decision 2026-12-04: a Google API key in iOS logs is a client key restricted to the app (low); a code,
+    # session or token in a URL stays high (secret_in_url).
+    "kind_severity": {"api_key:google_api_key@ios": "low"},
 }
 LOCAL_NETWORKS = tuple(ipaddress.ip_network(n) for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
                                                           "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"))
@@ -1011,7 +1015,10 @@ def _finish(family: str, raw: list[dict], settings: dict, rejected_path) -> tupl
     for finding in raw:
         if finding["check"] in settings["ignore_checks"]:
             continue
-        group = grouped.setdefault(finding["fingerprint"], {**finding, "severity": settings["severity"][finding["check"]],
+        kinds = settings.get("kind_severity") or {}
+        severity = kinds.get(f"{finding.get('kind')}@{finding.get('platform')}") or kinds.get(finding.get("kind") or "") \
+            or settings["severity"][finding["check"]]
+        group = grouped.setdefault(finding["fingerprint"], {**finding, "severity": severity,
                                                             "family": family, "occurrences": 0, "cases": []})
         group["occurrences"] += 1
         if finding.get("case") and finding["case"] not in group["cases"]:

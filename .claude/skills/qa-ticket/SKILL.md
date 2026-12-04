@@ -150,8 +150,30 @@ For expected results only the requirements registry (rule 58).
      `budget` (gate 23: stop and ask; `python3 qa.py state budget-limits` after the tester's word), `requests` (run the
      requested roles), `merge_refused` (show the refusal; never edit a result yourself), `no_result` (read the pane
      once, then prompt the same order once or `python3 qa.py exec finalize`), `order_refused`, `start_blocked`,
-     `manual_batch` (the tester's batch, below), `queue_empty` (execution is over), `timeout` (start it again). Show
-     `python3 qa.py status <run>` to the tester at each stop. The manual commands (`exec order`, `herdr start|clear|
+     `manual_batch` (the tester's batch, below), `queue_empty` (execution is over), `timeout` (start it again),
+     `candidates` and `automation_result` (automation, below). A stop line with `fresh_session` means your own context
+     is above the limit: at this decision point propose to the tester `/clear` and `/qa-ticket <KEY>` (the run resumes
+     from `run.json`). Show `python3 qa.py status <run>` to the tester at each stop.
+   - Automation (module `automation`, rule 31, build step 6). Stop `candidates`: show the cases in one question (accept
+     all, choose, defer) with their reasons and level; record each answer with `python3 qa.py automation decide <run>
+     --case L-x --decision accepted|rejected|deferred --by "<tester>"` (`python3 qa.py automation candidates <run>`
+     lists them again). For accepted candidates, in parallel with the executors: `python3 qa.py automation target <run>
+     --platform <p>` as a background command (the agent's own simulator or emulator with the harness build of the
+     commit under test; never an executor's phone, rule 39), then `python3 qa.py automation order <run> --case L-x
+     [--case ...] --platform <p>`, `python3 qa.py herdr start <run> exec-auto` and `python3 qa.py herdr prompt <run>
+     exec-auto orders/exec-auto-<p>-b<n>.md`; start the drive again (it waits for every pane). Stop `automation_result`:
+     `python3 qa.py automation merge <run> --result <path>`; a case with `fail_candidate` goes to log triage as a
+     possible FAIL (the assertion stays, rule 63). Then, per implemented case: the mutation probe (with the tester's
+     consent `proxyman-rule` for the probe's rule) `python3 qa.py automation probe <run> --case L-x --platform <p>`; for
+     a fixed defect `python3 qa.py automation defect-check <run> --case L-x --platform <p> --fix-commit <sha>` (rule 57;
+     `--unbuildable "<reason>"` when the old version cannot run); `python3 qa.py automation review-order <run> --case
+     L-x [...]` and the `automation-reviewer` subagent in the background with that order; `python3 qa.py automation gate
+     <run> --case L-x` (gate 17). An assertion change without a requirement change is the tester's separate decision
+     (`python3 qa.py automation approve-assertions <run> --case L-x --by "<tester>"` only after it). Give the tester the
+     diff (`automation-diff.patch`), the review and the gate: they review every generated line; after their acceptance
+     commit `automation/` in the deployment (`git add automation && git commit -m "automation: <case> <title>"`), never
+     before. `python3 qa.py automation release <run>` when the agent is done (gate 12). The change list then carries the
+     case with `automation: full`. The manual commands (`exec order`, `herdr start|clear|
      prompt|wait-any`, `state merge`, `exec quick-stop`) stay for a single batch the drive cannot handle.
    - Pane messages (rule 54; only with `exec.pane_messages` on in the profile): to answer a pane that waits for an
      answer or to correct a running batch, write `orders/<role>-msg-<n>.md` (next free n) with exactly two sections,
@@ -232,6 +254,24 @@ or NOT_APPLICABLE (a tester proposal). Show the plan view and take the tester's 
 above: executors start with `--retest` (Haiku) through the drive, each retested row carries `retest_of` (Jira defect)
 or `retest_parent`.
 The tester's defects ready for QA: `python3 qa.py retest queue` (first session of the day and with the daily summary).
+
+**Regression** (mode `regression`, before a release; key: the release ticket). `python3 qa.py start <KEY> --mode
+regression`; `python3 qa.py impact <run> [--base <rev>]` and show `impact.md` (changed areas, shared components, API
+contracts, a smoke set and a regression subset with reasons); the tester chooses the whole regression set or the
+subset: `python3 qa.py regression plan <run> [--impact] [--include L-x ...]` writes the plan proposal (the checklist:
+cases without full automation or in quarantine) and `regression-scope.json` (the automated part). Merge it, take the
+tester's acceptance (gate 4), then steps 4-7 for the checklist. The automated part runs from the command line on the
+agent's targets: `python3 qa.py automation target <run> --platform <p>`, then `python3 qa.py suite rc --platform <p> --run
+<run>`; with the tester's consent `testomatio-junit` its JUnit goes to testomat.io as the run's results (`python3 qa.py
+testomat junit --run <run> --suite <the suite folder>`, read back). At the end `python3 qa.py release-readiness <run>
+[--summary]` (critical paths, exit criteria, open defects with the data date, quarantine, open risks verbatim, risk
+acceptances); it never recommends a release (rules 22 and 29).
+
+**Automation backlog** (mode `automation`): `python3 qa.py automation candidates <run> --project` lists every candidate
+of the project; the tester decides; then the same target, order, review and gate 17 as above, without executors.
+Suites (`python3 qa.py suite pr|nightly|rc --platform <p> --device <id>`) run locally on demand (decision 2026-12-04).
+After a release `python3 qa.py stats escaped_defects --param release=<version>` (or `since=<YYYY-MM-DD>`) lists defects
+reported after it with the coverage of their areas; propose cases or regression additions on the change list.
 
 ## Exclusions
 You never drive a device yourself (executors in panes do; the guard refuses agent-device and adb from your session),

@@ -91,6 +91,55 @@
           },
           "sha256": {
             "type": "string"
+          },
+          "quarantine": {
+            "type": "boolean",
+            "description": "Rule 50: 3 flaky runs in the last 10; the flow still runs in suites, its result is not evidence and the agent executes the case"
+          },
+          "quarantined_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "flaky_rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Flaky runner rows among the last 10 runs of the case's automation"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Maestro tags of the flow (regression, smoke, suite-pr, suite-nightly, suite-rc)"
+          },
+          "suites": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "pr",
+                "nightly",
+                "rc"
+              ]
+            },
+            "description": "Suites the flow belongs to (brief section 9): from suite-* tags; regression implies nightly and rc"
+          },
+          "mutation": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "qa-mutation header: the Proxyman rule of the mutation probe (gate 17), or none with a reason"
+          },
+          "fixed_defect": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "qa-fixed-defect header: Jira key and fix commit (rule 57)"
           }
         }
       }

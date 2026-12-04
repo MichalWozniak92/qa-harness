@@ -97,6 +97,8 @@ class FakeJira:
             path = url
         payload = json.loads(body) if body else None
         self.calls.append((method, path, payload, url))
+        if path.endswith("/versions") and (method, path) not in self.routes:
+            self.routes[(method, path)] = []  # project versions (escaped_defects, build step 6): none unless a test gives some
         answer = self.routes.get((method, path), (401, {})) if path.startswith("site:") else self.routes[(method, path)]
         answer = answer(payload, url) if callable(answer) else answer
         status, data = answer if isinstance(answer, tuple) else (200, answer)
@@ -267,6 +269,21 @@ def test_sync_full_then_incremental_with_window_prune(tmp_path, template, profil
     assert jira_sync._sprint(None) is None and jira_sync._sprint(["Sprint 1"]) == "Sprint 1" and jira_sync._name("x") == "x"
     result = qa_db.stats(template, profile_data, "bugs_by_area", path=db)
     assert result["rows"] == [["unenriched", "High", 1]] and result["stale"] is False
+
+
+def test_sync_stores_project_versions_for_escaped_defects(tmp_path, template, profile_data):
+    db = tmp_path / "qa.sqlite"
+    client = sync_client([issue("QAT-1", "2026-11-25T10:00:00.000+0100", created="2026-11-22T10:00:00.000+0100")])
+    client.transport.routes[("GET", "/rest/api/3/project/QAT/versions")] = [
+        {"name": "1.0.2", "releaseDate": "2026-11-20", "released": True}, {"name": "1.1.0", "released": False}]
+    assert jira_sync.sync(template, profile_data, client=client, db=db)["versions"] == 2
+    with contextlib.closing(sqlite3.connect(db)) as conn:
+        rows = conn.execute("SELECT name, release_date, released FROM jira_versions ORDER BY name").fetchall()
+    assert rows == [("1.0.2", "2026-11-20", 1), ("1.1.0", None, 0)]
+    result = qa_db.stats(template, profile_data, "escaped_defects", params={"release": "1.0.2"}, path=db)
+    assert result["columns"][:3] == ["area", "escaped_defects", "since"] and result["rows"][0][1] == 1
+    assert result["rows"][0][2] == "2026-11-20"
+    assert qa_db.stats(template, profile_data, "escaped_defects", path=db)["row_count"] == 0  # no release, no date
 
 
 def test_sync_main_and_count(monkeypatch, capsys, profile_data):

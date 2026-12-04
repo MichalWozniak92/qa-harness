@@ -83,6 +83,11 @@ def stop(run_dir: Path, by: str, root: Path = ROOT, herdr=None, hard: bool = Fal
             leftovers += [f"{platform}: {item}" for item in session["cleanup"]["leftovers"]]
         except HarnessError as exc:
             leftovers.append(f"{platform} device not released: {exc}")
+    from scripts import automation_agent  # the automation agent's simulator or emulator, when the run booted it (gate 12)
+    try:
+        actions += automation_agent.release(run_dir, root, runner)
+    except HarnessError as exc:
+        leftovers.append(f"automation target not released: {exc}")
     if profile_mod.module_enabled(data, "proxy"):
         from scripts import proxyman_rules
         rules = proxyman_rules.cleanup(run_dir, by, root, mcp_factory)  # rules, tools and SSL domains of the run (0.5.10)
@@ -108,6 +113,8 @@ def cleanup_check(run_dir: Path, root: Path = ROOT, mcp_factory=None) -> list[st
             problems.append(f"{session['platform']} device is still reserved: python3 qa.py device release")
         problems += [f"{session['platform']}: {item}" for item in session["cleanup"].get("leftovers", [])]
     problems += [f"pane {p['role']} is still open" for p in run.get("panes", []) if p["status"] == "open"]
+    from scripts import automation_agent
+    problems += automation_agent.open_targets(run_dir)
     if profile_mod.module_enabled(data, "proxy"):
         from scripts import proxyman_rules
         problems += proxyman_rules.check(run_dir, root, mcp_factory)

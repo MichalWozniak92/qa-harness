@@ -74,7 +74,9 @@ expectation (rule 63).
    - `run_as: maestro`: `python3 qa.py exec maestro <run> --case <id> --platform <platform>`. PASS: status PASS,
      `executed_by: maestro`, evidence the JUnit file and the debug output folder it prints. FAIL: run the case yourself
      as `agent` to tell an application failure from a test failure; report your result, keep the JUnit path in
-     evidence and the Maestro message in `observed`.
+     evidence and the Maestro message in `observed`. `flaky: true` (PASS only on the immediate re-run) or a note that
+     the automation is in quarantine: its result is not evidence (rule 50): run the case yourself as `agent`, keep the
+     JUnit path in evidence and write "automation flaky" in `observed`.
    - `run_as: prefix+agent`: `python3 qa.py exec maestro <run> --case <id> --platform <platform> --prefix`. When it
      passes, reopen the session (`agent-device open ... --session <name>`, it continues the current screen), confirm the
      continuation state from the snapshot, and execute the steps from `continuation_step`. When the prefix fails, execute
@@ -83,7 +85,10 @@ expectation (rule 63).
      UI steps only where the path itself is tested, rule 49), then one step at a time with `agent-device ... --settle`.
      After each step `python3 qa.py device shot <run> --platform <platform> --case <id> --label s<n>`; never read it.
      Navigation and transitions: `python3 qa.py device record <run> --platform <platform> --case <id> start` before and
-     `... stop` after.
+     `... stop` after. A message shown only briefly (the order says "Brief message"): record around the triggering
+     step, then `python3 qa.py image frames <run> --case <id> --platform <platform> --recording <recording>` reads the
+     frames by OCR; add the recording and the `frames-ocr.json` it prints to the evidence (gate 27 accepts the text
+     found there when no tree caught it).
    - **Assertion.** Check the expected result in the accessibility tree (`agent-device snapshot -i`, `wait text`, `is`).
      For PASS also `python3 qa.py device tree <run> --platform <platform> --case <id> --label pass` and
      `python3 qa.py device shot ... --label pass`; both go into evidence (gate 27: `validate_evidence.py` checks capture time, platform and asserted text before the Verifier).

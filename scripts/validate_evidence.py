@@ -332,6 +332,18 @@ def _junit_ok(path: Path, window) -> list[str]:
     return problems
 
 
+def _flaky_run(run_dir: Path, junit: Path) -> bool:
+    """maestro_run writes result.json next to the debug output of the report's run; flaky or quarantined is no evidence."""
+    for result in Path(run_dir).glob("artifacts/*/*/maestro-*/result.json"):
+        try:
+            data = read_json(result)
+        except HarnessError:
+            continue
+        if data.get("junit") == junit.relative_to(run_dir).as_posix():
+            return bool(data.get("flaky") or data.get("quarantine"))
+    return False
+
+
 def _mock_proof(run_dir: Path, scenario: dict) -> bool:
     """Gate 6: a Proxyman export in the evidence that names a qa- rule."""
     for rel in scenario.get("evidence") or []:
@@ -390,6 +402,9 @@ def check_scenario(run_dir: Path, scenario: dict, case: dict, run_id: str, other
             if run_id not in path.name:
                 problems.append(f"{path.name} is not a report of this run (rule 12)")
             problems.extend(_junit_ok(path, window))
+            if path.stem.endswith("-rerun") or _flaky_run(run_dir, path):
+                problems.append(f"{path.name}: the automation passed only on the immediate re-run or is in quarantine, so "
+                                "its result is not evidence (rule 50); the agent runs the case")
         out["result"] = "fail" if problems else "ok"
     else:  # the tester
         device = [p for p in files if p.relative_to(run_dir).as_posix().startswith(("screenshots/", "recordings/"))]
@@ -455,6 +470,14 @@ def _check_agent(run_dir: Path, scenario: dict, case: dict, files: list[Path], w
     if valid_stems:
         present = [t for t in wanted if _in_tree(t, texts)]
         absent = [t for t in wanted if t not in present]
+        if absent:  # a message shown only briefly: OCR of the case recording's frames (frames.py, build step 6)
+            seen = _frame_texts(run_dir, files, window, notes)
+            briefly = [t for t in absent if _in_tree(t, set(seen))]
+            if briefly:
+                present += briefly
+                absent = [t for t in absent if t not in briefly]
+                notes.append("shown briefly, read by OCR in recording frames: " + "; ".join(
+                    f"{t} (at {min(s for x, s in seen.items() if _in_tree(t, {x})):.1f} s)" for t in briefly[:4]))
         if wanted and not present:
             problems.append("no text the expected result asserts is in the tree: " + "; ".join(wanted[:4]))
         elif absent:
@@ -480,6 +503,27 @@ def _check_agent(run_dir: Path, scenario: dict, case: dict, files: list[Path], w
     if scenario.get("data_mode") in {"Mocked FE", "Mixed"} and not _mock_proof(run_dir, scenario):
         problems.append("Mocked FE without a flow handled by a qa- rule in the evidence (gate 6)")
     out["result"] = "fail" if problems else ("ok" if wanted else "undecided")
+
+
+def _frame_texts(run_dir: Path, files: list[Path], window, notes: list[str]) -> dict[str, float]:
+    """Texts of the frames-ocr.json files the result lists, from recordings finished inside the case window."""
+    from scripts import frames
+    seen: dict[str, float] = {}
+    for path in files:
+        if path.name != "frames-ocr.json":
+            continue
+        try:
+            data = read_json(path)
+        except HarnessError:
+            notes.append(f"{path.relative_to(run_dir).as_posix()}: unreadable")
+            continue
+        finished = data.get("recording_finished_at")
+        if window and finished and not window[0] <= parse_iso(finished) <= window[1]:
+            notes.append(f"{path.relative_to(run_dir).as_posix()}: the recording ended outside the case window")
+            continue
+        for text, offset in frames.texts_in(data).items():
+            seen.setdefault(text, offset)
+    return seen
 
 
 def check_run(run_dir: Path, root: Path = ROOT, only: set[tuple[str, str]] | None = None, write: bool = True) -> dict:

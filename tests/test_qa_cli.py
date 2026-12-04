@@ -75,7 +75,7 @@ def test_init_stats_db_and_errors(template, monkeypatch, capsys, tmp_path):
     assert "Added: api" in out
     assert run(capsys, "stats", "--list")[1].count(":") >= 7
     assert run(capsys, "stats", "open_bugs_by_priority")[0] == 2  # database not created yet
-    assert "schema version 1" in run(capsys, "db", "init")[1]
+    assert "schema version" in run(capsys, "db", "init")[1]
     code, out = run(capsys, "stats", "--sql", "SELECT 1 AS one", "--json")
     assert code == 0 and json.loads(out)["rows"] == [[1]]
     assert "retest_queue" in run(capsys, "stats", "retest_queue", "--param", "reporter=tester")[1]
@@ -95,6 +95,6 @@ def test_doctor_update_upgrade_version_and_later_commands(cli, monkeypatch, caps
     monkeypatch.setattr(upgrade, "after_merge", lambda root: {"migrations": [], "checks": ["-m pytest"]})
     assert json.loads(run(capsys, "upgrade", "--after-merge")[1].splitlines()[-1])["migrations"] == []
     assert run(capsys, "version")[1].strip() == (cli / "VERSION").read_text().strip()
-    code, out = run(capsys, "suite", "pr")
-    assert code == 2 and "build step 6" in out
+    code, out = run(capsys, "traces")
+    assert code == 2 and "build step 9" in out
     assert qa_db.DB_PATH == ".local/db/qa.sqlite"

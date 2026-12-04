@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "results/exec-auto-<platform>-b<n>.json: the automation agent's result for one order (build step 6). Merged by python3 qa.py automation merge; the flows themselves live in automation/ and the index is rebuilt from them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "run_id", "batch", "executor", "platform", "cases", "carry_over"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "run_id": {"type": "string"},
+    "batch": {"type": "string", "pattern": "^(ios|android)-b[0-9]+$"},
+    "executor": {"const": "exec-auto"},
+    "platform": {"enum": ["ios", "android"]},
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^L-[0-9a-f]{6,12}$"},
+          "status": {"enum": ["implemented", "blocked", "returned"]},
+          "flow": {"type": "string"},
+          "subflows": {"type": "array", "items": {"type": "string"}},
+          "platforms": {"type": "array", "items": {"enum": ["ios", "android"]}},
+          "validation": {"type": "array", "items": {"type": "string"}},
+          "selector_gaps": {"type": "array", "items": {"type": "string"}},
+          "fail_candidate": {"type": "boolean", "description": "The app differs from the expected result: the assertion stays, the case goes to log triage as a possible FAIL (rule 63)"},
+          "reason": {"type": "string"},
+          "notes": {"type": "string"}
+        }
+      }
+    },
+    "returned": {"type": "array", "items": {"type": "object"}},
+    "carry_over": {"type": "array", "items": {"type": "string"}},
+    "usage": {"type": "object"}
+  }
+}

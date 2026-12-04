@@ -218,5 +218,31 @@
     "clear_timeout_ms": 30000,
     "cleanup_timeout_ms": 300000,
     "pane_messages": false
+  },
+  "automation": {
+    "targets": {
+      "ios": {
+        "simulator": null
+      },
+      "android": {
+        "avd": null
+      }
+    },
+    "proxy_on_subflow": null,
+    "proxy_host": {
+      "ios": "127.0.0.1",
+      "android": "10.0.2.2"
+    },
+    "validation_runs": 3,
+    "quarantine": {
+      "window": 10,
+      "flaky_to_quarantine": 3,
+      "green_to_release": 3
+    },
+    "pr_flow_minutes": 2,
+    "order_limits": {
+      "minutes": 60,
+      "tool_calls": 250
+    }
   }
 }

@@ -66,7 +66,7 @@ def _diff(before: str, after: str, limit: int = 24) -> list[str]:
 
 
 def changes(run_dir: Path, root: Path = ROOT) -> dict:
-    from scripts import automation_index, execution_ledger, testomat
+    from scripts import automation_index, testomat
     run_dir = Path(run_dir).resolve()
     plan = read_json(run_dir / "plan.json")
     if plan["status"] != "accepted":
@@ -115,19 +115,8 @@ def changes(run_dir: Path, root: Path = ROOT) -> dict:
         items.append(item)
         if "regression" in _tags(current):
             delta.append({"id": case_id, "change": "removed", "title": item["title"]})
-    candidates_path = run_dir / CANDIDATES
-    known = read_json(candidates_path)["candidates"] if candidates_path.is_file() else []
-    decided = dict(earlier_decisions(root, run_dir))  # the tester's latest decision in earlier runs (0.5.10)
-    decided.update({c["id"]: c for c in known if c.get("decision") in DECISIONS or c["id"] not in decided})
-    candidates = []
-    for case in plan["cases"]:
-        if case.get("automation_candidate"):
-            candidates.append(decided.get(case["id"]) or {"id": case["id"], "reason": "planned as an automation candidate",
-                                                          "decision": None})
-    for found in execution_ledger.candidates(root):
-        if found["case_id"] not in {c["id"] for c in candidates}:
-            candidates.append(decided.get(found["case_id"]) or {
-                "id": found["case_id"], "reason": f"rule of three: PASS on builds {', '.join(found['builds'])}", "decision": None})
+    from scripts import automation_candidates  # rule of three, regression, stability and exclusions (build step 6)
+    candidates = automation_candidates.refresh(run_dir, root)["candidates"]
     api_tests = sorted(p.relative_to(run_dir).as_posix() for p in (run_dir / "automation/api").glob("test_*.py")) \
         if (run_dir / "automation/api").is_dir() else []
     requirement_changes = [n for n in ("requirements-changes-applied.md", "requirements-changes.md") if (run_dir / n).is_file()]
@@ -135,7 +124,6 @@ def changes(run_dir: Path, root: Path = ROOT) -> dict:
             "regression_delta": delta, "api_tests": api_tests, "requirement_changes": requirement_changes,
             "no_changes_reason": None if items else "every planned case equals the project's version"}
     write_json_atomic(run_dir / CHANGES_JSON, data)
-    write_json_atomic(candidates_path, {"schema_version": 1, "candidates": candidates})
     write_text_atomic(run_dir / CHANGES_MD, render_changes(data, candidates))
     write_text_atomic(run_dir / DELTA_MD, render_delta(delta))
     return {"items": len(items), "new": sum(i["kind"] == "new" for i in items), "update": sum(i["kind"] == "update" for i in items),
@@ -230,19 +218,8 @@ def render_delta(delta: list[dict]) -> str:
 
 
 def decide(run_dir: Path, case_id: str, decision: str, by: str) -> dict:
-    if decision not in DECISIONS:
-        raise HarnessError(f"decision must be one of {sorted(DECISIONS)}")
-    path = Path(run_dir) / CANDIDATES
-    if not path.is_file():
-        raise HarnessError("No automation candidates yet: python3 qa.py maintenance changes <run>")
-    data = read_json(path)
-    entry = next((c for c in data["candidates"] if c["id"] == case_id), None)
-    if entry is None:
-        raise HarnessError(f"{case_id} is not an automation candidate of this run")
-    entry.update(decision=decision, decided_by=by, decided_at=iso())
-    entry.pop("carried_from", None)  # decided again in this run
-    write_json_atomic(path, data)
-    return entry
+    from scripts import automation_candidates
+    return automation_candidates.decide(run_dir, case_id, decision, by)
 
 
 def check(run_dir: Path) -> list[str]:

@@ -9,7 +9,11 @@ command and gets one JSON line back only at a decision point:
   brief section 4) and the superagent starts the drive again, which waits for the other panes meanwhile;
 - `quick_stop` (gate 18), `budget` (gate 23), `requests` (a role asked for another role), `merge_refused`,
   `no_result`, `order_refused`, `exited`, `manual_batch` (the tester's exec-manual batch needs the superagent to tell
-  the tester what to do), `queue_empty` (execution is over) and `timeout` (the drive's own time limit).
+  the tester what to do), `queue_empty` (execution is over) and `timeout` (the drive's own time limit);
+- `candidates` (build step 6): a merged batch made cases automation candidates (rule 31) the tester has not seen; the
+  superagent asks once at the end of the batch and starts the automation agent for accepted ones;
+- `automation_result`: the automation agent's pane (exec-auto, on its own simulator or emulator, in parallel with the
+  executors) finished its order; the superagent merges it with `qa.py automation merge` and runs the review.
 
 Every event is appended to `orders/drive-log.jsonl`, so nothing depends on the superagent reading pane screens.
 
@@ -24,7 +28,7 @@ from pathlib import Path
 from scripts.common import ROOT, HarnessError, iso
 
 STOPS = ("blocked", "quick_stop", "budget", "requests", "merge_refused", "no_result", "order_refused", "exited",
-         "manual_batch", "queue_empty", "timeout", "start_blocked")
+         "manual_batch", "queue_empty", "timeout", "start_blocked", "candidates", "automation_result")
 
 
 def _log(run_dir: Path, entry: dict) -> None:
@@ -44,8 +48,49 @@ def _status_counts(run_dir: Path, root: Path) -> dict:
             for p, row in (status.get("platforms") or {}).items()}
 
 
+FRESH_SESSION_TOKENS = 180_000
+RECENT_SECONDS = 1800
+
+
+def superagent_context(run_dir: Path, root: Path) -> int | None:
+    """Context tokens of the superagent session now: the newest status line metrics of a session that is not one of the
+    run's panes (open item after step 5: the superagent was 85% of a retest's cost, its context growing to 300k tokens
+    over 240 turns)."""
+    import json as json_mod
+    from scripts.common import now_utc, parse_iso
+    panes = set()
+    sessions = Path(run_dir) / "pane-sessions.jsonl"
+    if sessions.is_file():
+        for line in sessions.read_text(encoding="utf-8").splitlines():
+            try:
+                panes.add(json_mod.loads(line).get("session_id"))
+            except ValueError:
+                continue
+    best = None
+    for path in (Path(root) / ".cache/context").glob("*.json"):
+        if path.stem in panes:
+            continue
+        try:
+            data = json_mod.loads(path.read_text(encoding="utf-8"))
+            age = (now_utc() - parse_iso(data["updated_at"])).total_seconds()
+        except (ValueError, KeyError, OSError):
+            continue
+        if age <= RECENT_SECONDS and data.get("context_tokens") and (best is None or data["updated_at"] > best[0]):
+            best = (data["updated_at"], int(data["context_tokens"]))
+    return best[1] if best else None
+
+
 def _stop(run_dir: Path, root: Path, reason: str, merged: list[str], **detail) -> dict:
     out = {"stop": reason, "merged": merged, "status": _status_counts(run_dir, root), **detail}
+    from scripts import profile as profile_mod
+    try:
+        limit = int((profile_mod.load(root).get("exec") or {}).get("superagent_fresh_session_tokens", FRESH_SESSION_TOKENS))
+    except (HarnessError, OSError, ValueError):
+        limit = FRESH_SESSION_TOKENS
+    tokens = superagent_context(run_dir, root)
+    if tokens and tokens > limit:  # brief section 8: the superagent proposes a new session resumed from run.json
+        out["fresh_session"] = (f"your context is {tokens // 1000}k tokens (limit {limit // 1000}k): at this decision point "
+                                "propose /clear and /qa-ticket <KEY> to the tester; the run resumes from run.json")
     _log(run_dir, {"event": "stop", **{k: v for k, v in out.items() if k != "status"}})
     return out
 
@@ -118,6 +163,11 @@ def drive(run_dir: Path, root: Path = ROOT, herdr=None, minutes: float = 240, wa
             return _stop(run_dir, root, "exited", merged, event=event)
         result = event.get("result")
         batch = next((b for b in state.load(run_dir, "run.json", root).get("batches", []) if b.get("result") == result), None)
+        if event.get("role") == "exec-auto" or (batch or {}).get("executor") == "exec-auto":
+            if batch and batch.get("status") != "running":
+                continue  # a settled automation pane whose result was merged already
+            return _stop(run_dir, root, "automation_result", merged, result=result,
+                         result_exists=bool(result and (run_dir / result).is_file()))
         if result and result in merged and (batch is None or batch.get("status") != "running"):
             _log(run_dir, {"event": "already_merged", "result": result})  # a second status event of the same pane
             continue
@@ -143,6 +193,16 @@ def drive(run_dir: Path, root: Path = ROOT, herdr=None, minutes: float = 240, wa
                 return _stop(run_dir, root, "quick_stop", merged, batch=batch["id"], critical=critical)
         if outcome.get("returned"):
             exec_queue.build_queue(run_dir, root)
+        if "automation" in (run.get("modules") or []):
+            from scripts import automation_candidates
+            try:
+                fresh = automation_candidates.pending(run_dir, root)
+            except (HarnessError, KeyError, ValueError) as exc:  # candidates never stop the execution by failing
+                _log(run_dir, {"event": "candidates_failed", "detail": str(exc)[:300]})
+                fresh = []
+            if fresh:
+                return _stop(run_dir, root, "candidates", merged,
+                             candidates=[{"id": c["id"], "reason": c["reason"], "level": c["level"]} for c in fresh])
 
 
 def render(outcome: dict) -> str:

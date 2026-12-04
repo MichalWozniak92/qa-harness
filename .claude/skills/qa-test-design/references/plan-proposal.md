@@ -23,7 +23,8 @@ check against `base_revision`, then `plan.json` with status `proposed`), and the
 `replaced_by`; a retired case is never also in `cases`). Required case fields: `id`, `title`, `suite`, `priority`, `technique`, `basis`,
 `classification`, `platforms`, `executor`, `assertion_scope`, `automation`, `origin`, `steps`, `expected`.
 Optional: `group`, `type`, `coverage_item`, `labels`, `state_check`, `automation_ref`, `continuation_step`
-(both required for `automation: partial`), `regression_candidate`, `automation_candidate`, `batch`,
+(both required for `automation: partial`), `regression_candidate`, `automation_candidate`, `automation_level` (api or
+ui), `automation_exclusion` (reason), `transient` (a message shown only briefly), `batch`,
 `depends_on`, `assumption`, `setup`, `preconditions`, `data`, `execution_notes`, `any_of`, `computed_from`,
 `assert_texts`, `assert_absent_texts`, `estimate_minutes`; plan-level `execution_order` lists the cases that continue each other's end state.
 `basis` never matches `file.ext:line` (rule 58). Set `coverage_item` and `estimate_minutes` on every case

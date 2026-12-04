@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "description": "Quality gates from brief section 13. Architecture tests require a script and a test for every automatic (yes or partial) gate whose build_step is reached, and skip gates of disabled modules at run time.",
-  "implemented_through_step": 5,
+  "implemented_through_step": 6,
   "gates": [
     {
       "number": 1,
@@ -229,7 +229,7 @@
       "number": 17,
       "name": "Automation",
       "when": "Before the tester's review",
-      "condition": "automation_lint.py green, mutation probe failed in the assertion or has a reason, assertion_guard.py clean or approved, reviewer verdict, fixed-defect automation fails before and passes after the fix.",
+      "condition": "automation_lint.py lint green (Maestro syntax, end-state check, no always-true or AI assertions, no fixed pauses, coordinates or secrets, selector gaps declared, suite tag), three consecutive green validation runs of the current flow per platform, mutation probe failed in the assertion or a recorded reason (qa-mutation-none), assertion_guard.py clean or approved by the tester, reviewer verdict approve, a fixed defect fails before and passes after the fix or has a recorded reason (rule 57); python3 qa.py automation gate <run> --case <id>.",
       "owner": "automation, reviewer",
       "automation": "yes",
       "modules": [

@@ -253,6 +253,10 @@
                 }
               }
             }
+          },
+          "transient": {
+            "type": "boolean",
+            "description": "A message shown only briefly: record around the step and read the frames by OCR (build step 6)"
           }
         }
       }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "One row of ledger/executions.jsonl: one execution of a case (brief section 7). Appended by qa.py state only. Since build step 5 a row is written when the case gets its final status after the Verifier (verified true); older rows with verified false never count for the rule of three.",
+  "title": "One row of ledger/executions.jsonl: one execution of a case (brief section 7). Appended by qa.py only. Since build step 5 a row is written when the case gets its final status after the Verifier (verified true); older rows with verified false never count for the rule of three. Since build step 6 every automation run (task, suite, validation) also writes a runner row (status_source runner, verified false) with its flaky flag; those rows feed the flaky rate and the quarantine (rule 50) and never count for the rule of three.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -90,8 +90,44 @@
       "enum": [
         "verifier",
         "tester",
-        "imported"
+        "imported",
+        "runner"
       ]
+    },
+    "flaky": {
+      "type": "boolean",
+      "description": "Runner rows: PASS only after the immediate re-run (rule 50); not evidence"
+    },
+    "suite": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Runner rows: task, pr, nightly, rc, quarantine, validation, probe, defect"
+    },
+    "target": {
+      "enum": [
+        "phone",
+        "simulator",
+        "emulator"
+      ],
+      "description": "Runner rows: where the flow ran"
+    },
+    "flow": {
+      "type": "string",
+      "description": "Runner rows: flow path in automation/"
+    },
+    "flow_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{12,64}$"
+    },
+    "junit": {
+      "type": "string",
+      "description": "Runner rows: JUnit report, relative to the run or suite folder"
+    },
+    "seconds": {
+      "type": "number",
+      "minimum": 0
     }
   }
 }

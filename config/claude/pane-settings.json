@@ -1,5 +1,5 @@
 {
-  "$comment": "Extra settings for herdr executor panes, passed with --settings on top of .claude/settings.json by python3 qa.py herdr start (scripts/herdr_ctl.py), which also sets QA_ROLE and QA_RUN_DIR and passes --agent <role>, --model, --permission-mode auto, --setting-sources project,local, --strict-mcp-config and --disallowedTools. With QA_ROLE set, the PreToolUse guard applies the loop guard, the context and tool-call limits of the batch from .cache/panes/<role>.json (rule 65) and the device command policy. The sandbox block repeats the project's in full, so a pane never depends on how settings files merge; excluded commands must run bare (the guard refuses pipes and redirects around them).",
+  "$comment": "Extra settings for herdr executor panes, passed with --settings on top of .claude/settings.json by python3 qa.py herdr start (scripts/herdr_ctl.py), which also sets QA_ROLE and QA_RUN_DIR and passes --agent <role>, --model, --permission-mode auto, --setting-sources project,local, --strict-mcp-config and --disallowedTools. With QA_ROLE set, the PreToolUse guard applies the loop guard, the context and tool-call limits of the batch from .cache/panes/<role>.json (rule 65) and the device command policy. The sandbox block repeats the project's in full, so a pane never depends on how settings files merge; excluded commands must run bare (the guard refuses pipes and redirects around them). The automation agent's pane (exec-auto, build step 6) shares these settings; the guard narrows it to automation/, its result file and python3 qa.py automation run|validate|hierarchy|lint|index, and keeps executors out of automation/.",
   "autoMemoryEnabled": false,
   "permissions": {
     "deny": [
@@ -28,7 +28,10 @@
       "Bash(python3 qa.py collect:*)",
       "Bash(python3 qa.py image:*)",
       "Bash(python3 qa.py state record:*)",
-      "Edit(./runs/**)"
+      "Edit(./runs/**)",
+      "Bash(python3 qa.py automation:*)",
+      "Edit(./automation/**)",
+      "Write(./automation/**)"
     ]
   },
   "sandbox": {

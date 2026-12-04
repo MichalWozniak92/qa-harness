@@ -434,6 +434,20 @@ def _state_check(run_dir: Path, case_id: str, platform: str) -> dict | None:
     return read_json(path) if path.is_file() else None
 
 
+def _ledger_runner_rows(run_dir: Path, root: Path) -> int:
+    """Runner rows of the Maestro runs this run's executors started (`automation-runs.jsonl`, written by maestro_run);
+    appending twice adds nothing. The quarantine of the index follows (rule 50)."""
+    from scripts import automation_index, execution_ledger
+    path = Path(run_dir) / "automation-runs.jsonl"
+    if not path.is_file():
+        return 0
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    appended = execution_ledger.append(root, rows)
+    if appended:
+        automation_index.refresh_quarantine(root)
+    return appended
+
+
 def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
     """Merge results/exec-<role>.json into run-results.json. Executors never edit run-results.json.
 
@@ -545,7 +559,7 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
                 run["first_failure"] = {"case_id": item["id"], "step": str(attempt.get("first_failure_step", "unknown")),
                                         "at": attempt["end"]}
         save(run_dir, "run-results.json", results, root)
-        appended = 0
+        appended = _ledger_runner_rows(run_dir, root)  # automation runs feed the flaky rate (rule 50), never rule 31
         _record_merge(run, source, "run-results.json", run_dir,
                       f"{len(result['cases'])} cases, {len(result['returned'])} returned; statuses wait for the Verifier")
         rel = source.relative_to(run_dir).as_posix()

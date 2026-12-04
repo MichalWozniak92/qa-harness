@@ -14,7 +14,7 @@ from scripts import usage_report
 from scripts.common import ROOT, HarnessError, iso
 
 LATER = {
-    "suite": 6, "traces": 9, "retention": 9,
+    "traces": 9, "retention": 9,
 }
 
 
@@ -272,8 +272,8 @@ PASSTHROUGH = {
     "testplan": ("Business test plan: render | validate | diff (section 12)", "scripts.render_test_plan"),
     "capabilities": ("docs/capabilities.md from profile, gate 1 results and files", "scripts.capabilities"),
     "preflight": ("Gate 1: one small read per integration into docs/integrations.json", "scripts.preflight"),
-    "testomat": ("testomat.io: pull a baseline, list upstream conflicts, publish an accepted change list, retire named cases, delete-sandbox "
-                 "(gate 20)", "scripts.testomat"),
+    "testomat": ("testomat.io: pull a baseline, list upstream conflicts, publish an accepted change list, retire named cases, delete-sandbox, "
+                 "junit (regression results; gate 20)", "scripts.testomat"),
     "postman": ("Postman: build --openapi <file> | traffic <run> (from Proxyman, diff in the run) | accept <run> <name>... "
                 "| sync to the profile workspace (external write)", None),
     "proxy": ("Proxyman rules and SSL proxying of a run, recorded and restored: rule add|on|off|remove|list|check|cleanup|"
@@ -487,10 +487,11 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--title", required=True)
     s.set_defaults(handler=cmd_new_id)
 
-    from scripts import exec_cli, project_cli, report_cli
+    from scripts import automation_cli, exec_cli, project_cli, report_cli
     exec_cli.register(sub)
     report_cli.register(sub)
     project_cli.register(sub)
+    automation_cli.register(sub)
 
     for name, step in LATER.items():
         s = sub.add_parser(name, help=f"Arrives in build step {step}", add_help=False)

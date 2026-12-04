@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 from scripts import profile as profile_mod
-from scripts.common import ROOT
+from scripts.common import ROOT, HarnessError
 
 
 def _run(ref: str) -> Path:
@@ -171,9 +171,9 @@ def cmd_exec(args) -> int:
         return 3 if problems else 0
     elif op == "maestro":
         result = maestro_run.run(run_dir, args.case, args.platform, args.prefix, ROOT)
-        _print({k: result[k] for k in ("case_id", "mode", "status", "junit", "debug_output", "report", "continuation_step",
-                                       "continuation_state")})
-        return 0 if result["status"] == "PASS" else 3
+        _print({k: result[k] for k in ("case_id", "mode", "status", "flaky", "evidence", "junit", "debug_output", "report",
+                                       "continuation_step", "continuation_state", "note") if k in result})
+        return 0 if result["status"] == "PASS" and not result.get("flaky") else 3
     elif op == "skip":
         plan = state.load(run_dir, "plan.json", ROOT)
         ids = [c["id"] for c in plan["cases"] if args.platform in c["platforms"]] if args.all else args.case
@@ -314,24 +314,103 @@ def cmd_provenance(args) -> int:
     return 0
 
 
+AUTOMATION_OPS = ["index", "diff", "propose", "candidates", "decide", "target", "release", "order", "run", "validate",
+                  "hierarchy", "merge", "lint", "gate", "probe", "review-order", "approve-assertions", "defect-check"]
+
+
 def cmd_automation(args) -> int:
-    from scripts import automation_index, qa_db, state
-    if args.op == "index":
+    """The automation module (build step 6): index, candidates, the agent's target, orders, runs and gate 17."""
+    from scripts import (automation_agent, automation_candidates, automation_index, automation_lint, mutation_probe,
+                         qa_db, state)
+    op = args.op
+    if op == "index":
         index = automation_index.build(ROOT)
         cases = automation_index.sync_db(ROOT, qa_db.db_path(ROOT))
-        _print({"entries": {k: v["status"] for k, v in index["entries"].items()}, "testcases_indexed": cases})
-    elif args.op == "propose":
-        _print(automation_index.propose_plan(ROOT, _run(args.run)))
-    else:
-        plan = state.load(_run(args.run), "plan.json", ROOT)
-        _print(automation_index.plan_differences(ROOT, plan))
+        _print({"entries": {k: v["status"] + (" quarantine" if v.get("quarantine") else "") for k, v in index["entries"].items()},
+                "testcases_indexed": cases})
+        return 0
+    if op == "lint":
+        paths = ([args.run] if args.run else []) + list(args.paths or [])  # lint takes paths, no run
+        report = automation_lint.lint(ROOT, paths or None, syntax=not args.no_syntax)
+        _print(report if args.json else automation_lint.render(report))
+        return 0 if report["ok"] else 3
+    if not args.run:
+        raise HarnessError(f"automation {op} needs the run")
+    run_dir = _run(args.run)
+    if op == "propose":
+        _print(automation_index.propose_plan(ROOT, run_dir))
+    elif op == "diff":
+        _print(automation_index.plan_differences(ROOT, state.load(run_dir, "plan.json", ROOT)))
+    elif op == "candidates":
+        data = automation_candidates.refresh(run_dir, ROOT, project=args.project)
+        _print(automation_candidates.to_json(data) if args.json else automation_candidates.render(data))
+    elif op == "decide":
+        if not (args.case and args.decision and args.by):
+            raise HarnessError("automation decide needs --case, --decision and --by")
+        for case in args.case:
+            _print(automation_candidates.decide(run_dir, case, args.decision, args.by))
+    elif op == "target":
+        _print(automation_agent.target(run_dir, _platform(args), ROOT, args.commit, install=not args.no_install))
+    elif op == "release":
+        _print(automation_agent.release(run_dir, ROOT))
+    elif op == "order":
+        _print(automation_agent.order(run_dir, args.case or [], _platform(args), ROOT))
+    elif op == "run":
+        if not args.flow:
+            raise HarnessError("automation run needs --flow <path under automation/maestro>")
+        outcome = automation_agent.run_flow(run_dir, automation_agent._flow_path(ROOT, args.flow), _platform(args), "debug", ROOT)
+        _print({k: outcome.get(k) for k in ("passed", "junit", "debug_output", "failure", "report")})
+        return 0 if outcome["passed"] else 3
+    elif op == "validate":
+        result = automation_agent.validate(run_dir, _one_case(args), _platform(args), ROOT)
+        _print({k: result[k] for k in ("case", "platform", "flow", "consecutive_green", "passed", "path")})
+        return 0 if result["passed"] else 3
+    elif op == "hierarchy":
+        _print(automation_agent.hierarchy(run_dir, _platform(args), ROOT))
+    elif op == "merge":
+        if not args.result:
+            raise HarnessError("automation merge needs --result results/exec-auto-<platform>-b<n>.json")
+        _print(automation_agent.merge(run_dir, args.result, ROOT))
+    elif op == "gate":
+        result = automation_lint.gate(run_dir, _one_case(args), ROOT)
+        _print(automation_lint.render_gate(result))
+        return 0 if result["passed"] else 3
+    elif op == "probe":
+        result = mutation_probe.probe(run_dir, _one_case(args), _platform(args), ROOT, by=args.by or "superagent")
+        _print({k: result.get(k) for k in ("case", "platform", "verdict", "detail", "rule", "flows_hit", "junit")})
+        return 0 if result["verdict"] in {"killed_in_assertion", "not_applicable"} else 3
+    elif op == "review-order":
+        _print(automation_agent.review_order(run_dir, args.case or [], ROOT))
+    elif op == "approve-assertions":
+        if not args.by:
+            raise HarnessError("approve-assertions needs --by <tester> after the tester's decision (rule 63)")
+        _print(automation_lint.approve_assertions(run_dir, _one_case(args), args.by))
+    elif op == "defect-check":
+        result = automation_agent.defect_check(run_dir, _one_case(args), _platform(args), args.fix_commit, ROOT,
+                                               unbuildable=args.unbuildable)
+        _print({k: result.get(k) for k in ("case", "verdict", "detail", "fix_commit", "before_commit")})
+        return 0 if result["verdict"] in {"proven", "unbuildable"} else 3
     return 0
 
 
+def _platform(args) -> str:
+    if not args.platform:
+        raise HarnessError("give --platform ios|android")
+    return args.platform
+
+
+def _one_case(args) -> str:
+    if not args.case or len(args.case) != 1:
+        raise HarnessError("give exactly one --case L-<hex>")
+    return args.case[0]
+
+
 def cmd_ledger(args) -> int:
-    from scripts import execution_ledger, qa_db
+    from scripts import automation_index, execution_ledger, qa_db
     if args.op == "sync":
         _print({"indexed": execution_ledger.sync_db(ROOT, qa_db.db_path(ROOT))})
+    elif args.op == "stats":
+        _print(execution_ledger.stats(ROOT, args.case, automation_index.profile_quarantine(ROOT)))
     else:
         _print(execution_ledger.summary(ROOT))
     return 0
@@ -352,6 +431,14 @@ def cmd_mask_accounts(args) -> int:
 def cmd_image(args) -> int:
     from scripts import image_prep
     run_dir = _run(args.run)
+    if args.op == "frames":  # a message shown briefly: recording frames read by OCR (frames.py, gate 27)
+        from scripts import frames
+        if not (args.case and args.platform and args.recording):
+            raise HarnessError("image frames needs --case, --platform and --recording")
+        _print(frames.extract(run_dir, args.case, args.platform, args.recording, args.fps))
+        return 0
+    if not args.file:
+        raise HarnessError("image prep needs a file")
     source = Path(args.file)
     if not source.is_absolute():  # relative to the run folder, or to the harness root (rehearsal: doubled run path)
         source = run_dir / source if (run_dir / source).exists() or not (ROOT / source).exists() else ROOT / source
@@ -551,12 +638,21 @@ def register(sub) -> None:
     s.add_argument("run"); s.add_argument("--platform", required=True); s.add_argument("--commit"); s.add_argument("--build")
     s.add_argument("--by"); s.set_defaults(handler=cmd_provenance)
 
-    s = sub.add_parser("automation", help="Automation index from the Maestro suite: index | diff <run> | propose <run>")
-    s.add_argument("op", choices=["index", "diff", "propose"]); s.add_argument("run", nargs="?")
+    s = sub.add_parser("automation", help="Automation module: index | candidates | decide | target | release | order | run | "
+                                          "validate | hierarchy | merge | lint | gate | probe | review-order | "
+                                          "approve-assertions | defect-check | diff | propose (build step 6, gate 17)")
+    s.add_argument("op", choices=AUTOMATION_OPS); s.add_argument("run", nargs="?")
+    s.add_argument("paths", nargs="*", help="lint: files (default: all of automation/)")
+    s.add_argument("--case", action="append"); s.add_argument("--platform", choices=["ios", "android"])
+    s.add_argument("--decision", choices=["accepted", "rejected", "deferred"]); s.add_argument("--by")
+    s.add_argument("--commit"); s.add_argument("--no-install", action="store_true"); s.add_argument("--flow")
+    s.add_argument("--result"); s.add_argument("--project", action="store_true"); s.add_argument("--json", action="store_true")
+    s.add_argument("--no-syntax", action="store_true"); s.add_argument("--fix-commit"); s.add_argument("--unbuildable")
     s.set_defaults(handler=cmd_automation)
 
-    s = sub.add_parser("ledger", help="Execution ledger: summary | sync (rows are written after the final status, verified)")
-    s.add_argument("op", choices=["summary", "sync"]); s.set_defaults(handler=cmd_ledger)
+    s = sub.add_parser("ledger", help="Execution ledger: summary | stats [--case L-x] | sync (verified rows after the final "
+                                      "status; runner rows of automation runs feed the flaky rate, rule 50)")
+    s.add_argument("op", choices=["summary", "stats", "sync"]); s.add_argument("--case"); s.set_defaults(handler=cmd_ledger)
 
     s = sub.add_parser("manual", help="exec-manual pane script: guides the tester through their cases (no model)")
     s.add_argument("run"); s.add_argument("--batch", required=True); s.set_defaults(handler=cmd_manual)
@@ -567,7 +663,10 @@ def register(sub) -> None:
     s.add_argument("run")
     s.set_defaults(handler=cmd_mask_accounts)
 
-    s = sub.add_parser("image", help="image prep <run> <file> [--crop x,y,w,h]: shrink and crop before a model views it")
-    s.add_argument("op", choices=["prep"]); s.add_argument("run"); s.add_argument("file")
+    s = sub.add_parser("image", help="image prep <run> <file> [--crop x,y,w,h]: shrink and crop before a model views it; "
+                                     "image frames <run> --case L-x --platform p --recording <file>: OCR of recording frames")
+    s.add_argument("op", choices=["prep", "frames"]); s.add_argument("run"); s.add_argument("file", nargs="?")
     s.add_argument("--crop"); s.add_argument("--max", type=int, default=1280)
+    s.add_argument("--case"); s.add_argument("--platform", choices=["ios", "android"]); s.add_argument("--recording")
+    s.add_argument("--fps", type=float, default=4.0)
     s.set_defaults(handler=cmd_image)

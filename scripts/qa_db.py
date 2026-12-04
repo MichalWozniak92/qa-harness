@@ -121,12 +121,19 @@ def fts_query(text: str) -> str:
     return " OR ".join(f'"{w}"' for w in words)
 
 
-def default_params(name: str, data: dict) -> dict:
+def default_params(name: str, data: dict, root: Path | None = None) -> dict:
     defaults = {
         "issue_types": json.dumps(data.get("enrich_issue_types", ["Bug"])),
         "statuses": json.dumps(data.get("retest_statuses", [])),
         "area": "",
     }
+    if name == "escaped_defects":  # brief section 12: a release from jira_versions or a date the tester gives
+        areas_file = Path(root or ROOT) / "config/areas.json"
+        areas = (json.loads(areas_file.read_text(encoding="utf-8")).get("areas") or {}) if areas_file.is_file() else {}
+        if isinstance(areas, list):
+            areas = {a.get("id"): a for a in areas if isinstance(a, dict) and a.get("id")}
+        defaults.update(release="", since="", area_suites=json.dumps({k: (v or {}).get("suite", "") for k, v in areas.items()
+                                                                    if isinstance(v, dict)}))
     if name == "daily_facts":
         from scripts.daily_digest import window  # since the previous working day (Monday: since Friday), local time
         since, until = window()
@@ -148,7 +155,7 @@ def stats(root: Path, data: dict, name: str | None = None, sql: str | None = Non
     if name:
         text, meta = load_query(root, name)
         body = check_sql(text)
-        merged = default_params(name, data)
+        merged = default_params(name, data, root)
         merged.update(params or {})
         if name == "possible_duplicates" and "text" in merged:
             merged["text"] = fts_query(merged["text"])

@@ -139,6 +139,22 @@ def _norm(value: str) -> str:
     return value
 
 
+def sync_versions(conn: sqlite3.Connection, client, project_key: str) -> int:
+    """The project's Jira versions with their release dates (escaped_defects, brief section 12); one read, no model."""
+    try:
+        answer = client.call("GET", f"/rest/api/3/project/{project_key}/versions")
+    except (HarnessError, AttributeError):
+        return 0
+    has_table = conn.execute("SELECT name FROM sqlite_master WHERE name = 'jira_versions'").fetchone() is not None
+    if not has_table or not isinstance(answer, list):
+        return 0
+    for item in answer:
+        if item.get("name"):
+            conn.execute("INSERT OR REPLACE INTO jira_versions (name, release_date, released, archived) VALUES (?, ?, ?, ?)",
+                         (item["name"], item.get("releaseDate"), int(bool(item.get("released"))), int(bool(item.get("archived")))))
+    return len(answer)
+
+
 def sync(root: Path = ROOT, data: dict | None = None, full: bool = False, client=None, db: Path | None = None,
          page_size: int = 100) -> dict:
     root = Path(root)
@@ -172,9 +188,10 @@ def sync(root: Path = ROOT, data: dict | None = None, full: bool = False, client
                 newest = record["updated_at"]
         removed = prune(conn, data)
         total = conn.execute("SELECT COUNT(*) FROM jira_issues").fetchone()[0]
+        versions = sync_versions(conn, client, data["tracker"]["project_key"])
     qa_db.record_sync(path, source, total, newest)
     return {"source": source, "mode": "full" if not cursor else "incremental", "jql": jql, **counts,
-            "removed_outside_window": removed, "records_in_db": total, "requests": client.requests,
+            "removed_outside_window": removed, "records_in_db": total, "versions": versions, "requests": client.requests,
             "raw_bytes": client.bytes_received, "seconds": round(time.monotonic() - started, 1), "as_of": iso(),
             "model_tokens": 0}
 
