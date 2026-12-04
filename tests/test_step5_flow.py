@@ -314,7 +314,7 @@ class FakeCheckTests:
     """check-tests stand-in: push writes test IDs into the files; pull writes what was pushed."""
 
     def __init__(self):
-        self.pushed, self.calls = {}, []
+        self.pushed, self.calls, self.updated = {}, [], []
 
     def __call__(self, argv, **kwargs):
         import re
@@ -325,11 +325,14 @@ class FakeCheckTests:
             n = 0
             for path in folder.glob("**/*.test.md"):  # the real default without --files
                 text = path.read_text()
-                def add(match):
+                def add(match):  # like check-tests: a block with an ID updates that test, one without gets a new ID
                     nonlocal n
+                    if match.group(1):
+                        self.updated.append(match.group(1).strip()[4:])
+                        return match.group(0)
                     n += 1
                     return match.group(0).replace("<!-- test", f"<!-- test\nid: @T{n:08x}", 1)
-                text = re.sub(r"<!-- test\n", lambda m: add(m), text)
+                text = re.sub(r"<!-- test\n(id: @T[0-9a-f]+\n)?", lambda m: add(m), text)
                 text = text.replace("<!-- suite -->", "<!-- suite\nid: @S0000000a\n-->", 1)
                 path.write_text(text)
                 self.pushed[path.name] = text
@@ -364,6 +367,27 @@ def test_publish_needs_acceptance_holds_back_conflicts_and_reads_back(exec_run, 
     assert "**Pass:**" not in pushed and "### Steps" in pushed
     project_file = next((deployed / "testcases").rglob("L-aaaa01.test.md")).read_text()
     assert "**Technique:**" in project_file and "**Executor:**" in project_file
+
+
+def test_an_update_keeps_its_testomat_id(exec_run, deployed, monkeypatch):
+    """0.5.9: an updated case is pushed with its testomat.io ID in the test block, so check-tests updates it in place;
+    before, every update became a new test next to the old one (found on the first project's rework publication)."""
+    from scripts import profile as profile_mod
+    monkeypatch.setattr(testomat, "credentials", lambda data, runner=None, target="project": ("proj", "tstmt_x"))
+    maintenance.changes(exec_run, deployed)
+    state.add_consent(exec_run, "testomatio-publish", "all", "Tester", None, deployed)
+    fake = FakeCheckTests()
+    first = testomat_publish.publish(exec_run, deployed, runner=fake)
+    ids = json.loads((deployed / "testcases/id-map.json").read_text())
+    project_file = next((deployed / "testcases").rglob("L-aaaa01.test.md"))
+    project_file.write_text(project_file.read_text().replace("### Expected result\n\n", "### Expected result\n\nOlder text. ", 1))
+    testomat.pull(profile_mod.load(deployed), exec_run / "testomat-baseline", runner=fake)
+    changes = maintenance.changes(exec_run, deployed)
+    assert changes["update"] == 1 and changes["new"] == 0
+    second = testomat_publish.publish(exec_run, deployed, runner=fake)
+    assert second["verified"] and second["published"] == ["L-aaaa01"] and fake.updated == [ids["L-aaaa01"]]
+    assert json.loads((deployed / "testcases/id-map.json").read_text())["L-aaaa01"] == ids["L-aaaa01"]
+    assert len(first["published"]) == 4
 
 
 def test_a_push_that_creates_nothing_promotes_nothing(exec_run, deployed, monkeypatch):
@@ -403,6 +427,7 @@ def test_sandbox_publication_and_deletion(exec_run, deployed, monkeypatch):
         def __exit__(self, *a): return False
         def call(self, name, args):
             self.calls.append((name, args["command"]))
+            assert not str(args.get("test_id") or args.get("suite_id")).startswith("@")  # 0.5.9: bare IDs only
             if args["command"] == "get":
                 return {"is_error": False, "data": {"error": "not found", "status": 404}}
             return {"is_error": False, "data": {}}

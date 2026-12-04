@@ -67,6 +67,10 @@ def build_push_folder(run_dir: Path, items: list[dict], root_suite: str) -> tupl
         # testomat.io gets the published view: Basis, Automation, Setup, Preconditions, Data, steps and the
         # expected result; the harness fields stay in the project's case file (tester, 2026-12-04)
         draft = testcase_files.public_text((Path(run_dir) / item["draft"]).read_text(encoding="utf-8"))
+        if item.get("testomat_id"):
+            # check-tests updates a test in place only when its block carries the test's ID; without it every update
+            # became a new test next to the old one (0.5.9, found on the first project's rework publication)
+            draft = draft.replace("<!-- test\n", f"<!-- test\nid: {item['testomat_id']}\n", 1)
         # check-tests push takes only **/*.test.md without --files (step 5 demo: a .md file pushed nothing, exit 0)
         name = re.sub(r"[^a-z0-9]+", "-", item["suite"].lower()).strip("-") + ".test.md"
         if name not in texts:
@@ -182,17 +186,19 @@ def delete_sandbox(run_dir: Path, root: Path = ROOT, client_factory=None) -> dic
     deleted, still = [], []
     with factory() as client:
         for tid in record["ids"].values():
-            answer = client.call("tests", {"command": "delete", "test_id": tid})
+            answer = client.call("tests", {"command": "delete", "test_id": testomat.api_id(tid)})
             if testomat.api_error(answer) is None:
                 deleted.append(tid)
         for sid in reversed(record.get("suites") or []):
-            answer = client.call("suites", {"command": "delete", "suite_id": sid})
+            answer = client.call("suites", {"command": "delete", "suite_id": testomat.api_id(sid)})
             if testomat.api_error(answer) is None:
                 deleted.append(sid)
         for tid in record["ids"].values():
-            if testomat.api_error(client.call("tests", {"command": "get", "test_id": tid})) is None:
+            if testomat.api_error(client.call("tests", {"command": "get", "test_id": testomat.api_id(tid)})) is None:
                 still.append(tid)
     record.update(deleted_at=iso(), deleted=deleted, still_present=still)
     write_json_atomic(path, record)
-    _write(run_dir, key, "verified" if not still else "failed", "sandbox", f"{len(deleted)} deleted, {len(still)} still present")
+    # a test counts as gone only when this call deleted it and the read-back no longer finds it
+    gone = not still and all(tid in deleted for tid in record["ids"].values())
+    _write(run_dir, key, "verified" if gone else "failed", "sandbox", f"{len(deleted)} deleted, {len(still)} still present")
     return {"deleted": deleted, "still_present": still}

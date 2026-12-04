@@ -22,6 +22,13 @@ CHECK_TESTS = "check-tests@0.22.2"
 TEST_ID = re.compile(r"^id:\s*(@T[0-9a-f]{8})\s*$", re.M)
 
 
+def api_id(testomat_id: str) -> str:
+    """The ID as the API and the MCP server take it: `@T1ad0f469` in a Markdown file is `1ad0f469` in a request (an
+    `@T` or `T` form answers 404, found on the first project in 0.5.9); suites likewise without `@S`."""
+    text = str(testomat_id).strip()
+    return text[2:] if text[:2] in {"@T", "@S"} else text
+
+
 def service(data: dict, target: str = "project") -> str:
     """Keychain service of a testomat.io target: the project, or the sandbox test project the profile names for
     publication (`testomatio.publish_target: sandbox`, decision 2026-12-02); both stay in the project's namespace."""
