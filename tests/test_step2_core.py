@@ -650,3 +650,30 @@ def test_postman_project_sync_keeps_uids_and_refuses_secrets(tmp_path, monkeypat
     (root / "config/project.json").write_text(json.dumps(data))
     assert postman_api.main(["sync"], root=root) == 0 and '"verified": true' in capsys.readouterr().out
     assert postman_api.main(["sync"], root=tmp_path / "none") == 2
+
+
+def test_a_baseline_pull_lands_in_the_run_folder_once(run_dir, deployed, monkeypatch):
+    """First project, 2026-12-05: check-tests resolves -d against its cwd, and the cwd was the target itself, so a
+    relative target was nested a second time (<target>/<target>)."""
+    monkeypatch.chdir(deployed)
+    monkeypatch.setattr(testomat, "credentials", lambda data, runner=None, target="project": ("proj", "tstmt_x"))
+
+    def check_tests(argv, cwd=None, **kwargs):
+        folder = Path(cwd) / argv[argv.index("-d") + 1]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "s.md").write_text("<!-- test\nid: @Taaaaaaaa\n-->\n## Case\n")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    testomat.pull({"project_slug": "shop"}, (run_dir / "testomat-baseline").relative_to(deployed), runner=check_tests)
+    assert (run_dir / "testomat-baseline/s.md").is_file()
+
+
+def test_a_baseline_pull_by_run_id_goes_to_that_run(run_dir, deployed, monkeypatch):
+    """First project, 2026-12-05: `testomat pull --run <run ID>` took the ID as a path and wrote
+    <cwd>/<run ID>/testomat-baseline."""
+    from scripts import common
+    monkeypatch.setattr(common, "ROOT", deployed)
+    monkeypatch.chdir(deployed)
+    seen = []
+    monkeypatch.setattr(testomat, "pull", lambda data, target, suite_ids=None, where="project": seen.append(Path(target)))
+    assert testomat.main(["pull", "--run", run_dir.name]) == 0
+    assert seen == [run_dir.resolve() / "testomat-baseline"]

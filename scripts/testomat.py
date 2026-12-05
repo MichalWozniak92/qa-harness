@@ -80,6 +80,7 @@ def check_tests(data: dict, args: list[str], cwd: Path, runner=subprocess.run, c
 
 def pull(data: dict, target: Path, suite_ids: list[str] | None = None, runner=subprocess.run, cred_runner=None,
          where: str = "project") -> dict:
+    target = Path(target).resolve()  # check-tests resolves -d against its cwd, which is the target itself
     target.mkdir(parents=True, exist_ok=True)
     args = ["pull", "-d", str(target), "--force"] + (["--suite-ids", ",".join(suite_ids)] if suite_ids else [])
     result = check_tests(data, args, target, runner, cred_runner, target=where)
@@ -148,8 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         data = profile_mod.load(ROOT)
-        run = Path(args.run)
-        suites = args.suite_ids.split(",") if args.suite_ids else None
+        suites =args.suite_ids.split(",") if args.suite_ids else None
         if args.op == "junit":
             from scripts import run_folder, testomat_junit
             run_dir = run_folder.resolve_run(ROOT, args.run)
@@ -165,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
             outcome = action(run_dir, ROOT)
             print(json.dumps(outcome, indent=2, ensure_ascii=False))
             return 0 if outcome.get("verified", True) and not outcome.get("still_present") and not outcome.get("failed") else 3
+        from scripts import run_folder
+        run = run_folder.resolve_run(ROOT, args.run)  # a run ID or key, not only a path (first project 2026-12-05)
         if args.op == "pull":
             pull(data, run / "testomat-baseline", suites, where=args.target)
             print(json.dumps({"baseline": str(run / "testomat-baseline"), "tests": len(index_pulled(run / "testomat-baseline"))}))
