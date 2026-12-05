@@ -285,3 +285,16 @@ def test_the_drive_dispatches_executor_groups_while_the_automation_agent_works(a
     monkeypatch.setattr(herdr_ctl, "wait_any", lambda *a, **k: next(events))
     outcome = exec_drive.drive(agent_run, deployed, herdr=object(), minutes=5, passive=lambda *a: None)
     assert dispatched and outcome["stop"] == "automation_result"
+
+
+def test_review_order_names_the_testers_approval_of_flagged_assertions(agent_run, deployed, monkeypatch):
+    """First project, 2026-12-05: the guard file showed needs_decision for an assertion change the tester had approved;
+    the reviewer got the guard but not automation-approvals.json."""
+    from scripts import automation_lint
+    write_flow(deployed)
+    automation_index.build(deployed)
+    monkeypatch.setattr(agent, "_git", lambda root, *args: subprocess.CompletedProcess(args, 0, "", ""))
+    automation_lint.approve_assertions(agent_run, "L-aaaa03", "Tester")
+    review = agent.review_order(agent_run, ["L-aaaa03"], deployed)
+    assert "automation-approvals.json" in review["inputs"]
+    assert "decided by the tester" in (agent_run / review["order"]).read_text()

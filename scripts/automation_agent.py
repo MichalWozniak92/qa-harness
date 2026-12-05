@@ -679,6 +679,10 @@ def review_order(run_dir: Path, cases: list[str], root: Path = ROOT) -> dict:
         inputs += [rel(p) for p in sorted((run_dir / "automation-probes").glob(f"{case}-*.json"))]
         if (run_dir / f"fixed-defect-{case}.json").is_file():
             inputs.append(f"fixed-defect-{case}.json")
+    approvals = run_dir / "automation-approvals.json"
+    approved = sorted(set(cases) & set(read_json(approvals))) if approvals.is_file() else []
+    if approved:  # the guard still says needs_decision; the tester decided it (rule 63; first project, 2026-12-05)
+        inputs.append("automation-approvals.json")
     expected = []
     for case in cases:
         record = _case_record(root, run_dir, case)
@@ -686,7 +690,10 @@ def review_order(run_dir: Path, cases: list[str], root: Path = ROOT) -> dict:
     lines = [f"# Automation review {number}", "",
              "Your procedure: `.claude/skills/qa-automation-review/SKILL.md`. Read only the files below (fresh context: no "
              "transcript of the author).", "", "## Cases", "", *expected, "", "## Inputs", "",
-             *[f"- `{p}`" for p in inputs], "", "## Output", "",
+             *[f"- `{p}`" for p in inputs], "",
+             *([(f"An assertion change the guard marks `needs_decision` for {', '.join(approved)} was decided by the "
+                 "tester (`automation-approvals.json`, rule 63): not a finding."), ""] if approved else []),
+             "## Output", "",
              "- `automation-review.md` in the run folder: at most 15 lines, the cases reviewed, findings (correctness, "
              "flakiness risk, rule violations; no cosmetics) and a last line `Verdict: approve` or `Verdict: changes`.", ""]
     path = run_dir / "orders" / f"automation-reviewer-{number}.md"
