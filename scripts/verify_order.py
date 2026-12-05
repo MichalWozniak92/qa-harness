@@ -75,6 +75,13 @@ def _row_block(run_dir: Path, scenario: dict, case: dict, check: dict, images: t
     if scenario.get("state_check"):
         sc = scenario["state_check"]
         lines.append(f"- State check through the API: {sc.get('status')} ({sc.get('record', '-')})")
+    record = Path(run_dir) / "state-checks" / f"{scenario['id']}-{scenario['platform']}-state.json"
+    if record.is_file():  # the newest check, also one run after the row merged (gate 8; first project 2026-12-05)
+        rc = read_json(record)
+        counts = f", {rc['tests']} tests, {rc.get('failures', 0)} failures" if rc.get("tests") is not None else ""
+        lines.append(f"- State check record `{record.relative_to(run_dir).as_posix()}`: {rc.get('status')}{counts}, test "
+                     f"`{rc.get('test', '-')}`, checked at {rc.get('checked_at', '?')}"
+                     + (f"; {rc['reason'][:200]}" if rc.get("reason") else ""))
     if scenario.get("retest_of") or scenario.get("retest_parent"):
         lines.append(f"- Retest of {scenario.get('retest_of') or scenario.get('retest_parent')}")
     lines.append(f"- Evidence check (script, gate 27): {check.get('result')}")

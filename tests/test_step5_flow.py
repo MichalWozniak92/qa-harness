@@ -178,6 +178,19 @@ def _final(run_dir, deployed, status="PASS"):
     state.merge_result(run_dir, run_dir / "results/exec-android-b1.json", deployed)
 
 
+def test_verifier_order_names_the_state_check_record_of_a_row(exec_run, deployed):
+    """First project, 2026-12-05: the API end-state check of a P0 PASS (gate 8) ran after the row merged; its record in
+    state-checks/ was not in the Verifier's order."""
+    _final(exec_run, deployed)
+    (exec_run / "state-checks").mkdir(exist_ok=True)
+    write_json(exec_run / "state-checks/L-aaaa03-android-state.json", {
+        "case": "L-aaaa03", "platform": "android", "kind": "state", "test": "automation/api/test_l_aaaa03_state.py",
+        "checked_at": iso(), "record": "state-checks/L-aaaa03-android-state.json", "status": "PASS", "tests": 2,
+        "failures": 0, "errors": 0})
+    text = (exec_run / verify_order.build(exec_run, deployed)["order"]).read_text()
+    assert "`state-checks/L-aaaa03-android-state.json`: PASS, 2 tests, 0 failures" in text
+
+
 def test_verifier_order_lists_rows_with_the_script_check(exec_run, deployed):
     with pytest.raises(HarnessError, match="Nothing to verify"):
         verify_order.build(exec_run, deployed)
