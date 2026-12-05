@@ -27,7 +27,8 @@ def test_forks_and_untyped_agent_calls_are_denied(deployed, agent_input):
 
 def test_subagents_need_a_registered_definition_or_consent(deployed, run_dir):
     assert denied(call(deployed, "Agent", {"subagent_type": "general-purpose"}), "built-in")
-    assert denied(call(deployed, "Agent", {"subagent_type": "figma-compare"}), "rule 43")  # role without a definition yet (step 7)
+    assert denied(call(deployed, "Agent", {"subagent_type": "ux-a11y-reviewer"}), "rule 43")  # no role, no definition
+    assert call(deployed, "Agent", {"subagent_type": "figma-compare"}) is None  # defined in build step 7
     assert call(deployed, "Agent", {"subagent_type": "automation-reviewer"}) is None  # defined in build step 6
     assert call(deployed, "Agent", {"subagent_type": "planner"}) is None  # defined in build step 2
     agents = deployed / ".claude/agents"

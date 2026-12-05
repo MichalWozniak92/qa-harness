@@ -1,0 +1,16 @@
+{
+  "name": "qa-harness-web",
+  "private": true,
+  "description": "Pinned Node tools of the harness web module (build step 7): Playwright Test with its test agents' MCP server, and the TypeScript lint of gate 17. Installed by python3 qa.py web setup (npm ci) only when the web module is on; node_modules/ is ignored.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.11",
+    "eslint": "10.16.0",
+    "eslint-plugin-playwright": "2.12.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

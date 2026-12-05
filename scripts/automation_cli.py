@@ -55,7 +55,7 @@ def cmd_build_apk(args) -> int:
 
 def register(sub) -> None:
     s = sub.add_parser("suite", help="Automation suite pr | nightly | rc, locally on a simulator or emulator (brief section 9)")
-    s.add_argument("name", choices=["pr", "nightly", "rc"]); s.add_argument("--platform", required=True, choices=["ios", "android"])
+    s.add_argument("name", choices=["pr", "nightly", "rc"]); s.add_argument("--platform", required=True, choices=["ios", "android", "web"])
     s.add_argument("--device"); s.add_argument("--run"); s.add_argument("--base"); s.add_argument("--head")
     s.add_argument("--testomat", metavar="RUN", help="send the JUnit to testomat.io as this regression run's results")
     s.add_argument("--dry-run", action="store_true"); s.set_defaults(handler=cmd_suite)

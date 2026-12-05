@@ -575,7 +575,8 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
         proposed = app_knowledge.from_result(root, run_dir, result, cases)  # accepted by the tester at closure
         return {"merged": len(result["cases"]), "returned": result["returned"], "carry_over": result["carry_over"],
                 "ledger_rows": appended, "downgraded_no_evidence": downgraded,
-                "knowledge_proposed": [p["id"] for p in proposed]}
+                "knowledge_proposed": [p["id"] for p in proposed],
+                **({"assertion_proposals": result["assertion_proposals"]} if result.get("assertion_proposals") else {})}
 
 
 def _merge_cleanup(run_dir: Path, run: dict, source: Path, result: dict, root: Path) -> dict:
@@ -890,6 +891,59 @@ def _merge_status(run_dir: Path, run: dict, results: dict, proposal: dict, root:
     appended = execution_ledger.append(root, rows)
     return {"target": "run-results.json", "updates": len(checked), "ledger_rows": appended,
             "final": sum(1 for u, _, _ in checked if u.get("final"))}
+
+
+def merge_design_verdict(run_dir: Path, updates: list[dict], by: str, root: Path = ROOT) -> dict:
+    """Final statuses of design comparison cases (plan cases with `design_frames`) from the decided design review
+    (scripts/design_review.py verdict, rule 41, gate 22). The executor only captured the state; the comparison script, the
+    figma-compare subagent and the tester's decision on every difference give the verdict, so the row's status source is
+    the tester. The design files join the row's evidence; a final status writes the verified ledger row."""
+    from scripts import execution_ledger, validate_evidence, verification
+    run_dir = Path(run_dir).resolve()
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        plan = load(run_dir, "plan.json", root)
+        cases = {c["id"]: c for c in plan["cases"]}
+        results = load(run_dir, "run-results.json", root)
+        index = {(s["id"], s["platform"]): s for s in results["scenarios"]}
+        rows, problems = [], []
+        for update in updates:
+            scenario = index.get((update["id"], update["platform"]))
+            if scenario is None or not cases.get(update["id"], {}).get("design_frames"):
+                problems.append(f"{update['id']} on {update['platform']} is not an executed design comparison case")
+                continue
+            if scenario.get("final"):
+                problems.append(f"{update['id']} on {update['platform']} already has a final status")
+            missing = [e for e in update.get("evidence_add", []) if not (run_dir / e).is_file()]
+            if missing:
+                problems.append(f"{update['id']}: design evidence missing: {', '.join(missing[:3])}")
+        if problems:
+            raise HarnessError("Design verdict refused (nothing merged):\n  " + "\n  ".join(problems))
+        for update in updates:
+            scenario = index[(update["id"], update["platform"])]
+            if scenario.get("status") != update["status"]:
+                scenario.setdefault("previous", []).append({"status": scenario.get("status"),
+                                                            "status_source": scenario.get("status_source"),
+                                                            **({"subtype": scenario["subtype"]} if scenario.get("subtype") else {}),
+                                                            **({"reason": scenario["reason"]} if scenario.get("reason") else {})})
+            scenario.update(status=update["status"], status_source="tester", final=True)
+            for key in ("subtype", "reason"):
+                scenario.pop(key, None)
+            if update.get("classification"):
+                scenario["classification"] = update["classification"]
+            scenario["evidence"] = list(dict.fromkeys(list(scenario.get("evidence") or []) + update.get("evidence_add", [])))
+            block = {"by": "tester", "at": iso(), "evidence_check": "ok"}
+            block.update({k: v for k, v in update.get("verification", {}).items() if v})
+            scenario["verification"] = block
+            hashes = [validate_evidence.sha(run_dir / e) for e in scenario["evidence"]
+                      if (run_dir / e).is_file() and e.endswith(".png")]
+            rows.append(verification.ledger_row(run["run_id"], scenario, cases[scenario["id"]], {"hashes": hashes}, "tester"))
+        save(run_dir, "run-results.json", results, root)
+        appended = execution_ledger.append(root, rows)
+        _record_merge(run, run_dir / "design/review.json", "run-results.json", run_dir,
+                      f"design verdict by {by}: {len(updates)} rows")
+        save(run_dir, "run.json", run, root)
+    return {"target": "run-results.json", "ledger_rows": appended}
 
 
 def verdict(run_dir: Path, root: Path = ROOT, draft: bool = False) -> dict:

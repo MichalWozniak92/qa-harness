@@ -12,6 +12,9 @@ README.md
 CLAUDE.md
 pyproject.toml
 requirements-dev.txt
+package.json
+package-lock.json
+eslint.config.mjs
 .gitignore
 .env.example
 .githooks/
@@ -30,6 +33,7 @@ config/run-steps.json
 config/model-prices.json
 config/tool-versions.json
 config/core-paths.txt
+config/tsconfig.playwright.json
 config/capabilities.json
 config/qa-workflow-rules.md
 config/qa-comment-template.md

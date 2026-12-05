@@ -1,0 +1,15 @@
+{
+  "//": "tsc --noEmit for Playwright tests in gate 17 (build step 7); qa.py automation lint passes the files.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "types": [
+      "node"
+    ]
+  }
+}

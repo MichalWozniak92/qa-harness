@@ -29,6 +29,7 @@ CONFIG_SCHEMAS = {
 LATER = [
     (re.compile(r"^testcases/.+\.test\.md$|/testcases/.+\.test\.md$"), "scripts/validate_testcases.py"),
     (re.compile(r"^automation/(maestro|api|playwright)/.+\.(ya?ml|py|ts)$"), "scripts/automation_lint.py"),
+    (re.compile(r"/automation/playwright/tests/(?!seed\.spec\.ts$)[^/]+\.spec\.ts$"), "scripts/automation_lint.py"),  # step 7
     (re.compile(r"/orders/exec-[a-z]+(-[a-z]+)?-b\d+\.md$"), "scripts/validate_orders.py"),  # not exec-*-msg-<n>.md
 ]
 

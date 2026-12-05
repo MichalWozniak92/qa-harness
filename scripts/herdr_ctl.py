@@ -112,9 +112,14 @@ def check(herdr: Herdr | None = None) -> dict:
     return {"protocol": server.get("protocol"), "version": server.get("version"), "pane": herdr.env.get("HERDR_PANE_ID")}
 
 
+WEB_MCP = "config/claude/mcp-playwright.json"
+
+
 def claude_args(role: str, model: str) -> list[str]:
     args = ["--agent", role, "--model", model, "--permission-mode", "auto", "--setting-sources", "project,local",
             "--settings", "config/claude/pane-settings.json", "--strict-mcp-config", "--disallowedTools", DISALLOWED, "-n", role]
+    if role == "exec-web":  # Playwright's test agents' tools (build step 7); no other pane gets an MCP server
+        args[args.index("--strict-mcp-config") + 1:args.index("--strict-mcp-config") + 1] = ["--mcp-config", WEB_MCP]
     if len(" ".join(args)) > MAX_START_ARGS:
         raise HarnessError("pane start command is too long for the macOS terminal line limit")
     return args
@@ -130,6 +135,21 @@ def _role_model(root: Path, role: str, retest: bool) -> str:
 
 # --- operations ----------------------------------------------------------------------------------
 
+def web_env(run_dir: Path, root: Path, role: str) -> list[str]:
+    """The browser session for the exec-web pane's MCP server and Playwright config: base URL, hosts, viewport and the
+    path of the stored session, which the role never reads (rule 9, build step 7)."""
+    if role != "exec-web":
+        return []
+    from scripts import web
+    sess = web.load_session(run_dir)
+    values = {"QA_WEB_BASE_URL": sess["base_url"], "QA_WEB_ALLOWED_HOSTS": ",".join(sess["allowed_hosts"][1:]),
+              "QA_WEB_VIEWPORT": sess["viewport"], "QA_WEB_LOCALE": sess.get("locale", "en-GB")}
+    stored = web.storage_state_path(root, sess["environment"])
+    if stored.is_file():
+        values["QA_WEB_STORAGE_STATE"] = str(stored)
+    return [part for key, value in values.items() for part in ("--env", f"{key}={value}")]
+
+
 def start(run_dir: Path, role: str, root: Path = ROOT, herdr: Herdr | None = None, retest: bool = False,
           from_pane: str | None = None) -> dict:
     herdr = herdr or Herdr()
@@ -142,7 +162,7 @@ def start(run_dir: Path, role: str, root: Path = ROOT, herdr: Herdr | None = Non
         return {"pane_id": existing[0]["pane_id"], "status": "already running"}
     split = ["pane", "split"] + (["--pane", from_pane] if from_pane else ["--current"]) + [
         "--direction", "right", "--cwd", str(Path(root).resolve()), "--no-focus",
-        "--env", f"QA_ROLE={role}", "--env", f"QA_RUN_DIR={run_dir}"]
+        "--env", f"QA_ROLE={role}", "--env", f"QA_RUN_DIR={run_dir}"] + web_env(run_dir, root, role)
     pane = herdr.call(*split)["pane"]["pane_id"]
     timeout = (data.get("exec") or {}).get("pane_start_timeout_ms", 60000)
     started = herdr.call("agent", "start", role, "--kind", "claude", "--pane", pane, "--timeout", timeout, "--",

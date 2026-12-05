@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "automation/index.json: automation status per local case ID, built by automation_index.py from the Maestro suite (brief section 7). Never edited by hand.",
+  "title": "automation/index.json: automation status per local case ID, built by automation_index.py from the Maestro suite and the Playwright tests (brief section 7). Never edited by hand.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -144,6 +144,51 @@
           "clears_state": {
             "type": "boolean",
             "description": "The flow or a subflow clears the app data (launchApp clearState: true or clearState): simulators and emulators only, never a shared phone"
+          },
+          "web": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "description": "The case's Playwright test (build step 7) when the entry's main automation is a Maestro flow; a case with only a Playwright test has runner playwright and its path in path",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "suites": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "pr",
+                    "nightly",
+                    "rc"
+                  ]
+                }
+              },
+              "mutation": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "last_green_build": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           }
         }
       }

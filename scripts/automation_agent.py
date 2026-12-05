@@ -660,8 +660,10 @@ def review_order(run_dir: Path, cases: list[str], root: Path = ROOT) -> dict:
     from scripts import assertion_guard, automation_lint
     run_dir, root = Path(run_dir).resolve(), Path(root)
     diff = write_diff(run_dir, root)
-    entries = automation_index.load(root).get("entries") or {}
+    entries = automation_index.load(root, missing_ok=True).get("entries") or {}
     files = sorted({p for c in cases if c in entries for p in [entries[c]["path"]] + list(entries[c].get("prefix") or [])})
+    web_tests = [t for t in (automation_lint._run_web_test(run_dir, c) for c in cases) if t is not None]  # build step 7
+    files += [str(t) for t in web_tests]
     report = automation_lint.lint(root, files, syntax=False)
     write_json_atomic(run_dir / "automation-lint.json", report)
     guard_diff = _git(root, "diff", "--unified=0", "HEAD", "--", "testcases", "automation", "requirements").stdout
@@ -673,7 +675,7 @@ def review_order(run_dir: Path, cases: list[str], root: Path = ROOT) -> dict:
     number = (existing[-1] if existing else 0) + 1
     def rel(p: Path) -> str:
         return p.relative_to(run_dir).as_posix()
-    inputs = [rel(diff), "automation-lint.json", "automation-guard.json"]
+    inputs = [rel(diff), "automation-lint.json", "automation-guard.json"] + [rel(t) for t in web_tests]
     for case in cases:
         inputs += [rel(p) for p in sorted((run_dir / "automation-validation").glob(f"{case}-*.json"))]
         inputs += [rel(p) for p in sorted((run_dir / "automation-probes").glob(f"{case}-*.json"))]

@@ -13,6 +13,11 @@ header comments, so the Maestro syntax stays untouched:
     # qa-mutation-none: the asserted labels are static texts of the app bundle    no rule can break it (reason)
     # qa-fixed-defect: ABC-123 fix=1a2b3c4d                                       automation of a fixed defect (rule 57)
 
+Playwright tests (`automation/playwright/tests/**/*.spec.ts`, build step 7) declare their case the same way in
+`//` comments (`// qa-case:`, `// qa-mutation: url=<glob> status=<n> body=<json>`, `// qa-mutation-none:`, `// qa-tags:
+regression, suite-rc`); they run on web only. A case with a Maestro flow and a Playwright test keeps the flow as the
+entry and the test under `web`, with web added to the platforms; a case with only a test has runner playwright.
+
 The Maestro `tags:` of the flow become `tags` and `suites` (suite-pr, suite-nightly, suite-rc; `regression` implies
 nightly and rc, brief section 9). `runFlow` references become the prefix subflow list. `last_green_build`, `flaky`,
 `flaky_rate` and the quarantine survive a rebuild; the quarantine is computed from the ledger's runner rows (rule 50).
@@ -32,6 +37,8 @@ from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
 from scripts.jsonschema_lite import validate
 
 SUITE = "automation/maestro"
+PLAYWRIGHT = "automation/playwright/tests"
+TS_HEADER = re.compile(r"^//\s*qa-(case|mutation-none|mutation|tags):\s*(.+?)\s*$")
 INDEX = "automation/index.json"
 SCHEMA = "config/automation-index.schema.json"
 HEADER = re.compile(r"^#\s*qa-(case|automation|continuation-step|continuation|platforms|mutation-none|mutation|fixed-defect):"
@@ -147,6 +154,41 @@ def parse_flow(path: Path, suite_root: Path) -> list[tuple[str, dict]]:
     return found
 
 
+def parse_test(path: Path, root: Path) -> list[tuple[str, dict]]:
+    """A Playwright test's `//` header lines: its cases, tags, mutation (build step 7)."""
+    text = Path(path).read_text(encoding="utf-8")
+    meta: dict = {"case": []}
+    for line in text.splitlines()[:40]:
+        match = TS_HEADER.match(line.strip())
+        if match:
+            key, value = match.groups()
+            meta["case"].append(value) if key == "case" else meta.__setitem__(key, value)
+    tags = sorted({t.strip() for t in meta.get("tags", "").split(",") if t.strip()} | set(re.findall(r"@(suite-[a-z]+|regression)\b", text)))
+    mutation = None
+    if meta.get("mutation"):
+        fields = dict(re.findall(r"(\w+)=(\{.*\}|\[.*\]|\S+)", meta["mutation"]))
+        mutation = {"kind": "route", "url": fields.get("url"), "status": int(fields.get("status", 200))}
+    elif meta.get("mutation-none"):
+        mutation = {"kind": "none", "reason": meta["mutation-none"]}
+    entry = {"path": Path(path).relative_to(root).as_posix(), "sha256": hashlib.sha256(text.encode()).hexdigest()[:16],
+             "tags": tags, "suites": suites_of(tags), "mutation": mutation}
+    found = []
+    for case in meta["case"]:
+        if not CASE_ID.match(case):
+            raise HarnessError(f"{path}: {case!r} is not a local case ID L-<hex>")
+        found.append((case, dict(entry)))
+    return found
+
+
+def playwright_entries(root: Path) -> list[tuple[str, dict]]:
+    folder = Path(root) / PLAYWRIGHT
+    found = []
+    for path in sorted(folder.rglob("*.spec.ts")) if folder.is_dir() else []:
+        if path.name != "seed.spec.ts":
+            found += parse_test(path, Path(root))
+    return found
+
+
 def build(root: Path = ROOT) -> dict:
     root = Path(root)
     suite = root / SUITE
@@ -167,6 +209,26 @@ def build(root: Path = ROOT) -> dict:
                 entry["quarantined_at"] = old.get("quarantined_at")
                 entry["flaky_rate"] = old.get("flaky_rate")
                 entries[case] = entry
+    for case, web in playwright_entries(root):
+        old = ((previous.get("entries") or {}).get(case) or {})
+        old_web = old.get("web") or (old if old.get("runner") == "playwright" else {})
+        web["last_green_build"] = old_web.get("last_green_build") if old_web.get("sha256") == web["sha256"] else None
+        if case in entries and entries[case].get("web"):
+            raise HarnessError(f"{case} is declared by two Playwright tests: {entries[case]['web']['path']} and {web['path']}")
+        if case in entries and entries[case]["runner"] == "maestro":
+            if "web" in entries[case]["platforms"]:
+                raise HarnessError(f"{case}: the flow {entries[case]['path']} names web; Playwright runs web ({web['path']})")
+            entries[case]["web"] = web
+            entries[case]["platforms"] = entries[case]["platforms"] + ["web"]
+            continue
+        if case in entries:
+            raise HarnessError(f"{case} is declared by two Playwright tests: {entries[case]['path']} and {web['path']}")
+        entries[case] = {"status": "full", "platforms": ["web"], "runner": "playwright", "path": web["path"], "prefix": [],
+                         "continuation_step": None, "continuation_state": None, "last_green_build": web["last_green_build"],
+                         "flaky": bool(old.get("flaky")), "sha256": web["sha256"], "tags": web["tags"], "suites": web["suites"],
+                         "mutation": web["mutation"], "fixed_defect": None, "clears_state": False,
+                         "quarantine": bool(old.get("quarantine")), "quarantined_at": old.get("quarantined_at"),
+                         "flaky_rate": old.get("flaky_rate")}
     index = {"schema_version": 1, "generated_at": iso(), "suite_root": SUITE, "entries": entries}
     from scripts import execution_ledger
     execution_ledger.apply_quarantine(index, execution_ledger.read(root), profile_quarantine(root))
@@ -213,6 +275,15 @@ def load(root: Path = ROOT, missing_ok: bool = False) -> dict:
 
 def lookup(root: Path, case_id: str) -> dict | None:
     return load(root, missing_ok=True).get("entries", {}).get(case_id)
+
+
+def web_test(entry: dict | None) -> dict | None:
+    """The Playwright test of an index entry: the entry itself (runner playwright) or its `web` part (build step 7)."""
+    if not entry:
+        return None
+    if entry.get("runner") == "playwright":
+        return {k: entry.get(k) for k in ("path", "sha256", "tags", "suites", "mutation", "last_green_build")}
+    return entry.get("web")
 
 
 def mark_green(root: Path, case_id: str, build: str) -> None:

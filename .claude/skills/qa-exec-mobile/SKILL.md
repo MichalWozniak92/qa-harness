@@ -89,6 +89,12 @@ expectation (rule 63).
      step, then `python3 qa.py image frames <run> --case <id> --platform <platform> --recording <recording>` reads the
      frames by OCR; add the recording and the `frames-ocr.json` it prints to the evidence (gate 27 accepts the text
      found there when no tree caught it).
+   - **Design comparison case** (the order shows `design frames`): reach the state the frame shows with the order's
+     data, then for each frame `python3 qa.py device shot <run> --platform <platform> --case <id> --label design
+     --design <screen>__<state>` (it also saves `design/app/<id>__<screen>__<state>__<platform>.png`); never judge the
+     look yourself. Result: `INCONCLUSIVE` with subtype `design_review_pending`, reason "captured for the Figma
+     comparison", the screenshot as evidence; the design review and the tester decide its status (rule 41). A state you
+     cannot reach is BLOCKED as usual.
    - **Assertion.** Check the expected result in the accessibility tree (`agent-device snapshot -i`, `wait text`, `is`).
      For PASS also `python3 qa.py device tree <run> --platform <platform> --case <id> --label pass` and
      `python3 qa.py device shot ... --label pass`; both go into evidence (gate 27: `validate_evidence.py` checks capture time, platform and asserted text before the Verifier).

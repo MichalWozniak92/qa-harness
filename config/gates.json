@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "description": "Quality gates from brief section 13. Architecture tests require a script and a test for every automatic (yes or partial) gate whose build_step is reached, and skip gates of disabled modules at run time.",
-  "implemented_through_step": 6,
+  "implemented_through_step": 7,
   "gates": [
     {
       "number": 1,
@@ -299,13 +299,15 @@
       "number": 22,
       "name": "Design comparison",
       "when": "Before the final result of a task implementing designs",
-      "condition": "Every screen and state in scope has side-by-side, diff map and a design-review.md entry or a reason; every difference has crops from both images.",
+      "condition": "Every screen and state in scope has side-by-side, diff map and a design-review.md entry or a reason; every difference has crops from both images. Checked by python3 qa.py figma gate; python3 qa.py figma verdict refuses while it fails or a difference waits for the tester (rule 41).",
       "owner": "figma-compare, verifier",
-      "automation": "partial",
+      "automation": "yes",
       "modules": [
         "design"
       ],
-      "build_step": 7
+      "build_step": 7,
+      "script": "scripts/design_review.py",
+      "test": "tests/test_step7_design.py"
     },
     {
       "number": 23,

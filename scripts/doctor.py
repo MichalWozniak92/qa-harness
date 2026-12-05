@@ -409,6 +409,30 @@ def check_credentials(data: dict, runner=subprocess.run) -> list:
     return results
 
 
+def check_web(root: Path, data: dict | None, runner=subprocess.run) -> list:
+    """Web module (build step 7): the pinned Chromium in the browser cache, the project's automation/playwright/ with the
+    template's managed files, and a web environment in the profile."""
+    from scripts import web
+    results = []
+    if not (Path(root) / web.PLAYWRIGHT_BIN).exists():
+        return [("FAIL", "web", "Playwright is not installed in the harness folder: python3 qa.py web setup")]
+    try:
+        status = web.browser_status(root, runner)
+    except Exception as exc:  # noqa: BLE001 - a doctor line, never a crash
+        status = {"ok": False, "missing": [str(exc)[:120]], "builds": []}
+    results.append(("OK" if status["ok"] else "FAIL", "web chromium", ", ".join(status["builds"]) if status["ok"] else
+                    "missing " + ", ".join(status["missing"]) + ": python3 qa.py web setup --browsers (with the tester's consent)"))
+    project = Path(root) / web.PROJECT
+    stale = [rel for rel in web.MANAGED if not (project / rel).is_file() or (project / rel).read_text(encoding="utf-8")
+             != (Path(root) / web.TEMPLATES / rel).read_text(encoding="utf-8")]
+    results.append(("WARN" if stale else "OK", "web project", f"{', '.join(stale)} differ from the template: python3 qa.py "
+                    "web setup" if stale else f"{web.PROJECT} matches the template"))
+    urls = ((data or {}).get("web") or {}).get("base_urls") or {}
+    results.append(("OK" if urls else "WARN", "web environment", ", ".join(urls) if urls else
+                    "no web.base_urls in the profile (/qa-init --change)"))
+    return results
+
+
 def run(root: Path = ROOT, versions_only: bool = False) -> list:
     root = Path(root)
     results = check_python()
@@ -426,6 +450,8 @@ def run(root: Path = ROOT, versions_only: bool = False) -> list:
         results += check_mobile(modules)
         if data:
             results += check_devices(data, modules)
+    if "web" in modules:
+        results += check_web(root, data)
     if "proxy" in modules:
         from scripts.proxy_ctl import _mcp
         results += check_proxy(HOME, mcp_factory=None if versions_only else _mcp)

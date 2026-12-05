@@ -59,7 +59,7 @@ AGENT_DEVICE_DENY = re.compile(r"\bagent-device\s+(install|install-from-source|r
 TESTER_CONFIRMS = re.compile(r"^python3 qa\.py (state (consent|accept-plan|accept-risk|accept-requirements|promote|status|"
                              r"resolve-request|reopen-plan|budget-limits|tester-note)|init|upgrade|postman sync|stop|device proxy (set|restore)|"
                              r"testomat (publish|delete-sandbox|retire|junit)|maintenance candidate|"
-                             r"automation (decide|approve-assertions))\b")
+                             r"automation (decide|approve-assertions)|figma (decide|verdict)|web (login|promote))\b")
 # The automation module (build step 6): the automation agent's pane runs its own target's flows and the lint only; the
 # superagent reserves targets, writes orders, merges, probes, reviews and runs suites and reports.
 AUTOMATION_AGENT_OPS = {"run", "validate", "hierarchy", "lint", "index", "restart"}
@@ -68,7 +68,16 @@ AUTOMATION_SUPERAGENT = re.compile(r"^python3 qa\.py (automation (candidates|tar
 AUTOMATION_OP = re.compile(r"^python3 qa\.py automation ([a-z-]+)")
 # Superagent-only harness commands that are not tester decisions: Proxyman rules and SSL domains of a run (an executor
 # may switch a rule of its run on or off and write a proof, 0.5.10) and messages to executor panes (rule 54, 0.5.10).
-SUPERAGENT_ONLY = re.compile(r"^python3 qa\.py (proxy (rule (add|remove|cleanup)|ssl)|herdr message)\b")
+SUPERAGENT_ONLY = re.compile(r"^python3 qa\.py (proxy (rule (add|remove|cleanup)|ssl)|herdr message|"
+                            r"figma (request|import|decline|compare|order|review|gate)|"
+                            r"web (setup|state|session|release|smoke|spec|validate|probe))\b")
+# The web module (build step 7): the exec-web pane runs the case's Playwright test through the wrapper and drives its own
+# browser through the playwright-test MCP server; it writes only in its run folder; the light healer keeps every
+# expected value (rule 63 as refined on 2026-12-05); fixme, skip and only are never accepted.
+WEB_PANE_OPS = re.compile(r"^python3 qa\.py (web test|image prep|collect|knowledge|exec status)\b")
+PLAYWRIGHT_MCP = re.compile(r"^mcp__playwright-test__")
+WEB_SKIP = re.compile(r"\btest\.(fixme|skip|only)\b|\bdescribe\.(skip|only|fixme)\b")
+SPEC_FILE = re.compile(r"\.spec\.ts$")
 # Proxyman MCP writes bypass the run's record of rules, tools and SSL domains (rule 14): qa.py proxy does them.
 PROXYMAN_WRITE = re.compile(r"^mcp__.*proxyman.*__(create|update|delete|toggle|enable|disable|set|import|install|uninstall|"
                             r"retry|quit|clear|resolve|rename)", re.I)
@@ -455,6 +464,97 @@ def check_automation(tool: str, tool_input: dict, root: Path, cwd: str | None, r
     return None
 
 
+def _web_session(root: Path, env: dict) -> dict:
+    run_dir = env.get("QA_RUN_DIR")
+    path = Path(run_dir) / "browser-session-web.json" if run_dir else None
+    try:
+        return read_json(path) if path and path.is_file() else {}
+    except Exception:  # noqa: BLE001 - a broken session file only loses the host check
+        return {}
+
+
+def _approved(env: dict, case_ids: list[str]) -> bool:
+    run_dir = env.get("QA_RUN_DIR")
+    path = Path(run_dir) / "automation-approvals.json" if run_dir else None
+    try:
+        approvals = read_json(path) if path and path.is_file() else {}
+    except Exception:  # noqa: BLE001
+        approvals = {}
+    return bool(case_ids) and all(c in approvals for c in case_ids)
+
+
+def _expected_changed(before: str, after: str) -> bool:
+    from scripts.automation_lint import assertion_literals
+    return sorted(v for _, v in assertion_literals(before)) != sorted(v for _, v in assertion_literals(after))
+
+
+def check_web_design(tool: str, tool_input: dict, root: Path, cwd: str | None, role: str, env: dict) -> Decision | None:
+    """The exec-web pane and the figma-compare subagent (build step 7)."""
+    if role == "subagent:figma-compare" and tool in WRITE_TOOLS:
+        relpath = rel(root, tool_input.get("file_path", "") or "", cwd) or ""
+        if not re.search(r"(^|/)proposals/design-review-\d+\.json$", relpath):
+            return deny("The Figma comparison writes only proposals/design-review-<n>.json in the run folder (brief section 8).")
+        return None
+    if role != "pane:exec-web":
+        return None
+    run_dir = env.get("QA_RUN_DIR") or ""
+    if tool in WRITE_TOOLS:
+        path = tool_input.get("file_path", "") or ""
+        target = Path(path) if Path(path).is_absolute() else Path(cwd or root) / path
+        if not run_dir or not Path(os.path.normpath(target)).is_relative_to(Path(run_dir).resolve()):
+            return deny("The web executor writes only in its run folder: its result file and the tests in "
+                        "automation/playwright/tests/ of the run (brief section 9).")
+        if SPEC_FILE.search(path):
+            edits = tool_input.get("edits") or ([{"old_string": tool_input.get("old_string", ""),
+                                                  "new_string": tool_input.get("new_string", "")}] if tool != "Write" else [])
+            new_text = tool_input.get("content", "") if tool == "Write" else "\n".join(e.get("new_string", "") for e in edits)
+            if WEB_SKIP.search(new_text):
+                return deny("test.fixme, test.skip and .only are never accepted: a test the healer cannot fix goes to log "
+                            "triage as a possible defect (rule 63, brief section 9).")
+            from scripts.web import CASE_HEADER
+            current = target.read_text(encoding="utf-8") if target.is_file() else ""
+            cases = CASE_HEADER.findall(current or new_text)
+            after = new_text if tool == "Write" else current
+            for e in edits:  # the file as it will be: an edit's snippet alone may cut a matcher in half
+                after = after.replace(e.get("old_string", ""), e.get("new_string", ""),
+                                      -1 if (e.get("replace_all") or tool_input.get("replace_all")) else 1)
+            changed = _expected_changed(current, after)
+            if current and changed and not _approved(env, cases):
+                return deny("This change alters an expected value of an assertion (the literal a matcher checks). The healer "
+                            "may change locators, matchers, waits and input data, never what the case expects (rule 63). "
+                            "Keep the assertion and report the case as a FAIL candidate, or name the proposed value in "
+                            "assertion_proposals of your result for the tester.")
+        return None
+    if PLAYWRIGHT_MCP.match(tool):
+        if tool.endswith("generator_write_test"):
+            code = tool_input.get("code", "") or ""
+            if WEB_SKIP.search(code):
+                return deny("A generated test never uses fixme, skip or only (rule 63).")
+            if not re.search(r"^\s*//\s*qa-case:\s*L-[0-9a-f]{6,12}\b", code, re.M) or "./fixtures" not in code:
+                return deny("A generated test starts with // qa-case: L-<id> and imports test and expect from './fixtures' "
+                            "(skill qa-exec-web).")
+        url = tool_input.get("url")
+        if tool.endswith("browser_navigate") and isinstance(url, str) and re.match(r"https?://", url):
+            hosts = [h for h in (_web_session(root, env).get("allowed_hosts") or []) if h]
+            from urllib.parse import urlsplit
+            host = urlsplit(url).hostname or ""
+            if hosts and not any(host == h or host.endswith("." + h) for h in hosts):
+                return deny(f"{host} is not a host of the run's environment (browser-session-web.json); never production "
+                            "(rule 8).")
+        return None
+    if tool == "Bash":
+        command = (tool_input.get("command") or "").strip()
+        if command.startswith("python3 qa.py web") and not WEB_PANE_OPS.match(command):
+            return deny("The web executor runs python3 qa.py web test only; sessions, specs, validation, probes and "
+                        "promotion belong to the superagent.")
+        if AGENT_DEVICE.search(command) or re.match(r"^python3 qa\.py (device|exec maestro)\b", command):
+            return deny("The web executor has no device: its browser is the playwright-test MCP server and qa.py web test.")
+        if re.search(r"(^|[\s;&|(])(npx|node_modules/\.bin/)?playwright\s", command):
+            return deny("Run Playwright through python3 qa.py web test (the wrapper passes the session and writes the "
+                        "evidence, rule 9) or through the playwright-test MCP tools.")
+    return None
+
+
 def check_pane_limits(payload: dict, root: Path, env: dict) -> Decision | None:
     """Loop guard (three identical calls) and context or tool-call limits with a grace period."""
     tool, tool_input = payload.get("tool_name", ""), payload.get("tool_input") or {}
@@ -511,6 +611,9 @@ def pre_tool_use(payload: dict, root: Path = ROOT, env: dict | None = None) -> D
     if decision:
         return decision
     decision = check_automation(tool, tool_input, root, payload.get("cwd"), role)
+    if decision:
+        return decision
+    decision = check_web_design(tool, tool_input, root, payload.get("cwd"), role, env)
     if decision:
         return decision
     if tool == "Bash":

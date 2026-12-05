@@ -24,7 +24,7 @@
       "meaning": "An observation without grounds for a verdict.",
       "example": "An unresolved requirement.",
       "requires": ["reason", "subtype"],
-      "subtypes": ["no_evidence", "clarification_needed"]
+      "subtypes": ["no_evidence", "clarification_needed", "design_review_pending"]
     },
     "NOT_RUN": {
       "meaning": "Not executed, with a reason.",

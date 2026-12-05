@@ -372,6 +372,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         raise HarnessError(f"Batch {batch_id} is not in the queue: python3 qa.py exec plan <run>")
     if batch["status"] in FINISHED | {"running"}:
         raise HarnessError(f"Batch {batch_id} is {batch['status']}")
+    if batch["platform"] == "web" and batch["executor"] != "exec-manual":
+        return write_web_order(run_dir, batch, run, plan, data, root, carry, notes)
     cases_by_id = {c["id"]: c for c in plan["cases"]}
     session = devices.load_session(run_dir, batch["platform"], root)
     from scripts import automation_candidates
@@ -423,7 +425,7 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
             "estimate_minutes": case.get("estimate_minutes"), "target": target,
             "account": account_of(run, case, batch["platform"]), "api_setup": "setup" in api_work(case),
             "execution_notes": case.get("execution_notes"), "any_pick": any_pick(run["run_id"], case, batch["platform"]),
-            "transient": bool(case.get("transient"))})
+            "transient": bool(case.get("transient")), **({"design_frames": case["design_frames"]} if case.get("design_frames") else {})})
     is_cleanup = batch.get("kind") == "cleanup"
     items = cleanup_items(run_dir, run, session, batch["platform"], root) if is_cleanup else None
     previous = previous_result(run, batch)
@@ -493,6 +495,153 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
     return order
 
 
+# --- web batches (build step 7) ---------------------------------------------------------------------
+
+WEB_PERMISSIONS = ("- Only the run's browser: the playwright-test MCP tools and `python3 qa.py web test`; no device, no Jira, "
+                   "no testomat.io, no other host than the environment's (browser-session-web.json; never production, "
+                   "rule 8).\n- Write only in the run folder: the tests in `automation/playwright/tests/` of the run and "
+                   "your result file. The light healer may change locators, matchers, waits and input data, never an "
+                   "expected value (rule 63); `test.fixme`, `test.skip` and `.only` are never accepted.")
+
+
+def web_mode(case: dict, entry: dict | None, requirements: dict) -> tuple[str, str | None]:
+    """How the exec-web pane executes a case (brief section 9): `suite` runs the case's Playwright test from the project;
+    `generate` (a stable feature: accepted requirements) writes the test from the case into the run, a candidate for
+    automation/playwright/ through the change list; `explore` (requirements not accepted) writes a run-only test as the
+    evidence of the MCP execution, never promoted until the rule of three proposes it."""
+    test = automation_index.web_test(entry)
+    if test and entry["status"] == "full" and not entry.get("quarantine"):
+        return "suite", test["path"]
+    basis = json.dumps(case.get("basis"))
+    named = [r for rid, r in requirements.items() if rid in basis]
+    stable = not case.get("assumption") and all(r.get("status") == "accepted" for r in named)
+    return ("generate" if stable else "explore"), None
+
+
+def write_web_order(run_dir: Path, batch: dict, run: dict, plan: dict, data: dict, root: Path,
+                    carry: list[str] | None = None, notes: list[str] | None = None) -> dict:
+    from scripts import requirements_registry, web
+    session = web.load_session(run_dir)
+    known = requirements_registry.all_requirements(root)
+    cases_by_id = {c["id"]: c for c in plan["cases"]}
+    cases = []
+    for case_id in batch["cases"]:
+        case = cases_by_id[case_id]
+        entry = automation_index.lookup(root, case_id)
+        mode, test = web_mode(case, entry, known)
+        cases.append({
+            "id": case_id, "title": case["title"], "priority": case["priority"], "automation": case["automation"],
+            "automation_ref": test, "prefix": [], "continuation_step": None, "continuation_state": None,
+            "agent_reason": None, "run_as": "tester" if case["executor"] == "tester" else "playwright",
+            "executor": case["executor"], "setup": case.get("setup"), "preconditions": case.get("preconditions"),
+            "data": case.get("data"), "steps": case["steps"], "expected": case["expected"],
+            "assertion_scope": case["assertion_scope"], "state_check": case.get("state_check"), "basis": case["basis"],
+            "critical": _critical(case, data), "steps_hash": execution_ledger.steps_hash(case),
+            "estimate_minutes": case.get("estimate_minutes"), "account": None, "api_setup": "setup" in api_work(case),
+            "execution_notes": case.get("execution_notes"), "any_pick": any_pick(run["run_id"], case, "web"),
+            "transient": False, "web_mode": mode})
+    carry_over = earlier_carry_over(run_dir, run, batch)
+    carry_over += [item for item in (carry or []) if item not in carry_over]
+    notes = list(notes or []) + [f"From the tester ({n['by']}): {n['text']}" for n in run.get("tester_notes", [])
+                                 if n.get("platform") in (None, "web")]
+    web_batches = [b for b in run["batches"] if b["platform"] == "web" and b["executor"] == "exec-web"]
+    first = web_batches and web_batches[0]["id"] == batch["id"]
+    spec = web.spec(run_dir, batch["id"], root)
+    order = {
+        "schema_version": 1, "run_id": run["run_id"], "batch_id": batch["id"], "batch": batch["number"],
+        "executor": batch["executor"], "platform": "web", "device_session": web.SESSION, "result_path": result_name(batch),
+        "agent_device_session": None, "app_id": session["base_url"],
+        "build": (session.get("build") or {}).get("version_name") or "deployed version unknown",
+        "cases": cases, "limits": _limits(run, data, batch, cases), "carry_over": carry_over,
+        "session_setup": bool(first), "setup_targets": ["browser"] if first else [],
+        "cleanup": bool(web_batches) and web_batches[-1]["id"] == batch["id"], "proxy": None, "accounts": [],
+        "notes": notes, "simulator": None, "previous_result": (previous_result(run, batch) or {}).get("result"),
+        "run_path": _run_path(run_dir, root),
+        "browser": {"environment": session["environment"], "base_url": session["base_url"],
+                    "name": session["browser"]["name"], "version": session["browser"].get("version"),
+                    "viewport": session["viewport"], "stored_session": session["storage_state"]["present"],
+                    "spec": spec["spec"], "seed": spec["seed"]}}
+    from scripts import app_knowledge
+    areas = app_knowledge.areas_for_suites(sorted({cases_by_id[c["id"]].get("suite", "") for c in cases}), root)
+    knowledge = app_knowledge.entries_for(root, areas, "web", app_knowledge.ORDER_LIMIT)
+    if knowledge:
+        order["app_knowledge"] = knowledge
+    from scripts import account_mask
+    known_accounts = account_mask.load(root)
+    order = account_mask.mask_json(order, known_accounts)[0]
+    stem = f"orders/{Path(order['result_path']).stem}"
+    write_json_atomic(run_dir / f"{stem}.json", order)
+    write_text_atomic(run_dir / f"{stem}.md", account_mask.mask_secrets(render_web_order(order), known_accounts)[0])
+    from scripts import validate_orders
+    problems = validate_orders.check(run_dir, run_dir / f"{stem}.md", root)
+    if problems:
+        raise HarnessError("Order failed validation (gate 21):\n  " + "\n  ".join(problems))
+    _state().update_batch(run_dir, batch["id"], {"status": "ordered", "order": f"{stem}.md", "result": order["result_path"],
+                                                 "limits": order["limits"]}, root)
+    return order
+
+
+def render_web_order(order: dict) -> str:
+    run = order.get("run_path") or "<run>"
+    browser = order["browser"]
+    lines = [f"# Order {order['batch_id']} ({order['executor']})", "",
+             "Your procedure: read `.claude/skills/qa-exec-web/SKILL.md` first, then execute this batch. The JSON twin of "
+             "this file has the same facts for scripts.", "",
+             "## Device", "",
+             f"- Run folder: `{run}` (write `<run>` in commands as this path; files below are relative to it).",
+             f"- Browser: {browser['name']} {browser.get('version') or ''}, viewport {browser['viewport']}, through the "
+             "playwright-test MCP server (headless); session file `browser-session-web.json`.",
+             f"- Environment: {browser['environment']}, {browser['base_url']} (deployed version: {order['build']}).",
+             f"- Stored sign-in: {'yes (the wrapper passes it; never read .local/)' if browser['stored_session'] else 'none'}.",
+             f"- Spec of this batch (cases in the planner's format): `{browser['spec']}`; seed `{browser['seed']}`.",
+             *(["- App knowledge (facts the tester accepted; the case steps and the expected result still come first):"]
+               + [f"  - {k['id']} [{k['area']}, {k['kind']}]: {k['text']}" for k in order["app_knowledge"]]
+               if order.get("app_knowledge") else []),
+             "", "## Batch", ""]
+    lines += [f"- Note from the superagent: {note}" for note in order.get("notes") or []] + ([""] if order.get("notes") else [])
+    modes = {"suite": "run the project's test", "generate": "generate the test from the case (stable feature)",
+             "explore": "explore with the MCP tools, then write a run-only test as evidence (requirements not accepted)"}
+    for case in order["cases"]:
+        lines += [f"### {case['id']}: {case['title']}", "",
+                  f"- Priority {case['priority']}{' (critical path)' if case['critical'] else ''}; mode **{case['web_mode']}**: "
+                  f"{modes[case['web_mode']]}" + (f"; test `{case['automation_ref']}`" if case.get("automation_ref") else ""),
+                  f"- Basis: {case['basis']}; assertion scope: {case['assertion_scope']}"
+                  + (f"; state check: {case['state_check']}" if case.get("state_check") else "")]
+        if case["assertion_scope"] == "ui+state":
+            lines.append(f"- State check (rule 59): right after the UI step run `python3 qa.py api check {run} --case {case['id']} "
+                         "--platform web --ui-step-at <the case's start time>` and add its JUnit and record to the evidence.")
+        for label, key in (("Setup", "setup"), ("Preconditions", "preconditions"), ("Data", "data"),
+                           ("Execution notes", "execution_notes")):
+            if case.get(key):
+                lines.append(f"- {label}: {case[key]}")
+        if case.get("any_pick"):
+            pick = case["any_pick"]
+            lines.append(f"- Any {pick['name']}: use **{pick['option']}** in this run; name it in `observed`.")
+        lines += ["- Steps:"] + [f"  {n}. {step}" for n, step in enumerate(case["steps"], 1)]
+        lines += [f"- Expected: {case['expected']}", ""]
+    lines += ["## Carry over", ""] + ([f"- {item}" for item in order["carry_over"]] or ["- None."]) + [""]
+    lines += ["## Outputs", "",
+              f"- Result: `{order['result_path']}` (config/exec-result.schema.json), written after every case and at the end; "
+              "`executed_by: playwright` for a case whose evidence is the wrapper's run, `device.browser` set.",
+              f"- Tests: `automation/playwright/tests/<name>.spec.ts` in the run, first line `// qa-case: <id>`; evidence from "
+              f"`python3 qa.py web test {run} --case <id>` (JUnit, screenshots, accessibility snapshot, trace, collector "
+              "summary under `artifacts/<case>/web/`).",
+              f"- `assertion_proposals[]` and `knowledge[]` in the result as the skill says (at most {RESULT_KNOWLEDGE} facts).", ""]
+    lines += ["## Permissions", "", WEB_PERMISSIONS, ""]
+    limits = order["limits"]
+    lines += ["## Limits", "",
+              f"- {limits['minutes']} minutes, {limits['tool_calls']} tool calls, USD {limits['cost_usd']}, context "
+              f"{limits['context_threshold_pct']:.0f}% or {limits['context_threshold_tokens']} tokens (rule 65).", ""]
+    setup = (["- Gate 3 for web: the superagent ran `python3 qa.py web smoke`; open the base URL once with "
+              "`browser_navigate` and confirm the page answers before the first case."] if order["session_setup"]
+             else ["- Not this batch: the browser session is set up."])
+    lines += ["## Session setup", ""] + setup + [""]
+    cleanup = (["- Close the MCP browser (`browser_close`) after the last case; no other state to restore (the browser "
+                "context is fresh per test)."] if order["cleanup"] else ["- Not this batch."])
+    lines += ["## Cleanup", ""] + cleanup + [""]
+    return "\n".join(lines)
+
+
 def _run_path(run_dir: Path, root: Path) -> str:
     run_dir, root = Path(run_dir).resolve(), Path(root).resolve()
     return run_dir.relative_to(root).as_posix() if run_dir.is_relative_to(root) else str(run_dir)
@@ -543,6 +692,10 @@ def render_order(order: dict) -> str:
                            ("Execution notes", "execution_notes")):
             if case.get(key):
                 lines.append(f"- {label}: {case[key]}")
+        if case.get("design_frames"):
+            lines.append(f"- Design frames (rule 41): {', '.join(case['design_frames'])}: reach each state, then `python3 qa.py "
+                         f"device shot {run} --platform {order['platform']} --case {case['id']} --label design --design "
+                         "<frame>`; report INCONCLUSIVE/design_review_pending (the design review decides).")
         if case.get("transient") and case["run_as"] != "maestro":
             lines.append(f"- Brief message (shown about two seconds): start `python3 qa.py device record {run} --platform "
                          f"{order['platform']} --case {case['id']} start` before the triggering step, stop it right after, then "

@@ -242,7 +242,8 @@
                 "subtype": {
                   "enum": [
                     "no_evidence",
-                    "clarification_needed"
+                    "clarification_needed",
+                    "design_review_pending"
                   ]
                 }
               }
@@ -568,6 +569,35 @@
             "type": "string",
             "minLength": 10,
             "maxLength": 400
+          }
+        }
+      }
+    },
+    "assertion_proposals": {
+      "type": "array",
+      "description": "Web (build step 7): expected values the executor believes the case words imprecisely; only the tester changes them (rule 63)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "case",
+          "current",
+          "proposed",
+          "reason"
+        ],
+        "properties": {
+          "case": {
+            "type": "string",
+            "pattern": "^L-[0-9a-f]{6,12}$"
+          },
+          "current": {
+            "type": "string"
+          },
+          "proposed": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       }

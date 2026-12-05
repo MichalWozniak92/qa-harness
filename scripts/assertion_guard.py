@@ -5,6 +5,11 @@ the requirements registry. An expected-result or assertion change whose requirem
 in the same diff goes to the tester as a separate decision; any assertion change by the healer
 (self-healing may touch locators, waits and input data only) is rejected.
 
+Refinement of 2026-12-05 (rule 63): an assertion change whose expected values stay the same (the literals of the
+matchers, `toHaveText('Free')`, or of Maestro's assertions, `assertVisible: "Free"`) only changes where or how the check
+looks (a locator, a matcher, a timeout): `form_only`, allowed for the healer too. A changed, added or removed expected
+value is the tester's decision or follows a registry change.
+
 Usage: python3 scripts/assertion_guard.py [--base REV] [--head REV] [--author healer|agent|tester] [--json]
 Exit codes: 0 all changes covered, 1 changes need the tester's decision, 2 rejected (healer).
 """
@@ -91,6 +96,10 @@ def findings(diff: str, file_text=lambda path: "", case_basis=lambda case_id: se
         if not hits:
             continue
         covered = bool(linked & changed_requirements)
+        if kind == "assertion" and same_expected_values(path, hits):
+            results.append({"file": path, "kind": kind, "changed_lines": [f"{s}{t.strip()}" for s, t in hits][:10],
+                            "linked_requirements": sorted(linked), "changed_requirements": [], "verdict": "form_only"})
+            continue
         verdict = "rejected" if author == "healer" and kind == "assertion" else ("covered" if covered else "needs_decision")
         if author == "healer" and kind == "expected":
             verdict = "rejected"
@@ -98,6 +107,30 @@ def findings(diff: str, file_text=lambda path: "", case_basis=lambda case_id: se
                         "linked_requirements": sorted(linked), "changed_requirements": sorted(linked & changed_requirements),
                         "verdict": verdict})
     return results
+
+
+MAESTRO_VALUE = re.compile(r"""(?:assert(?:Visible|NotVisible|True)|text)\s*:\s*["']?([^"'\n]+?)["']?\s*$""")
+
+
+def expected_values(path: str, lines: list[str]) -> list[str]:
+    """Expected literals of assertion lines: matcher arguments in TypeScript, asserted texts in Maestro (rule 63)."""
+    if path.endswith((".ts", ".js")):
+        from scripts.automation_lint import assertion_literals
+        return sorted(value for _, value in assertion_literals("\n".join(lines)))
+    values = []
+    for line in lines:
+        match = MAESTRO_VALUE.search(line.strip().lstrip("-").strip())
+        if match:
+            values.append(match.group(1).strip())
+    return sorted(values)
+
+
+def same_expected_values(path: str, hits: list[tuple[str, str]]) -> bool:
+    removed = [t for s, t in hits if s == "-"]
+    added = [t for s, t in hits if s == "+"]
+    if not removed or not added:
+        return False
+    return expected_values(path, removed) == expected_values(path, added)
 
 
 def exit_code(items: list[dict]) -> int:

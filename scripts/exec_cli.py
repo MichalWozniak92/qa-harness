@@ -103,7 +103,10 @@ def cmd_device(args) -> int:
         _print(result)
         return 0 if result["status"] == "ok" else 3
     elif op == "shot":
-        _print(str(devices.shot(run_dir, platform, args.case, args.label, ROOT, target=target).relative_to(run_dir)))
+        path = devices.shot(run_dir, platform, args.case, args.label, ROOT, target=target)
+        if getattr(args, "design", None):  # the same state for the Figma comparison (rule 41, build step 7)
+            _print(str(devices.design_copy(run_dir, path, args.case, args.design, platform).relative_to(run_dir)))
+        _print(str(path.relative_to(run_dir)))
     elif op == "tree":
         _print(str(devices.tree(run_dir, platform, args.case, args.label, ROOT, target=target).relative_to(run_dir)))
     elif op == "record":
@@ -548,6 +551,9 @@ def register(sub) -> None:
             g.add_argument("--on", dest="on", action="store_true"); g.add_argument("--off", dest="on", action="store_false")
         elif name in {"shot", "tree"}:
             o.add_argument("--case", required=True); o.add_argument("--label", required=True)
+            if name == "shot":
+                o.add_argument("--design", help="<screen>__<state> of a design comparison case: also saved as "
+                                                "design/app/<case>__<screen>__<state>__<platform>.png (rule 41)")
         elif name == "record":
             o.add_argument("--case", required=True); o.add_argument("action", choices=["start", "stop"])
         elif name == "note":

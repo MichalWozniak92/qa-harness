@@ -551,6 +551,19 @@
         },
         "browsers": {
           "$ref": "#/$defs/stringList"
+        },
+        "version_path": {
+          "type": "string",
+          "description": "Path of the environment's version endpoint (e.g. /version.json); the browser session records its answer as the deployed version"
+        },
+        "viewport": {
+          "type": "string",
+          "pattern": "^[0-9]{3,4}x[0-9]{3,4}$",
+          "description": "Desktop viewport of the web executor (default 1440x900)"
+        },
+        "locale": {
+          "type": "string",
+          "description": "Browser locale (default en-GB)"
         }
       }
     },
@@ -1373,6 +1386,86 @@
               "minimum": 0
             }
           }
+        }
+      }
+    },
+    "design": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Scripted UI comparison with Figma frames (build step 7, brief section 8)",
+      "properties": {
+        "crop": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Status bar and home indicator cut per platform, as fractions of each image's height (defaults: ios 0.059/0.04, android 0.035/0.035, web 0/0)",
+          "properties": {
+            "ios": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "top_pct",
+                "bottom_pct"
+              ],
+              "properties": {
+                "top_pct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.3
+                },
+                "bottom_pct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.3
+                }
+              }
+            },
+            "android": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "top_pct",
+                "bottom_pct"
+              ],
+              "properties": {
+                "top_pct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.3
+                },
+                "bottom_pct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.3
+                }
+              }
+            },
+            "web": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "top_pct",
+                "bottom_pct"
+              ],
+              "properties": {
+                "top_pct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.3
+                },
+                "bottom_pct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.3
+                }
+              }
+            }
+          }
+        },
+        "delta_e_limit": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "CIEDE2000 above which a colour difference is reported (default 5)"
         }
       }
     }

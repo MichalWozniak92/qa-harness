@@ -1,69 +1,71 @@
 {
-  "$comment": "Extra settings for herdr executor panes, passed with --settings on top of .claude/settings.json by python3 qa.py herdr start (scripts/herdr_ctl.py), which also sets QA_ROLE and QA_RUN_DIR and passes --agent <role>, --model, --permission-mode auto, --setting-sources project,local, --strict-mcp-config and --disallowedTools. With QA_ROLE set, the PreToolUse guard applies the loop guard, the context and tool-call limits of the batch from .cache/panes/<role>.json (rule 65) and the device command policy. The sandbox block repeats the project's in full, so a pane never depends on how settings files merge; excluded commands must run bare (the guard refuses pipes and redirects around them). The automation agent's pane (exec-auto, build step 6) shares these settings; the guard narrows it to automation/, its result file and python3 qa.py automation run|validate|hierarchy|lint|index|restart, and keeps executors out of automation/.",
-  "autoMemoryEnabled": false,
-  "permissions": {
-    "deny": [
-      "Agent",
-      "Bash(check-tests push:*)",
-      "Bash(npx check-tests:*)",
-      "Bash(security:*)",
-      "Read(./.local/**)",
-      "Read(**/source/raw/**)",
-      "Read(./config/test-accounts.local.json)",
-      "Bash(python3 qa.py herdr:*)",
-      "Bash(python3 qa.py stop:*)",
-      "Bash(python3 qa.py device proxy set:*)",
-      "Bash(python3 qa.py device reserve:*)",
-      "Bash(python3 qa.py device release:*)",
-      "Bash(adb:*)",
-      "Bash(maestro:*)"
-    ],
-    "allow": [
-      "Bash(agent-device:*)",
-      "Bash(python3 qa.py device:*)",
-      "Bash(python3 qa.py exec maestro:*)",
-      "Bash(python3 qa.py api setup:*)",
-      "Bash(python3 qa.py api check:*)",
-      "Bash(python3 qa.py api restore:*)",
-      "Bash(python3 qa.py collect:*)",
-      "Bash(python3 qa.py image:*)",
-      "Bash(python3 qa.py state record:*)",
-      "Edit(./runs/**)",
-      "Bash(python3 qa.py automation:*)",
-      "Edit(./automation/**)",
-      "Write(./automation/**)"
-    ]
+ "$comment": "Extra settings for herdr executor panes, passed with --settings on top of .claude/settings.json by python3 qa.py herdr start (scripts/herdr_ctl.py), which also sets QA_ROLE and QA_RUN_DIR and passes --agent <role>, --model, --permission-mode auto, --setting-sources project,local, --strict-mcp-config and --disallowedTools. With QA_ROLE set, the PreToolUse guard applies the loop guard, the context and tool-call limits of the batch from .cache/panes/<role>.json (rule 65) and the device command policy. The sandbox block repeats the project's in full, so a pane never depends on how settings files merge; excluded commands must run bare (the guard refuses pipes and redirects around them). The automation agent's pane (exec-auto, build step 6) shares these settings; the guard narrows it to automation/, its result file and python3 qa.py automation run|validate|hierarchy|lint|index|restart, and keeps executors out of automation/. The web executor's pane (exec-web, build step 7) also gets the playwright-test MCP server (config/claude/mcp-playwright.json, Playwright's test agents' tools) and the run's browser session as QA_WEB_* variables; the guard keeps it in its run folder, on the environment's hosts and away from expected values (rule 63).",
+ "autoMemoryEnabled": false,
+ "permissions": {
+  "deny": [
+   "Agent",
+   "Bash(check-tests push:*)",
+   "Bash(npx check-tests:*)",
+   "Bash(security:*)",
+   "Read(./.local/**)",
+   "Read(**/source/raw/**)",
+   "Read(./config/test-accounts.local.json)",
+   "Bash(python3 qa.py herdr:*)",
+   "Bash(python3 qa.py stop:*)",
+   "Bash(python3 qa.py device proxy set:*)",
+   "Bash(python3 qa.py device reserve:*)",
+   "Bash(python3 qa.py device release:*)",
+   "Bash(adb:*)",
+   "Bash(maestro:*)"
+  ],
+  "allow": [
+   "Bash(agent-device:*)",
+   "Bash(python3 qa.py device:*)",
+   "Bash(python3 qa.py exec maestro:*)",
+   "Bash(python3 qa.py api setup:*)",
+   "Bash(python3 qa.py api check:*)",
+   "Bash(python3 qa.py api restore:*)",
+   "Bash(python3 qa.py collect:*)",
+   "Bash(python3 qa.py image:*)",
+   "Bash(python3 qa.py state record:*)",
+   "Edit(./runs/**)",
+   "Bash(python3 qa.py automation:*)",
+   "Edit(./automation/**)",
+   "Write(./automation/**)",
+   "Bash(python3 qa.py web test:*)",
+   "mcp__playwright-test"
+  ]
+ },
+ "sandbox": {
+  "enabled": true,
+  "autoAllowBashIfSandboxed": false,
+  "allowUnsandboxedCommands": false,
+  "excludedCommands": [
+   "python3 qa.py *",
+   "python3 scripts/secrets_exec.py *",
+   "agent-device *"
+  ],
+  "filesystem": {
+   "denyRead": [
+    "./.local",
+    "./.env.local"
+   ],
+   "denyWrite": [
+    "./.claude/settings.json",
+    "./.claude/hooks",
+    "./scripts/guards.py",
+    "./scripts/keychain.py",
+    "./scripts/secrets_exec.py",
+    "./config/roles.json",
+    "./.githooks"
+   ]
   },
-  "sandbox": {
-    "enabled": true,
-    "autoAllowBashIfSandboxed": false,
-    "allowUnsandboxedCommands": false,
-    "excludedCommands": [
-      "python3 qa.py *",
-      "python3 scripts/secrets_exec.py *",
-      "agent-device *"
-    ],
-    "filesystem": {
-      "denyRead": [
-        "./.local",
-        "./.env.local"
-      ],
-      "denyWrite": [
-        "./.claude/settings.json",
-        "./.claude/hooks",
-        "./scripts/guards.py",
-        "./scripts/keychain.py",
-        "./scripts/secrets_exec.py",
-        "./config/roles.json",
-        "./.githooks"
-      ]
-    },
-    "network": {
-      "allowedDomains": [
-        "github.com",
-        "localhost",
-        "127.0.0.1"
-      ]
-    }
+  "network": {
+   "allowedDomains": [
+    "github.com",
+    "localhost",
+    "127.0.0.1"
+   ]
   }
+ }
 }

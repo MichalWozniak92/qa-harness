@@ -196,7 +196,8 @@
               "maestro",
               "prefix+agent",
               "agent",
-              "tester"
+              "tester",
+              "playwright"
             ]
           },
           "estimate_minutes": {
@@ -257,6 +258,21 @@
           "transient": {
             "type": "boolean",
             "description": "A message shown only briefly: record around the step and read the frames by OCR (build step 6)"
+          },
+          "web_mode": {
+            "enum": [
+              "suite",
+              "generate",
+              "explore"
+            ],
+            "description": "Web (build step 7): suite runs the project's Playwright test, generate writes the test from the case (stable feature), explore writes a run-only test as the evidence of an MCP execution"
+          },
+          "design_frames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A design comparison case: the frames <screen>__<state> to capture with device shot --design (rule 41)"
           }
         }
       }
@@ -308,30 +324,37 @@
       "type": "boolean"
     },
     "proxy": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "method": {
-          "enum": [
-            "system",
-            "app_debug_menu",
-            "app_debug_menu+system",
-            "none"
-          ]
+      "oneOf": [
+        {
+          "type": "null"
         },
-        "target": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "instructions": {
-          "type": [
-            "string",
-            "null"
-          ]
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "enum": [
+                "system",
+                "app_debug_menu",
+                "app_debug_menu+system",
+                "none"
+              ]
+            },
+            "target": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "instructions": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
         }
-      }
+      ]
     },
     "accounts": {
       "type": "array",
@@ -474,7 +497,8 @@
       "items": {
         "enum": [
           "phone",
-          "simulator"
+          "simulator",
+          "browser"
         ]
       },
       "description": "Targets of the batch that are not set up yet in this run (stay-awake, proxy, baseline boot); the session setup covers only these"
@@ -517,6 +541,49 @@
           "text": {
             "type": "string"
           }
+        }
+      }
+    },
+    "browser": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "environment",
+        "base_url",
+        "name",
+        "viewport",
+        "stored_session",
+        "spec",
+        "seed"
+      ],
+      "description": "Web orders: the run's browser session and the batch's spec (build step 7)",
+      "properties": {
+        "environment": {
+          "type": "string"
+        },
+        "base_url": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "viewport": {
+          "type": "string"
+        },
+        "stored_session": {
+          "type": "boolean"
+        },
+        "spec": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "string"
         }
       }
     }

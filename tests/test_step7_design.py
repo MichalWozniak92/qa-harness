@@ -1,0 +1,254 @@
+"""Build step 7: Figma frames from the manual export, the scripted comparison, the figma-compare proposal, the tester's
+decisions (rule 41), gate 22 and the verdict of design comparison cases."""
+from __future__ import annotations
+
+import json
+import struct
+import zlib
+from pathlib import Path
+
+import pytest
+
+from conftest import write_json
+from scripts import design_review, figma_import, run_folder, state
+from scripts.common import HarnessError, iso
+
+LINK = "https://www.figma.com/design/AbC123xyz/Shop?node-id=12-345"
+CASE = "L-de5100"
+
+
+def png(path: Path, width: int = 4, height: int = 8) -> Path:
+    raw = b"".join(b"\x00" + b"\xff\xff\xff\xff" * width for _ in range(height))
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    return path
+
+
+def design_plan() -> dict:
+    return {"level": "lite", "time_box_minutes": 30, "estimate_minutes": 10, "estimate_basis": "1 case", "risks": [],
+            "cases": [{"id": CASE, "title": "Empty cart matches its design", "suite": "checkout", "priority": "P1",
+                       "technique": "design comparison", "basis": "HEURISTIC: design frame checkout__empty-cart",
+                       "classification": "extended", "platforms": ["ios"], "executor": "agent", "assertion_scope": "ui",
+                       "automation": "none", "origin": "new", "steps": ["Open the empty cart"],
+                       "expected": "The screen matches the design frame checkout__empty-cart",
+                       "design_frames": ["checkout__empty-cart"]}],
+            "cut_cases": []}
+
+
+@pytest.fixture
+def design_run(deployed):
+    run = run_folder.create_run(deployed, "QAT-321", platforms=["ios"])
+    write_json(run / "proposals/plan-1.json", {"schema_version": 1, "kind": "plan", "role": "planner", "created_at": iso(),
+                                               "payload": design_plan(), "summary": "plan"})
+    state.merge_proposal(run, run / "proposals/plan-1.json", deployed)
+    state.accept_plan(run, "Tester", deployed)
+    return run
+
+
+def captured(run: Path, deployed: Path) -> None:
+    """The executor's design shot and its INCONCLUSIVE/design_review_pending result."""
+    run_id = state.load(run, "run.json", deployed)["run_id"]
+    shot = png(run / "screenshots" / f"{CASE}-{run_id}-ios-design.png")
+    png(run / "design/app" / f"{CASE}__checkout__empty-cart__ios.png")
+    result = {"schema_version": 1, "run_id": run_id, "batch": 1, "executor": "exec-ios", "platform": "ios",
+              "device": {"name": "iPhone", "os_version": "26.1", "build": "1.0 (1)"}, "returned": [], "carry_over": [],
+              "usage": {}, "cases": [{"id": CASE, "status": "INCONCLUSIVE", "subtype": "design_review_pending",
+                                      "reason": "captured for the Figma comparison", "executed_by": "agent",
+                                      "attempts": [{"start": iso(), "end": iso(), "status": "INCONCLUSIVE"}],
+                                      "evidence": [shot.relative_to(run).as_posix()]}]}
+    write_json(run / "results/exec-ios-b1.json", result)
+    state.merge_result(run, run / "results/exec-ios-b1.json", deployed)
+
+
+def fake_engine(design, app, out, platform, crop=None, delta_e_limit=5.0, root=None):
+    out = Path(out)
+    for name in ("side-by-side.png", "overlay.png", "diff.png", "prepped/r1-design.png", "prepped/r1-app.png"):
+        png(out / name)
+    return {"design": Path(design).name, "app": Path(app).name, "platform": platform, "height_mismatch_px": 12,
+            "diff_ratio": 0.02, "files": {"side_by_side": "side-by-side.png", "overlay": "overlay.png", "diff": "diff.png"},
+            "regions": [{"id": "r1", "box": [10, 20, 100, 40], "diff_pixels": 900, "diff_ratio": 0.4,
+                         "design_color": [255, 0, 0], "app_color": [0, 0, 255], "delta_e00": 52.9, "color_flag": True,
+                         "crops": {"design": "prepped/r1-design.png", "app": "prepped/r1-app.png"}}]}
+
+
+def fake_sips(argv, **_):
+    png(Path(argv[-1]))
+    return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+
+def imported(run: Path, deployed: Path, tmp_path: Path) -> None:
+    figma_import.request(run, [f"checkout__empty-cart__ios={LINK}"], 3, deployed)
+    inbox = tmp_path / "inbox"
+    png(inbox / "checkout__empty-cart__ios.png")
+    figma_import.import_inbox(run, deployed, inbox)
+
+
+def proposal(run: Path, **diff_changes) -> Path:
+    pair = f"{CASE}__checkout__empty-cart__ios"
+    base = f"design/compare/{pair}/prepped"
+    diff = {"id": "D-1", "region": "r1", "category": "colour", "description": "Button colour: design red, app blue",
+            "design_crop": f"{base}/r1-design.png", "app_crop": f"{base}/r1-app.png", "delta_e00": 52.9, "weight": "medium",
+            "confidence": 8, "classification": "extended", "basis": None}
+    diff.update(diff_changes)
+    return write_json(run / "proposals/design-review-1.json", {"schema_version": 1, "order": "orders/figma-compare-1.md",
+                                                               "screens": [{"pair": pair, "verdict": "differences",
+                                                                            "differences": [diff]}]})
+
+
+# --- frames --------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name", ["Checkout__empty__ios", "checkout_empty_ios", "checkout__empty__desktop", "a__b"])
+def test_frame_names_are_checked(name):
+    with pytest.raises(HarnessError, match="screen>__<state>__<platform>"):
+        figma_import.parse_name(name)
+
+
+def test_request_import_and_the_screen_map(design_run, deployed, tmp_path):
+    out = figma_import.request(design_run, [f"checkout__empty-cart__ios={LINK}", "checkout__full__any"], 3, deployed)
+    assert "checkout__empty-cart__ios.png" in out["text"] and "3x" in out["text"] and "design-inbox/" in out["text"]
+    with pytest.raises(HarnessError, match="node-id"):
+        figma_import.request(design_run, ["checkout__x__ios=https://www.figma.com/design/AbC/Shop"], None, deployed)
+    inbox = tmp_path / "inbox"
+    png(inbox / "checkout__empty-cart__ios.png", 390, 844)
+    png(inbox / "checkout__full__any__screenshot.png")
+    (inbox / "Wrong Name.png").write_bytes(b"x")
+    (inbox / "notes.txt").write_text("x")
+    result = figma_import.import_inbox(design_run, deployed, inbox)
+    records = {r["name"]: r for r in result["imported"]}
+    assert records["checkout__empty-cart__ios"]["width"] == 390 and records["checkout__empty-cart__ios"]["link"] == LINK
+    assert records["checkout__full__any"]["accuracy"] == "screenshot"
+    assert {s["file"] for s in result["skipped"]} == {"Wrong Name.png", "notes.txt"} and result["waiting"] == []
+    assert (design_run / "design/figma/checkout__empty-cart__ios.png").is_file()
+    project_map = json.loads((deployed / "docs/figma-map.json").read_text())
+    assert [f["name"] for f in project_map["frames"]] == ["checkout__empty-cart__ios"]  # only frames with a link
+    png(inbox / "checkout__empty-cart__ios.png", 390, 844)  # the same file again
+    again = figma_import.import_inbox(design_run, deployed, inbox)
+    reasons = {s["file"]: s["reason"] for s in again["skipped"]}
+    assert reasons["checkout__empty-cart__ios.png"] == "same file already imported" and not again["imported"]
+    assert figma_import.frame_for(design_run, "checkout", "full", "ios")["name"] == "checkout__full__any"
+    assert figma_import.request(design_run, ["checkout__empty-cart__ios"], None, deployed)["requests"][0]["link"] == LINK
+
+
+def test_decline_needs_a_requested_frame_and_a_reason(design_run, deployed):
+    figma_import.request(design_run, ["checkout__error__ios"], None, deployed)
+    with pytest.raises(HarnessError, match="reason"):
+        figma_import.decline(design_run, "checkout__error__ios", " ")
+    with pytest.raises(HarnessError, match="was not requested"):
+        figma_import.decline(design_run, "checkout__other__ios", "no frame")
+    assert figma_import.decline(design_run, "checkout__error__ios", "no frame in Figma")["status"] == "declined"
+    assert design_review.gate_problems(design_run)["reasons"] == ["checkout__error__ios: no frame in Figma"]
+
+
+def test_png_size_refuses_other_files(tmp_path):
+    (tmp_path / "a.png").write_bytes(b"GIF89a....................")
+    with pytest.raises(HarnessError, match="not a PNG"):
+        figma_import.png_size(tmp_path / "a.png")
+
+
+# --- comparison, review, decisions, gate 22, verdict ---------------------------------------------
+
+def test_the_whole_design_path(design_run, deployed, tmp_path):
+    imported(design_run, deployed, tmp_path)
+    captured(design_run, deployed)
+    summary = design_review.compare(design_run, deployed, runner=fake_sips, engine=fake_engine)
+    pair = summary["pairs"][0]
+    assert pair["case"] == CASE and pair["frame"] == "design/figma/checkout__empty-cart__ios.png"
+    assert pair["regions"][0]["crops"]["design"].endswith("/prepped/r1-design.png") and pair["overview"]
+    order = design_review.write_order(design_run, deployed)
+    text = (design_run / order["order"]).read_text()
+    assert "qa-design-compare" in text and "52.9" in text and "prepped/r1-app.png" in text and "#ff0000" in text
+    assert design_review.gate(design_run, deployed)["problems"] == [f"{pair['pair']}: no entry in design-review.md "
+                                                                   "(python3 qa.py figma order, then review)"]
+    assert "design_review_pending" not in json.dumps([])  # the Verifier never gets the row:
+    from scripts import verify_order
+    results = state.load(design_run, "run-results.json", deployed)
+    assert verify_order.rows_to_verify(results) == []
+    design_review.review(design_run, proposal(design_run), deployed)
+    review_md = (design_run / "design-review.md").read_text()
+    assert "| D-1 |" in review_md and "pending" in review_md and "Extended" in review_md
+    with pytest.raises(HarnessError, match="decides every difference"):
+        design_review.verdict(design_run, "Tester", deployed)
+    design_review.decide(design_run, "D-1", "confirmed", "Tester", "visible at once")
+    assert design_review.gate(design_run, deployed)["passed"]
+    out = design_review.verdict(design_run, "Tester", deployed)
+    assert out["rows"] == [{"id": CASE, "platform": "ios", "status": "FAIL"}] and out["ledger_rows"] == 1
+    row = state.load(design_run, "run-results.json", deployed)["scenarios"][0]
+    assert row["final"] and row["status_source"] == "tester" and "subtype" not in row and row["classification"] == "extended"
+    assert "design-review.md" in row["evidence"] and row["verification"]["failure_interpretation"]["contradiction_check"]
+    assert design_review.verdict(design_run, "Tester", deployed)["updates"] == 0  # final rows stay
+
+
+def test_a_rejected_difference_gives_a_pass(design_run, deployed, tmp_path):
+    imported(design_run, deployed, tmp_path)
+    captured(design_run, deployed)
+    design_review.compare(design_run, deployed, runner=fake_sips, engine=fake_engine)
+    design_review.review(design_run, proposal(design_run), deployed)
+    design_review.decide(design_run, "D-1", "rejected", "Tester")
+    assert design_review.verdict(design_run, "Tester", deployed)["rows"][0]["status"] == "PASS"
+    with pytest.raises(HarnessError, match="not a difference"):
+        design_review.decide(design_run, "D-9", "confirmed", "Tester")
+
+
+@pytest.mark.parametrize("changes, message", [
+    ({"delta_e00": 3.0}, "CIEDE2000 above 5"),
+    ({"app_crop": "screenshots/x.png"}, "crops from both images"),
+    ({"classification": "requirement_failure"}, "names the requirement"),
+    ({"region": "r7"}, "not a region of this pair"),
+    ({"delta_e00": 40.0}, "differs from the script's"),
+])
+def test_the_review_refuses_a_weak_proposal(design_run, deployed, tmp_path, changes, message):
+    imported(design_run, deployed, tmp_path)
+    captured(design_run, deployed)
+    design_review.compare(design_run, deployed, runner=fake_sips, engine=fake_engine)
+    with pytest.raises(HarnessError, match=message):
+        design_review.review(design_run, proposal(design_run, **changes), deployed)
+
+
+def test_review_needs_every_pair_and_a_proposal_in_the_run(design_run, deployed, tmp_path):
+    imported(design_run, deployed, tmp_path)
+    captured(design_run, deployed)
+    design_review.compare(design_run, deployed, runner=fake_sips, engine=fake_engine)
+    path = write_json(design_run / "proposals/design-review-2.json", {"schema_version": 1, "order": "orders/figma-compare-1.md",
+                                                                      "screens": [{"pair": f"{CASE}__other__state__ios",
+                                                                                   "verdict": "matches", "differences": []}]})
+    with pytest.raises(HarnessError, match="has no entry in the proposal"):
+        design_review.review(design_run, path, deployed)
+    outside = write_json(tmp_path / "p.json", {})
+    with pytest.raises(HarnessError, match="proposals/ folder"):
+        design_review.review(design_run, outside, deployed)
+
+
+def test_gate_names_missing_frames_shots_and_requests(design_run, deployed, tmp_path):
+    figma_import.request(design_run, ["checkout__loading__ios"], None, deployed)
+    png(design_run / "design/app" / f"{CASE}__checkout__nothing__ios.png")
+    summary = design_review.compare(design_run, deployed, runner=fake_sips, engine=fake_engine)
+    assert summary["missing_frames"][0]["pair"] == f"{CASE}__checkout__nothing__ios"
+    problems = design_review.gate(design_run, deployed)["problems"]
+    assert any("no frame checkout__nothing__ios" in p for p in problems)
+    assert any("checkout__loading__ios: requested but not in the inbox" in p for p in problems)
+    with pytest.raises(HarnessError, match="Gate 22"):
+        design_review.verdict(design_run, "Tester", deployed)
+    with pytest.raises(HarnessError, match="has no pair"):
+        design_review.write_order(design_run, deployed)
+
+
+def test_design_copy_of_a_screenshot(tmp_path):
+    from scripts import devices
+    shot = png(tmp_path / "shot.png")
+    target = devices.design_copy(tmp_path, shot, CASE, "checkout__empty-cart", "android")
+    assert target.name == f"{CASE}__checkout__empty-cart__android.png" and target.read_bytes() == shot.read_bytes()
+    with pytest.raises(HarnessError):
+        devices.design_copy(tmp_path, shot, CASE, "Bad Frame", "android")
+
+
+def test_qa_figma_command_line(design_run, deployed, tmp_path, capsys):
+    assert design_review.main(["request", str(design_run), "--frame", f"checkout__empty-cart__ios={LINK}"], deployed) == 0
+    assert "checkout__empty-cart__ios.png" in capsys.readouterr().out
+    assert design_review.main(["gate", str(design_run)], deployed) == 1
+    assert design_review.main(["map"], deployed) == 0
+    assert design_review.main(["decline", str(design_run), "--frame", "checkout__empty-cart__ios", "--reason", "blocked"],
+                              deployed) == 0
+    assert design_review.main(["gate", str(design_run)], deployed) == 0

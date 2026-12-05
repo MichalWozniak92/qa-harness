@@ -141,8 +141,9 @@ def changes(run_dir: Path, root: Path = ROOT) -> dict:
     api_tests = sorted(p.relative_to(run_dir).as_posix() for p in (run_dir / "automation/api").glob("test_*.py")) \
         if (run_dir / "automation/api").is_dir() else []
     requirement_changes = [n for n in ("requirements-changes-applied.md", "requirements-changes.md") if (run_dir / n).is_file()]
+    web_tests = web_tests_of(run_dir)
     data = {"schema_version": 1, "run_id": plan["run_id"], "issue": plan.get("issue"), "generated_at": iso(), "items": items,
-            "regression_delta": delta, "api_tests": api_tests, "requirement_changes": requirement_changes,
+            "regression_delta": delta, "api_tests": api_tests, "web_tests": web_tests, "requirement_changes": requirement_changes,
             "no_changes_reason": None if items else "every planned case equals the project's version"}
     write_json_atomic(run_dir / CHANGES_JSON, data)
     write_text_atomic(run_dir / CHANGES_MD, render_changes(data, candidates))
@@ -150,6 +151,24 @@ def changes(run_dir: Path, root: Path = ROOT) -> dict:
     return {"items": len(items), "new": sum(i["kind"] == "new" for i in items), "update": sum(i["kind"] == "update" for i in items),
             "retire": sum(i["kind"] == "retire" for i in items), "regression_delta": len(delta), "candidates": len(candidates),
             "carried_decisions": sum(1 for c in candidates if c.get("carried_from"))}
+
+
+def web_tests_of(run_dir: Path) -> list[dict]:
+    """Playwright tests the run generated (build step 7): a `generate` test moves into automation/playwright/ after gate 17
+    and the tester's acceptance (`python3 qa.py web promote`); an `explore` test (`// qa-explore:`) stays in the run."""
+    import re
+    folder = Path(run_dir) / "automation/playwright/tests"
+    found = []
+    for path in sorted(folder.glob("**/*.spec.ts")) if folder.is_dir() else []:
+        if path.name == "seed.spec.ts":
+            continue
+        text = path.read_text(encoding="utf-8")
+        cases = re.findall(r"^\s*//\s*qa-case:\s*(L-[0-9a-f]{6,12})\b", text, re.M)
+        gate_file = Path(run_dir) / f"automation-gate-{cases[0]}.json" if cases else None
+        gate = read_json(gate_file).get("passed") if gate_file and gate_file.is_file() else None
+        found.append({"test": path.relative_to(run_dir).as_posix(), "cases": cases,
+                      "kind": "explore" if re.search(r"^\s*//\s*qa-explore:", text, re.M) else "generate", "gate_17": gate})
+    return found
 
 
 def _testomat_id(id_map: dict, case_id: str) -> str | None:
@@ -227,6 +246,12 @@ def render_changes(data: dict, candidates: list[dict]) -> str:
               + (f", carried from run {c['carried_from']}" if c.get("carried_from") else "") + ")" for c in candidates] or ["- None."]
     lines += ["", "## API tests to move into the project", ""]
     lines += [f"- `{p}`" for p in data["api_tests"]] or ["- None."]
+    lines += ["", "## Playwright tests to move into the project", ""]
+    lines += [f"- `{w['test']}` ({', '.join(w['cases']) or 'no qa-case line'}): "
+              + ("run-only evidence of an exploration, stays in the run" if w["kind"] == "explore" else
+                 "gate 17 " + {True: "passed: python3 qa.py web promote after acceptance", False: "failed",
+                               None: "not run yet"}[w["gate_17"]])
+              for w in data.get("web_tests") or []] or ["- None."]
     lines += ["", "## Requirement changes of this run", ""]
     lines += [f"- `{p}`" for p in data["requirement_changes"]] or ["- None."]
     return "\n".join(lines) + "\n"

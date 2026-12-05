@@ -112,6 +112,9 @@ def cleanup_check(run_dir: Path, root: Path = ROOT, mcp_factory=None) -> list[st
         if not session["released_at"]:
             problems.append(f"{session['platform']} device is still reserved: python3 qa.py device release")
         problems += [f"{session['platform']}: {item}" for item in session["cleanup"].get("leftovers", [])]
+    web_session = run_dir / "browser-session-web.json"
+    if web_session.is_file() and not read_json(web_session).get("released_at"):
+        problems.append("the web browser session is still open: python3 qa.py web release <run>")
     problems += [f"pane {p['role']} is still open" for p in run.get("panes", []) if p["status"] == "open"]
     from scripts import automation_agent
     problems += automation_agent.open_targets(run_dir)

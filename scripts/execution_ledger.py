@@ -85,9 +85,9 @@ def append(root: Path, rows: list[dict]) -> int:
 
 def runner_row(case_id: str, platform: str, run_id: str, build: str, status: str, flaky: bool, suite: str, target: str,
                flow: str, flow_sha: str | None, junit: str | None, seconds: float | None = None,
-               executed_at: str | None = None) -> dict:
+               executed_at: str | None = None, executed_by: str = "maestro") -> dict:
     row = {"case_id": case_id, "executed_at": executed_at or iso(), "build": build or "unknown", "platform": platform,
-           "executed_by": "maestro", "status": status, "run_id": run_id, "steps_hash": flow_sha or "0" * 16,
+           "executed_by": executed_by, "status": status, "run_id": run_id, "steps_hash": flow_sha or "0" * 16,
            "verified": False, "status_source": "runner", "flaky": bool(flaky), "suite": suite, "target": target,
            "flow": flow}
     if flow_sha:

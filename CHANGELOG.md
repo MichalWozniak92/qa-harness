@@ -4,6 +4,59 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.7.0 (2026-12-05, build step 7: the web module and the comparison with Figma)
+
+- Web module: Playwright 1.65.1, ESLint 10.16.0, typescript-eslint 8.74.0, eslint-plugin-playwright 2.12.2, TypeScript
+  6.0.3 and @types/node pinned in `package.json` at the harness root (`node_modules/` ignored; decision 2026-12-05);
+  `python3 qa.py web setup [--browsers]` installs them, checks Playwright's Chromium (build 1255) in the user's browser
+  cache, regenerates `init-agents --loop=claude` into `.cache/playwright-agents/` as the reference of the skill and
+  writes the project's `automation/playwright/` (configuration and fixtures harness-managed, seed the project's).
+- `scripts/web.py` (`python3 qa.py web ...`): `login` and `state` (a Chromium window with the persistent profile in
+  `.local/chromium/<env>/`, the storage state in `.local/web/`, rule 9), `session` (`browser-session-web.json`), `smoke`
+  (gate 3 for web), `spec` (the batch's Playwright spec rendered from `plan.json`), `test` (the wrapper's run with JUnit,
+  screenshots, the accessibility snapshot, the trace and a collector summary with console errors and failed requests of
+  the environment's hosts), `validate` (three green runs), `probe` (the mutation probe through a Playwright route of the
+  test's `// qa-mutation:` line), `promote` (into `automation/playwright/tests/` after gate 17), `release`.
+- `templates/playwright/`: the configuration reads everything from the wrapper's environment; the fixtures block
+  main-frame navigations outside the environment's hosts (rule 8), answer the mutation route and save the accessibility
+  snapshot after each test; `scripts/web_session.mjs` drives the sign-in window, the session export and the smoke.
+- The `exec-web` pane (Sonnet, skill `qa-exec-web`) runs Playwright's test agents as its own procedure through the
+  `playwright-test` MCP server (`config/claude/mcp-playwright.json`, started with `--mcp-config`; the pane gets the
+  browser session as `QA_WEB_*` variables): modes `suite` (the project's test), `generate` (a test from the case,
+  assertions from its expected result) and `explore` (requirements not accepted: a run-only test as evidence). Web
+  batches run in the shared groups with the phones (`write_web_order`, `render_web_order`, `web_mode` in the order).
+- Rule 63 refined (decision 2026-12-05): a healer may change the locator, matcher or timeout of an assertion line when
+  the expected literals stay the same (`assertion_guard.py` verdict `form_only`); the guard of the exec-web pane refuses
+  an edit or a rewrite that changes an expected value (unless the tester approved it with `automation approve-assertions`),
+  `test.fixme`, `test.skip` and `.only`, writes outside the run folder, Playwright outside the wrapper, a generated test
+  without `// qa-case:` or the fixtures import, and navigation to a host outside the browser session. A merged result's
+  `assertion_proposals` go to the tester.
+- Gate 17 for Playwright: `automation_lint.py` runs ESLint (`eslint.config.mjs`), `tsc --noEmit`
+  (`config/tsconfig.playwright.json`) and own checks (case header, fixtures import, always-true and empty assertions,
+  skipped tests, fixed pauses, coordinates, a missing `await`, secrets, the mutation line); `web_gate` adds three green
+  runs, the mutation probe, every expected value found in the case's expected result, data or requirements (rule 58; or
+  the tester's approval) and the reviewer's verdict. Run tests are linted when written; the automation reviewer's order
+  includes them; the change list lists them ("Playwright tests to move into the project").
+- The automation index reads Playwright tests (`// qa-case:`, `// qa-tags:`, `// qa-mutation:`): runner `playwright`,
+  or a `web` part next to a case's Maestro flow; `qa.py suite pr|nightly|rc --platform web` runs them against the
+  profile's environment; ledger runner rows name `executed_by: playwright` and target `browser`.
+- Design module: `scripts/figma_import.py` and `scripts/design_review.py` (`python3 qa.py figma request | import |
+  decline | map | compare | order | review | decide | verdict | gate`): frames from the tester's manual export into
+  `design/figma/` with hash and date and the screen map `docs/figma-map.json`; `scripts/ui_compare.swift` with
+  `scripts/ui_compare.py` (compiled once into `.cache/bin/`, no install) for the side by side, overlay, diff map,
+  regions, crops and CIEDE2000; the `figma-compare` subagent (Sonnet, skill `qa-design-compare`) judges the crops into
+  `proposals/design-review-<n>.json`; the review is validated (both crops, ΔE00 above 5 for a colour, a basis for a
+  requirement failure) and rendered as `design-review.md`; the tester decides each difference (rule 41); `figma verdict`
+  merges the final status of the design comparison cases through `qa.py state` (`merge_design_verdict`); gate 22 is
+  automatic.
+- Plan cases may name `design_frames`; mobile orders tell the executor to capture them with `python3 qa.py device shot
+  ... --design <screen>__<state>` and report `INCONCLUSIVE/design_review_pending` (a new canonical subtype); the
+  Verifier's orders leave such rows to the design verdict. The Planner (`qa-test-design`), the executors
+  (`qa-exec-mobile`) and the superagent (`qa-ticket`) carry the steps.
+- Profile: `web.version_path`, `web.viewport`, `web.locale`; `design.crop` per platform and `design.delta_e_limit`.
+  `doctor` checks the web module (Chromium build, managed project files, a web environment). Gate 12 names an open
+  browser session. `config/capabilities.json` is at harness step 7 with a web execution capability.
+
 ## 0.6.1 (2026-12-05, the pre-commit hook in deployments)
 
 - The pre-commit hook asks `python3 -m scripts.core_paths needs-tests` before the suite: in a deployment a commit that

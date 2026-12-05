@@ -6,7 +6,9 @@
       "enable": "always",
       "summary": "Superagent, Requirements, Planner, Verifier, Reporter, run folder, validators, hooks, qa-test-design and qa-bug-report skills, testomat.io sync, daily summary, Consultant, budget control, tool update checks, SQLite database with Jira sync, enrichment and qa.py stats, env_check.py, exec-manual pane, qa.py status.",
       "mcp_servers": [],
-      "panes": ["exec-manual"]
+      "panes": [
+        "exec-manual"
+      ]
     },
     "discovery": {
       "enable": "always",
@@ -31,28 +33,39 @@
       "platform": "ios",
       "summary": "Provenance, device and environment, exec-ios pane, agent-device, Maestro on the iOS simulator, iOS simulator build from the app repo (build_sim.py).",
       "mcp_servers": [],
-      "panes": ["exec-ios"]
+      "panes": [
+        "exec-ios"
+      ]
     },
     "mobile-android": {
       "enable": "interview",
       "platform": "android",
       "summary": "Provenance, device and environment, exec-android pane, agent-device, Maestro on the physical phone and the emulator.",
       "mcp_servers": [],
-      "panes": ["exec-android"]
+      "panes": [
+        "exec-android"
+      ]
     },
     "proxy": {
       "enable": "derived",
-      "enabled_when_any": ["mobile-ios", "mobile-android"],
+      "enabled_when_any": [
+        "mobile-ios",
+        "mobile-android"
+      ],
       "summary": "Proxyman MCP, proxy_ctl.py, qa-mocks skill.",
-      "mcp_servers": ["proxyman"],
+      "mcp_servers": [
+        "proxyman"
+      ],
       "panes": []
     },
     "web": {
       "enable": "interview",
       "platform": "web",
-      "summary": "exec-web pane, Playwright Test Agents, browser matrix.",
+      "summary": "exec-web pane with Playwright's test agents (playwright-test MCP server, skill qa-exec-web), Playwright 1.65.1 and the TypeScript lint pinned in package.json (python3 qa.py web setup), sign-in in a Chromium window with a persistent profile, browser session, smoke, tests from plan.json into automation/playwright/ through the change list and gate 17, web suites.",
       "mcp_servers": [],
-      "panes": ["exec-web"]
+      "panes": [
+        "exec-web"
+      ]
     },
     "api": {
       "enable": "interview",
@@ -65,11 +78,17 @@
       "enable": "default_on",
       "summary": "Automation agent, automation reviewer, execution ledger.",
       "mcp_servers": [],
-      "panes": ["exec-auto"]
+      "panes": [
+        "exec-auto"
+      ]
     },
     "log-triage": {
       "enable": "derived",
-      "enabled_when_any": ["mobile-ios", "mobile-android", "web"],
+      "enabled_when_any": [
+        "mobile-ios",
+        "mobile-android",
+        "web"
+      ],
       "summary": "Log triage subagent: grep first, then the model.",
       "mcp_servers": [],
       "panes": []
@@ -78,19 +97,23 @@
       "enable": "links",
       "links_field": "miro_links",
       "summary": "Official Miro MCP (read tools only).",
-      "mcp_servers": ["miro"],
+      "mcp_servers": [
+        "miro"
+      ],
       "panes": []
     },
     "lucid": {
       "enable": "links",
       "links_field": "lucid_links",
       "summary": "Official Lucid MCP, read-only endpoint (Lucidchart and Lucidspark).",
-      "mcp_servers": ["lucid"],
+      "mcp_servers": [
+        "lucid"
+      ],
       "panes": []
     },
     "design": {
       "enable": "interview",
-      "summary": "Figma frame import from the design inbox (manual export), scripted UI comparison, Figma comparison subagent, qa-design-compare skill.",
+      "summary": "Figma frames from the design inbox (manual export, python3 qa.py figma request|import), scripted UI comparison (ui_compare.swift: side by side, diff map, regions, CIEDE2000), figma-compare subagent with the qa-design-compare skill, design-review.md with the tester's decisions (rule 41) and gate 22.",
       "mcp_servers": [],
       "panes": []
     },

@@ -56,7 +56,9 @@ def check(run_dir: Path, order_md: Path, root: Path = ROOT) -> list[str]:
             continue
         if order["platform"] not in source["platforms"]:
             problems.append(f"{case['id']} is not planned for {order['platform']}")
-        if case["automation"] == "full" and case["run_as"] != "maestro" and not case.get("agent_reason") and case["run_as"] != "tester":
+        if order["platform"] == "web" and case["run_as"] not in {"playwright", "tester"}:
+            problems.append(f"{case['id']}: a web case runs through Playwright (build step 7)")
+        if case["automation"] == "full" and case["run_as"] not in {"maestro", "playwright", "tester"} and not case.get("agent_reason"):
             problems.append(f"{case['id']} has full automation but runs as {case['run_as']} without a reason (gate 21)")
         if case["automation"] == "partial" and case["run_as"] != "tester" and not (case["run_as"] == "agent" and case.get("agent_reason")):
             if not case.get("automation_ref") or not case.get("continuation_step") or not case.get("continuation_state"):

@@ -16,8 +16,11 @@ Suites run locally and on demand (decision 2026-12-04) on a booted simulator or 
 (counts, failed flows with the failing step, flaky and quarantined flows). `--testomat <run>` sends the suite's JUnit to
 testomat.io as that regression run's results (consent `testomatio-junit`, `testomat_junit.py`).
 
-Usage: python3 qa.py suite <pr|nightly|rc> --platform ios|android (--device <id> | --run <run>) [--base <rev>] [--head <rev>]
-                           [--testomat <run>] [--dry-run]
+Web (build step 7): `--platform web` runs the Playwright tests of the index (`automation/playwright/tests/`, tags in
+`// qa-tags:` or `@suite-*` titles) against the profile's default web environment with the stored sign-in; no device.
+
+Usage: python3 qa.py suite <pr|nightly|rc> --platform ios|android|web (--device <id> | --run <run>) [--base <rev>]
+                           [--head <rev>] [--testomat <run>] [--dry-run]
 """
 from __future__ import annotations
 
@@ -54,6 +57,9 @@ def select(root: Path, name: str, platform: str, run_dir: Path | None = None, ba
     data = profile_mod.load(root)
     entries = {c: e for c, e in (automation_index.load(root, missing_ok=True).get("entries") or {}).items()
                if e["status"] == "full" and platform in e["platforms"]}
+    if platform == "web":  # the Playwright test of each entry (build step 7)
+        entries = {c: dict(automation_index.web_test(e), quarantine=e.get("quarantine") if e["runner"] == "playwright" else False)
+                   for c, e in entries.items() if automation_index.web_test(e)}
     cases = testcase_files.load_all(root)
     reasons: dict[str, str] = {}
     if name in {"nightly", "rc"}:
@@ -121,7 +127,12 @@ def run(root: Path = ROOT, name: str = "nightly", platform: str = "android", dev
     chosen = select(root, name, platform, run_dir, base, head, runner)
     if dry_run:
         return dict(chosen, dry_run=True)
-    udid, app_id, kind, build = _device(root, platform, device, run_dir)
+    if platform == "web":
+        from scripts import web
+        udid, app_id, kind, build = "", "", "browser", "unknown"
+        env_name, base_url = web.environment(profile_mod.load(root))
+    else:
+        udid, app_id, kind, build = _device(root, platform, device, run_dir)
     stamp = time.strftime("%Y%m%dT%H%M%S")
     base = run_folder.artifact_root(root, profile_mod.load(root)) / "suites"
     folder, number = base / f"{name}-{platform}-{stamp}", 1
@@ -143,8 +154,11 @@ def run(root: Path = ROOT, name: str = "nightly", platform: str = "android", dev
                 junit = folder / "junit" / f"{item['case_id']}-{attempt}.xml"
                 debug = folder / "debug" / f"{item['case_id']}-{attempt}"
                 junit.parent.mkdir(parents=True, exist_ok=True)
-                outcome = maestro_run.execute(runner, maestro_run.maestro_argv(udid, root / item["flow"], junit, debug,
-                                                                               {"APP_ID": app_id}, config), junit, debug, timeout)
+                if platform == "web":
+                    outcome = web.suite_run(root, root / item["flow"], junit, debug, env_name, base_url, runner, timeout)
+                else:
+                    outcome = maestro_run.execute(runner, maestro_run.maestro_argv(udid, root / item["flow"], junit, debug,
+                                                                                   {"APP_ID": app_id}, config), junit, debug, timeout)
                 attempts.append(dict(outcome, junit=junit.relative_to(folder).as_posix()))
                 if outcome["passed"]:
                     break
@@ -157,7 +171,8 @@ def run(root: Path = ROOT, name: str = "nightly", platform: str = "android", dev
             ledger_rows.append(execution_ledger.runner_row(
                 item["case_id"], platform, folder.name, build, status, flaky, name if group == "main" else "quarantine", kind,
                 item["flow"], (entries.get(item["case_id"]) or {}).get("sha256"), last["junit"],
-                maestro_run.seconds_between(attempts[0]["started"], last["ended"])))
+                maestro_run.seconds_between(attempts[0]["started"], last["ended"]),
+                executed_by="playwright" if platform == "web" else "maestro"))
     appended = execution_ledger.append(root, ledger_rows)
     changed = automation_index.refresh_quarantine(root)
     main = [r for r in results if r["group"] == "main"]

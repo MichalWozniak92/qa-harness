@@ -183,8 +183,7 @@ def test_gates_have_scripts_and_tests_when_automatic_and_reached():
         assert set(gate["modules"]) <= set(MODULES), gate["number"]
         if gate["automation"] != "no" and gate["build_step"] <= reached:
             assert (REPO / gate["script"]).is_file() and (REPO / gate["test"]).is_file(), gate["number"]
-    assert {g["number"] for g in gates["gates"] if g["build_step"] <= reached} == {1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-                                                                                   18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31}
+    assert {g["number"] for g in gates["gates"] if g["build_step"] <= reached} == set(range(1, 32)) - {6}  # 6: step 8
 
 
 def test_every_rule_names_its_enforcement_and_has_an_owner():

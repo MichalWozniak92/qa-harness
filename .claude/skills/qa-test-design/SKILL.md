@@ -60,7 +60,9 @@ screen). Code, the running app and earlier results never set an expected result 
    `assertion_scope` `ui+state` with a `state_check` for every case that changes system state (rule 59);
    the shortest path to the start state in `setup`: API call, deep link or debug menu (rule 49); data
    variants from generators, `python3 qa.py testdata --spec test-data/generators/<name>.json --seed <seed>
-   [--run-id <run>]` (rule 36); figma comparison cases when the task implements designs (rule 41).
+   [--run-id <run>]` (rule 36); per frame in `design/figma/` one figma comparison case (rule 41): `design_frames:
+   ["<screen>__<state>"]`, steps to that state, expected "The screen matches the design frame <screen>__<state>", basis
+   the requirement naming the design or `HEURISTIC: design frame <name>`; the design review gives its status.
 4. For every case: `origin` existing, update or new against `testcases/`; a project case this task makes obsolete
    (its requirement removed or superseded, merged into or split into other cases) goes into the plan's `retire` list
    with `id`, `reason` and `replaced_by` instead of `cases` (it is deleted only after the tester names its ID);

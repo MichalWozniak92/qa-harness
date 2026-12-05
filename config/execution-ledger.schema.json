@@ -109,9 +109,10 @@
       "enum": [
         "phone",
         "simulator",
-        "emulator"
+        "emulator",
+        "browser"
       ],
-      "description": "Runner rows: where the flow ran"
+      "description": "Runner rows: where the flow or test ran (browser: a Playwright test, build step 7)"
     },
     "flow": {
       "type": "string",

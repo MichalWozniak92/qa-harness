@@ -122,7 +122,8 @@ def test_python_api_tests_use_ruff_and_own_checks(deployed, monkeypatch):
     spec = deployed / "automation/playwright/a.spec.ts"
     spec.parent.mkdir(parents=True)
     spec.write_text("test('x', () => {})\n")
-    assert lint.lint(deployed, ["automation/playwright/a.spec.ts"])["warnings"][0]["rule"] == "typescript"
+    report = lint.lint(deployed, ["automation/playwright/a.spec.ts"])  # a copy without node_modules (build step 7)
+    assert {"web-tools", "case-header", "fixtures", "no-assertion"} <= {f["rule"] for f in report["errors"]}
     assert lint.lint(deployed, ["automation/nope.yaml"])["errors"][0]["rule"] == "missing"
 
 

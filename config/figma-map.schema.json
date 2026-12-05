@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "docs/figma-map.json: screen and state to Figma frame, grown by every manual export (brief section 7). Written by python3 qa.py figma import only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "frames"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "screen",
+          "state",
+          "platform",
+          "link"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+__[a-z0-9-]+__(ios|android|web|any)$"
+          },
+          "screen": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android",
+              "web",
+              "any"
+            ]
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_export": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "accuracy": {
+            "enum": [
+              "export",
+              "screenshot"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

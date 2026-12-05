@@ -587,6 +587,19 @@ def shot(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT,
     return path
 
 
+def design_copy(run_dir: Path, shot_path: Path, case: str, frame: str, platform: str) -> Path:
+    """The masked screenshot of a design comparison case, copied as design/app/<case>__<screen>__<state>__<platform>.png
+    for `python3 qa.py figma compare` (brief section 8: both images carry the case ID)."""
+    import shutil
+    from scripts import figma_import
+    figma_import.parse_name(f"{frame}__{platform}")
+    target = Path(run_dir) / "design/app" / f"{case}__{frame}__{platform}.png"
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    shutil.copyfile(shot_path, target)
+    target.chmod(0o600)
+    return target
+
+
 def tree(run_dir: Path, platform: str, case: str, label: str, root: Path = ROOT, runner=subprocess.run,
          target: str = "phone") -> Path:
     """Accessibility tree next to a Pass screenshot (brief section 8, gate 27): a11y/<case>-<run>-<platform>-<label>.json

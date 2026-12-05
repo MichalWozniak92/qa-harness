@@ -21,7 +21,8 @@ def test_compare_installed_only_for_enabled_modules(template):
     assert "playwright" not in rows and "xcode" not in rows and "proxyman" not in rows
     assert rows["check-tests"]["state"] == "skipped"
     rows = {r["tool"]: r for r in tool_versions.compare_installed(data, ["mobile-ios", "web"], template, runner)}
-    assert rows["maestro"]["state"] == "missing" and rows["playwright"]["state"] == "skipped" and "xcode" in rows
+    assert rows["maestro"]["state"] == "missing" and rows["playwright"]["state"] == "ok" and "xcode" in rows  # local since step 7
+    assert rows["playwright-chromium"]["state"] == "skipped" and rows["eslint"]["state"] == "ok"
     assert tool_versions.version_of("Xcode 27.2\nBuild version 27B52") == "27.2"
     adb = "Android Debug Bridge version 1.0.41\nVersion 36.0.0-13206524\n"
     assert tool_versions.version_of(adb, data["tools"]["android-platform-tools"]["version_pattern"]) == "36.0.0"

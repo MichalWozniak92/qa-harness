@@ -26,8 +26,10 @@ def _next_number(run_dir: Path) -> int:
 
 
 def rows_to_verify(results: dict, only: set[tuple[str, str]] | None = None) -> list[dict]:
+    """Rows without a final status; a design comparison row waiting for the design review is decided by
+    `python3 qa.py figma verdict` after the tester's decisions (rule 41), never by the Verifier."""
     return [s for s in results["scenarios"] if not s.get("final") and not s.get("imported_from") and s.get("status")
-            and (only is None or (s["id"], s["platform"]) in only)]
+            and s.get("subtype") != "design_review_pending" and (only is None or (s["id"], s["platform"]) in only)]
 
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}

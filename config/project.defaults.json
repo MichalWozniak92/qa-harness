@@ -108,7 +108,9 @@
     "allowed_hosts": [],
     "browsers": [
       "chromium"
-    ]
+    ],
+    "viewport": "1440x900",
+    "locale": "en-GB"
   },
   "api": {
     "base_urls": {},
@@ -246,5 +248,8 @@
       "minutes": 60,
       "tool_calls": 250
     }
+  },
+  "design": {
+    "delta_e_limit": 5
   }
 }

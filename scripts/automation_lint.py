@@ -12,7 +12,17 @@
   `# qa-mutation:` or `# qa-mutation-none:` line (a warning here, an error at the gate). Missing AAA comments
   (`# Arrange`, `# Act`, `# Assert`) are a warning.
 - Python API tests (`automation/api/`): Ruff, plus tests without an assertion, always-true asserts, `time.sleep` and
-  secrets. TypeScript (Playwright) arrives with the web module (build step 7) and is reported as not linted.
+  secrets.
+- Playwright tests (`*.spec.ts`, build step 7): ESLint with the Playwright plugin (`eslint.config.mjs`), `tsc --noEmit`
+  (`config/tsconfig.playwright.json`) and own checks: a `// qa-case:` line, always-true and empty assertions,
+  `test.fixme`/`test.skip`/`.only` (a skipped test is never accepted), fixed pauses, coordinates (`mouse.*`, `position:`),
+  a browser action without `await`, secrets and account identifiers, imports from `./fixtures` (the navigation guard and
+  the evidence), and a `// qa-mutation:` or `// qa-mutation-none:` line (a warning here, an error at the gate).
+
+`gate <run> --case L-x` for a Playwright test written in the run (`web_gate`): lint green, three consecutive green runs of
+the current test (`qa.py web validate`), the mutation probe killed in an assertion (or a recorded reason), every expected
+value of its assertions found in the case's expected result, data or requirements (rule 58; otherwise the tester
+approves it, rule 63) and the reviewer's verdict.
 
 `gate <run> --case L-x` is gate 17 for one automated case: lint of its flow and subflows green, three consecutive green
 validation runs of the current flow on each of its platforms, the flow's final assertions after a `# Assert` comment,
@@ -215,6 +225,100 @@ def lint_python(path: Path, root: Path, runner=subprocess.run) -> list[dict]:
     return out
 
 
+TS_ALWAYS_TRUE = re.compile(r"expect\(\s*(true|1|'[^']*'|\"[^\"]*\")\s*\)\s*\.\s*(toBeTruthy\(\)|toBe\(\s*(true|1)\s*\)|"
+                            r"toEqual\(\s*(true|1)\s*\)|toBeDefined\(\))")
+TS_EMPTY = re.compile(r"\.(toHaveText|toContainText|toHaveValue|toHaveURL|toHaveTitle|toMatch)\(\s*(''|\"\"|/\.\*/[a-z]*|/\^?\.\*\$?/[a-z]*)\s*[,)]")
+TS_SKIP = re.compile(r"\btest\.(fixme|skip|only)\b|\bdescribe\.(skip|only|fixme)\b")
+TS_PAUSE = re.compile(r"\bwaitForTimeout\s*\(|\bsetTimeout\s*\(|\bsleep\s*\(")
+TS_COORDINATES = re.compile(r"\bmouse\.(click|move|down|up|dblclick|wheel)\s*\(|\bposition\s*:\s*\{\s*x\s*:")
+TS_ACTION = re.compile(r"^\s*(page|locator|\w+)(\.\w+\([^)]*\))*\.(goto|click|fill|press|check|uncheck|selectOption|hover|"
+                       r"dblclick|setInputFiles|dragTo|tap|focus|reload|goBack|goForward|type|pressSequentially)\(")
+TS_FIXTURES = re.compile(r"""from\s+['"]\./fixtures['"]""")
+TS_CASE = re.compile(r"^\s*//\s*qa-case:\s*L-[0-9a-f]{6,12}\b", re.M)
+TS_MUTATION = re.compile(r"^\s*//\s*qa-mutation(-none)?:\s*\S", re.M)
+TSC_LINE = re.compile(r"^(?P<file>[^\s(][^(]*)\((?P<line>\d+),\d+\):\s+error\s+(?P<code>TS\d+):\s+(?P<message>.+)$")
+
+
+def _node_tool(root: Path, name: str) -> str | None:
+    path = Path(root) / "node_modules/.bin" / name
+    return str(path) if path.exists() else None
+
+
+def lint_typescript(paths: list[Path], root: Path, runner=subprocess.run) -> list[dict]:
+    """ESLint, tsc and own checks for Playwright tests (build step 7, decision 2026-12-05)."""
+    root = Path(root).resolve()
+
+    def rel(path: Path | str) -> str:
+        path = Path(path).resolve()
+        return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+
+    out: list[dict] = []
+    specs = [p for p in paths if p.name.endswith(".spec.ts") and p.name != "seed.spec.ts"]
+    eslint, tsc = _node_tool(root, "eslint"), _node_tool(root, "tsc")
+    if eslint is None or tsc is None:
+        out.append(_finding(rel(paths[0]), 1, "web-tools", "ESLint and tsc are not installed in the harness folder: "
+                                                             "python3 qa.py web setup"))
+    if eslint and specs:
+        proc = runner([eslint, "--format", "json", "--no-warn-ignored", *map(str, specs)], capture_output=True, text=True,
+                      timeout=180, cwd=str(root))
+        try:
+            reports = json.loads(proc.stdout or "[]")
+        except ValueError:
+            reports = [{"filePath": str(specs[0]), "messages": [{"ruleId": "eslint", "line": 1, "severity": 2,
+                                                                 "message": (proc.stderr or "ESLint failed")[:300]}]}]
+        for report in reports:
+            for message in report.get("messages", []):
+                out.append(_finding(rel(report["filePath"]), message.get("line") or 1, f"eslint:{message.get('ruleId')}",
+                                    message.get("message", ""), "error" if message.get("severity") == 2 else "warning"))
+    if tsc:
+        config = read_json(root / "config/tsconfig.playwright.json")
+        folders = sorted({p.parent for p in paths})
+        files = sorted({str(p) for p in paths} | {str(f / "fixtures.ts") for f in folders if (f / "fixtures.ts").is_file()})
+        scratch = root / ".cache/web"
+        scratch.mkdir(parents=True, exist_ok=True)
+        tsconfig = scratch / "tsconfig.lint.json"
+        tsconfig.write_text(json.dumps({"compilerOptions": dict(config["compilerOptions"],
+                                                                typeRoots=[str(root / "node_modules/@types")]),
+                                        "files": files}))
+        proc = runner([tsc, "-p", str(tsconfig), "--pretty", "false"], capture_output=True, text=True, timeout=300, cwd=str(root))
+        for line in (proc.stdout or "").splitlines():
+            match = TSC_LINE.match(line.strip())
+            if match:
+                path = Path(match["file"]) if Path(match["file"]).is_absolute() else (scratch / match["file"])
+                out.append(_finding(rel(path), int(match["line"]), f"tsc:{match['code']}", match["message"]))
+    for path in specs:
+        text = path.read_text(encoding="utf-8")
+        name = rel(path)
+        if not TS_CASE.search(text):
+            out.append(_finding(name, 1, "case-header", "a Playwright test names its case: // qa-case: L-<id> (rule 30)"))
+        if not TS_FIXTURES.search(text):
+            out.append(_finding(name, 1, "fixtures", "import test and expect from './fixtures' (navigation guard, evidence)"))
+        if not TS_MUTATION.search(text):
+            out.append(_finding(name, 1, "mutation", "no // qa-mutation: url=<glob> or // qa-mutation-none: <reason> line "
+                                                     "(required at gate 17)", "warning"))
+        if "expect(" not in text:
+            out.append(_finding(name, 1, "no-assertion", "the test asserts nothing"))
+        for number, line in enumerate(text.splitlines(), 1):
+            code = line.split("//", 1)[0] if not line.strip().startswith("//") else ""
+            if TS_ALWAYS_TRUE.search(code):
+                out.append(_finding(name, number, "always-true", "an assertion that cannot fail"))
+            if TS_EMPTY.search(code):
+                out.append(_finding(name, number, "empty-assertion", "an assertion that matches anything"))
+            if TS_SKIP.search(code):
+                out.append(_finding(name, number, "skipped-test", "fixme, skip and only are never accepted; a test the healer "
+                                                                  "could not fix goes to log triage (rule 63)"))
+            if TS_PAUSE.search(code):
+                out.append(_finding(name, number, "fixed-pause", "a fixed pause; wait for the state with a web-first assertion"))
+            if TS_COORDINATES.search(code):
+                out.append(_finding(name, number, "coordinates", "coordinates instead of a locator"))
+            if TS_ACTION.search(code) and "await" not in code.split("(")[0]:
+                out.append(_finding(name, number, "missing-await", "a browser action without await"))
+            if (SECRET.search(code) and "process.env" not in code) or JWT.search(code) or EMAIL.search(code):
+                out.append(_finding(name, number, "secret", "a secret or account identifier in the test; the wrapper passes "
+                                                            "the session (rule 9)"))
+    return out
+
+
 def targets(root: Path, paths: list[str] | None = None) -> list[Path]:
     root = Path(root)
     if paths:
@@ -237,9 +341,9 @@ def lint(root: Path = ROOT, paths: list[str] | None = None, syntax: bool = True,
             findings += lint_maestro(path.resolve(), root, syntax, runner)
         elif path.suffix == ".py":
             findings += lint_python(path.resolve(), root, runner)
-        elif path.suffix == ".ts":
-            findings.append(_finding(path.relative_to(root).as_posix(), 1, "typescript",
-                                     "TypeScript lint (ESLint, tsc) arrives with the web module (build step 7)", "warning"))
+    ts_files = [p.resolve() for p in files if p.is_file() and p.suffix == ".ts"]
+    if ts_files:
+        findings += lint_typescript(ts_files, root, runner)
     errors = [f for f in findings if f["severity"] == "error"]
     return {"files": len(files), "errors": errors, "warnings": [f for f in findings if f["severity"] == "warning"],
             "ok": not errors}
@@ -272,6 +376,8 @@ def review_verdict(run_dir: Path, case_id: str) -> tuple[bool | None, str]:
 def gate(run_dir: Path, case_id: str, root: Path = ROOT, runner=subprocess.run, guard_diff: str | None = None) -> dict:
     from scripts import assertion_guard, automation_index
     run_dir, root = Path(run_dir).resolve(), Path(root).resolve()
+    if _run_web_test(run_dir, case_id) is not None:
+        return web_gate(run_dir, case_id, root, runner)
     entry = automation_index.lookup(root, case_id)
     if entry is None:
         raise HarnessError(f"{case_id} has no automation in automation/index.json: python3 qa.py automation index")
@@ -331,6 +437,128 @@ def gate(run_dir: Path, case_id: str, root: Path = ROOT, runner=subprocess.run, 
         add("fixed defect fails before and passes after the fix (rule 57)", proof.get("verdict") in {"proven", "unbuildable"},
             f"{proof.get('verdict')}: {proof.get('detail', '')}"[:300] if proof else "not run (python3 qa.py automation defect-check)")
     result = {"schema_version": 1, "case": case_id, "flow": entry["path"], "flow_sha": entry.get("sha256"),
+              "checked_at": iso(), "passed": all(c["ok"] for c in checks), "checks": checks}
+    write_json_atomic(run_dir / f"automation-gate-{case_id}.json", result)
+    return result
+
+
+def _run_web_test(run_dir: Path, case_id: str) -> Path | None:
+    folder = Path(run_dir) / "automation/playwright/tests"
+    for path in sorted(folder.glob("**/*.spec.ts")) if folder.is_dir() else []:
+        if re.search(rf"^\s*//\s*qa-case:\s*{re.escape(case_id)}\b", path.read_text(encoding="utf-8"), re.M):
+            return path
+    return None
+
+
+MATCHER = re.compile(r"\.(?:not\.)?(to[A-Z]\w*)\(")
+LITERAL = re.compile(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"|`([^`$]*)`|/((?:[^/\\\n]|\\.)+)/[dgimsuy]*|\b(\d+(?:\.\d+)?)\b")
+
+
+def _arguments(line: str, start: int) -> str:
+    """The text inside the parentheses that open at `start` (one line; a matcher's arguments)."""
+    depth, quote = 0, None
+    for index in range(start, len(line)):
+        char = line[index]
+        if quote:
+            if char == quote and line[index - 1] != "\\":
+                quote = None
+        elif char in "'\"`":
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return line[start + 1:index]
+    return line[start + 1:]
+
+
+def assertion_literals(text: str) -> list[tuple[int, str]]:
+    """Expected values of a test: the literals in the arguments of its matchers (`toHaveText('Free')`, `toHaveURL(/cart/)`,
+    `toHaveCount(2)`), with their line numbers. The locator inside `expect(...)` says where the check looks, not what it
+    expects, so a healer may change it (rule 63 as refined on 2026-12-05); a timeout option is not an expected value."""
+    found = []
+    for number, line in enumerate(text.splitlines(), 1):
+        code = line.split("//", 1)[0] if not line.strip().startswith("//") else ""
+        for match in MATCHER.finditer(code):
+            arguments = _arguments(code, match.end() - 1)
+            arguments = re.sub(r"\{[^{}]*\btimeout\s*:[^{}]*\}", "", arguments)
+            for literal in LITERAL.finditer(arguments):
+                value = next(g for g in literal.groups() if g is not None)
+                if value.strip():
+                    found.append((number, value))
+    return found
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"\\(.)", r"\1", text)).strip().casefold()
+
+
+def oracle_problems(text: str, oracle: str) -> list[str]:
+    """Assertion values that come from nowhere in the case (rule 58): every word of a matcher's literal must appear in the
+    case's expected result, data, steps or requirement texts (a number as a whole token); a regular expression counts by
+    its plain words."""
+    known = _norm(oracle)
+    tokens = set(re.findall(r"[\w£$€%.,]+", known))
+    problems = []
+    for number, value in assertion_literals(text):
+        words = re.findall(r"[^\W_]+(?:[.,][0-9]+)*|[£$€%]", _norm(re.sub(r"\\[sdwbSDWB]", " ", value)))
+        missing = [w for w in words if (w not in tokens and not any(w in tok for tok in tokens)) if w.isdigit() or
+                   len(w) > 2 or w in "£$€%"] if words else []
+        numbers = [w for w in words if w.replace(".", "").replace(",", "").isdigit() and w not in tokens]
+        if missing or numbers:
+            problems.append(f"line {number}: {value!r} is not in the case's expected result, data or requirements")
+    return problems
+
+
+def _oracle_text(run_dir: Path, case_id: str, root: Path) -> str:
+    from scripts import requirements_registry, state
+    plan = state.load(run_dir, "plan.json", root)
+    case = next((c for c in plan["cases"] if c["id"] == case_id), None)
+    if case is None:
+        raise HarnessError(f"{case_id} is not in the run's plan")
+    parts = [case.get("expected", ""), case.get("data") or "", " ".join(case.get("steps") or []), case.get("title", "")]
+    known = requirements_registry.all_requirements(root)
+    basis = json.dumps(case.get("basis"))
+    parts += [json.dumps(req, ensure_ascii=False) for rid, req in known.items() if rid in basis]
+    return "\n".join(parts)
+
+
+def web_gate(run_dir: Path, case_id: str, root: Path = ROOT, runner=subprocess.run) -> dict:
+    """Gate 17 for a Playwright test the run wrote (build step 7)."""
+    import hashlib
+    run_dir, root = Path(run_dir).resolve(), Path(root).resolve()
+    test = _run_web_test(run_dir, case_id)
+    if test is None:
+        raise HarnessError(f"{case_id} has no Playwright test in the run folder")
+    text = test.read_text(encoding="utf-8")
+    sha = hashlib.sha256(text.encode()).hexdigest()[:16]
+    checks = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"check": name, "ok": bool(ok), "detail": detail})
+
+    report = lint(root, [str(test)], syntax=True, runner=runner)
+    add("lint", report["ok"], "; ".join(f"{f['file']}:{f['line']} {f['rule']}" for f in report["errors"][:6]) or "clean")
+    path = run_dir / "automation-validation" / f"{case_id}-web.json"
+    data = read_json(path) if path.is_file() else {}
+    add("three green runs (web)", data.get("consecutive_green", 0) >= 3 and data.get("test_sha") == sha,
+        "no validation record (python3 qa.py web validate)" if not data else
+        f"{data.get('consecutive_green', 0)} consecutive green" + ("" if data.get("test_sha") == sha else "; the test changed since"))
+    probes = sorted((run_dir / "automation-probes").glob(f"{case_id}-web-*.json"))
+    probe = read_json(probes[-1]) if probes else {}
+    ok = (probe.get("verdict") == "killed_in_assertion" and probe.get("flow_sha") == sha) or \
+         (probe.get("verdict") == "not_applicable" and bool(probe.get("reason")))
+    add("mutation probe (web)", ok, f"{probe.get('verdict')}: {probe.get('reason') or probe.get('failure') or ''}"[:300]
+        if probe else "not run (python3 qa.py web probe <run> --case <id>)")
+    approvals = read_json(run_dir / "automation-approvals.json") if (run_dir / "automation-approvals.json").is_file() else {}
+    oracle = oracle_problems(text, _oracle_text(run_dir, case_id, root))
+    add("assertions from the case (rules 58 and 63)", not oracle or case_id in approvals,
+        "; ".join(oracle[:4]) + (f" (approved by {approvals[case_id]['by']})" if case_id in approvals else "")
+        if oracle else "every expected value comes from the case or its requirements")
+    verdict, source = review_verdict(run_dir, case_id)
+    add("reviewer verdict", verdict is True, source if verdict is None else f"{'approve' if verdict else 'changes'} in {source}")
+    result = {"schema_version": 1, "case": case_id, "flow": f"<run>/{test.relative_to(run_dir).as_posix()}", "flow_sha": sha,
               "checked_at": iso(), "passed": all(c["ok"] for c in checks), "checks": checks}
     write_json_atomic(run_dir / f"automation-gate-{case_id}.json", result)
     return result

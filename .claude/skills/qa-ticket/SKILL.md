@@ -58,10 +58,15 @@ For expected results only the requirements registry (rule 58).
    - Boards: a Miro or Lucid link in the ticket is read once through its read-only MCP server; when the server is not
      available (no authentication, or the organization has not approved the connector) ask the tester for a PDF export
      into `docs/source/` (`python3 qa.py ingest`) and name it in the Requirements order.
-   - Designs: when the ticket links Figma frames (or `docs/figma-map.json` maps its screens) and the design
-     module is on, ask the tester to export the linked frames as PNG into `<run>/design/figma/` and wait; name the
-     files in the Requirements and Planner orders. Only when the tester declines is "no design" a limitation (the
-     tester's View seat allows a few Figma MCP calls a month, so exports are the normal path).
+   - Designs (module `design`, rule 41): when the ticket links Figma frames, `docs/figma-map.json` maps its screens, a
+     `ui_work_labels` label is set or the PR changes view files, list the frames of every screen and state in scope with
+     `python3 qa.py figma request <run> --frame <screen>__<state>__<platform>=<frame link with node-id> [--scale 3]`
+     (lowercase words joined by hyphens; platform ios, android, web or any) and put the printed list into your one
+     question: the tester exports them as PNG into `design-inbox/` (a screenshot named `...__screenshot.png` when the
+     owner disabled export). Then `python3 qa.py figma import <run>`; a frame that will not come gets `python3 qa.py figma
+     decline <run> --frame <name> --reason "<why>"`. Name `design/figma/` in the Requirements and Planner orders. No
+     Figma MCP or REST calls (View seat: a few a month); automated export only with `figma_export: automated` (not built
+     until the Figma organization owner consents in writing).
    - Requirements: write `orders/requirements-1.md` (template in `references/order-template.md`; inputs include
      `<run>/app-code.json`, the changed files of the ticket's areas and `docs/app-knowledge.md`) and start the
      `requirements` subagent. Then `python3 qa.py validate citations <run>/requirements-review.md --run <run>` and
@@ -193,6 +198,23 @@ For expected results only the requirements registry (rule 58).
      with `wait-any` (event `done` when the script finished), then merge `results/exec-manual-<p>-b<n>.json`.
    - Interruptions: `python3 qa.py stop <run>` is the kill switch (also from a second terminal); after a broken session
      `python3 qa.py resume <run>` lists what to check and clean first, and only then what to repeat (rule 60).
+   - Web (module `web`, build step 7): before the first web batch `python3 qa.py web session <run>` (browser, base URL
+     from the profile, the stored sign-in; never production) and `python3 qa.py web smoke <run>` (gate 3 for web: a FAIL
+     stops the web batches with its reason). A web environment behind a sign-in: the tester signs in once with `python3
+     qa.py web login` (a Chromium window with the persistent profile in `.local/`; password and MFA by hand, rule 9).
+     Web batches run in the `exec-web` pane like the phones' (same groups and IDs); its order names each case's mode
+     (`suite`, `generate`, `explore`). A merged result's `assertion_proposals` go to the tester as separate items: only
+     the tester changes an expected value (`python3 qa.py automation approve-assertions <run> --case <id> --by <tester>`
+     lets the pane's healer change it; otherwise the case keeps the case's words, rule 63). A web FAIL with
+     `failure.kind: assertion` gets a log triage request with its collector summary.
+   - Design comparison (module `design`, rule 41, gate 22): after the batches that captured the design cases
+     (`INCONCLUSIVE/design_review_pending`), `python3 qa.py figma compare <run>`, then `python3 qa.py figma order <run>`
+     and start the `figma-compare` subagent in the background with the order (images never enter your context);
+     `python3 qa.py figma review <run> proposals/design-review-<n>.json` (a refusal names the broken rule: send it back
+     once). Show the tester `design-review.md` and ask for a decision on every difference in one question; record each
+     with `python3 qa.py figma decide <run> --diff D-<n> --decision confirmed|rejected --by <tester>`; then `python3 qa.py
+     figma verdict <run> --by <tester>` gives the design cases their final status and `python3 qa.py figma gate <run>`
+     must pass before the verdict (gate 22). A confirmed difference is a defect draft only after this (rule 41).
    - Several platforms: `python3 qa.py exec compare <run>` writes `platform-comparison.tsv`; classify each differing row
      after reading both results (`--classify <case> product|setup --note "<words>"`): `setup` rows are recorded again
      where practical, `product` rows are described in every platform's comment in the same words (brief section 11).
@@ -228,7 +250,12 @@ For expected results only the requirements registry (rule 58).
    a candidate the tester decided in an earlier run keeps that decision with `carried from run <id>`: show it, the tester
    may decide again with `maintenance candidate`), then the `qa-publish-tests` procedure
    (`.claude/skills/qa-publish-tests/SKILL.md`): the tester's acceptance, the publication and its read-back, and the
-   deletion of retired cases the tester names by ID (gate 20). `python3 qa.py maintenance check <run>` (gate 19) and
+   deletion of retired cases the tester names by ID (gate 20). Playwright tests of the run (section "Playwright tests to
+   move into the project"): for each `generate` test, `python3 qa.py web validate <run> --case <id>` (three green runs),
+   `python3 qa.py web probe <run> --case <id>`, `python3 qa.py automation review-order <run> --case <id>` and the
+   `automation-reviewer` subagent, `python3 qa.py automation gate <run> --case <id>` (gate 17), and after the tester's
+   acceptance `python3 qa.py web promote <run> --case <id> --by <tester>`; `explore` tests stay in the run.
+   `python3 qa.py maintenance check <run>` (gate 19) and
    `python3 qa.py state step <run> maintain --status done`.
    App knowledge (decision 2026-12-03): `python3 qa.py knowledge pending --run <run>` lists what executors proposed in
    their results and what the tester explained during the task (tester notes; `python3 qa.py knowledge propose --run
@@ -243,7 +270,8 @@ For expected results only the requirements registry (rule 58).
    qa.py device release <run> --platform <p>` (restores conditions and what scripts set, shuts down a simulator the run
    booted, lists what is left; account-level notes that a later passed API restore covered are listed under `info` with
    the restored value next to the note's value before, not as leftovers), account restores through the API (`python3 qa.py api restore <run> --account "<alias>"
-   --platform <p>` for every account a setup wrote to), `python3 qa.py herdr close <run>`,
+   --platform <p>` for every account a setup wrote to), `python3 qa.py web release <run>` when the run had web,
+   `python3 qa.py herdr close <run>`,
    `python3 qa.py cleanup-check <run>` (gate 12: proxy, settings, devices, panes, Proxyman `qa-` rules, created records;
    leftovers go to the tester as a list), `python3 qa.py state step <run> close --status done`. Propose `/rename` and
    `/clear` before the next ticket.

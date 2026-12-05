@@ -33,7 +33,8 @@ def _no_application_repository(request, monkeypatch):
         return
     from scripts import validate_citations
     monkeypatch.setattr(validate_citations, "default_app_repo", lambda root: None)
-CORE_COPY = ["config", ".claude", "migrations", "VERSION", "qa.py", "scripts", "prompts", "templates"]
+CORE_COPY = ["config", ".claude", "migrations", "VERSION", "qa.py", "scripts", "prompts", "templates", "package.json",
+             "eslint.config.mjs"]
 
 
 def copy_core(target: Path) -> Path:

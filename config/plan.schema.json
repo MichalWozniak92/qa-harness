@@ -316,6 +316,16 @@
               }
             ]
           },
+          "design_frames": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*__[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "description": "A design comparison case (rule 41): the frames <screen>__<state> it compares; the executor saves each state with python3 qa.py device shot --design <screen>__<state> and python3 qa.py figma verdict gives the status after the tester's decisions"
+          },
           "account": {
             "type": "string",
             "description": "Test account alias the case uses on every platform (config/test-accounts.local.json); default: the run's account of each platform"

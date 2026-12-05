@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "proposals/design-review-<n>.json: the figma-compare subagent's judgement of one comparison order (brief section 8, rule 41, gate 22). python3 qa.py figma review validates it against design/compare/summary.json and renders design-review.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "order",
+    "screens"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "order": {
+      "type": "string",
+      "pattern": "^orders/figma-compare-[0-9]+\\.md$"
+    },
+    "screens": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pair",
+          "verdict",
+          "differences"
+        ],
+        "properties": {
+          "pair": {
+            "type": "string",
+            "pattern": "^L-[0-9a-f]{6,12}__[a-z0-9-]+__[a-z0-9-]+__(ios|android|web)$"
+          },
+          "verdict": {
+            "enum": [
+              "matches",
+              "differences",
+              "not_comparable"
+            ],
+            "description": "not_comparable: the app shot shows another state or other data than the frame; say why in note"
+          },
+          "note": {
+            "type": "string"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "category",
+                "description",
+                "design_crop",
+                "app_crop",
+                "weight",
+                "confidence",
+                "classification"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^D-[0-9]+$"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^r[0-9]+$"
+                },
+                "category": {
+                  "enum": [
+                    "layout",
+                    "spacing",
+                    "typography",
+                    "colour",
+                    "icons-images",
+                    "text",
+                    "states",
+                    "components"
+                  ]
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 10,
+                  "description": "What differs, in the design's terms and the app's (e.g. 'label weight: design bold, app regular')"
+                },
+                "design_crop": {
+                  "type": "string"
+                },
+                "app_crop": {
+                  "type": "string"
+                },
+                "delta_e00": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "weight": {
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                },
+                "confidence": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10
+                },
+                "classification": {
+                  "enum": [
+                    "requirement_failure",
+                    "extended"
+                  ]
+                },
+                "basis": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Registry ID of the requirement that refers to the design (requirement_failure)"
+                },
+                "data_difference": {
+                  "type": "boolean",
+                  "description": "True when the difference comes from data (other text, price, image), not the design"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

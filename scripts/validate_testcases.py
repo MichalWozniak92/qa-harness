@@ -113,6 +113,10 @@ def validate(run_dir: Path, root: Path = ROOT) -> dict:
             errors.append(f"{cid}: basis {basis!r} must be a requirement ID, RISK-n, 'SPEC: <section>' or 'HEURISTIC: <name>'")
         if case.get("classification") == "requirement" and not REQ_ID.match(basis):
             errors.append(f"{cid}: a requirement case needs a requirement ID as basis (rule 3)")
+        for frame in case.get("design_frames") or []:  # rule 41, build step 7
+            names = {f.stem.rsplit("__", 1)[0] for f in (Path(run_dir) / "design/figma").glob("*.png")} if run_dir else set()
+            if names and frame not in names:
+                warnings.append(f"{cid}: design frame {frame} is not in design/figma/ (python3 qa.py figma import)")
         if not case.get("technique", "").strip():
             errors.append(f"{cid}: no technique (rule 32)")
         if not case.get("coverage_item"):

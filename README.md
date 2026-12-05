@@ -4,13 +4,15 @@ A QA harness for Claude Code: one superagent that talks to the tester and delega
 role subagents and herdr panes, with switchable modules per project. This repository is the
 **template**; each project gets a clone in a folder of the application repository (for example `qa/`).
 
-> Status: build step 6 (0.6.0): the minimal harness of steps 0-5 (the whole task loop: discovery, plan, execution in
+> Status: build step 7 (0.7.0): the minimal harness of steps 0-5 (the whole task loop: discovery, plan, execution in
 > herdr panes with automation first on an iPhone with its simulator and an Android phone in parallel, state checks
 > through the API, a sceptical Verifier behind a script evidence check, the report, the change list for testomat.io,
 > retest mode, the daily summary) plus the automation module: candidates by the rule of three and the regression
 > criteria, the automation agent on its own simulator or emulator, gate 17 with the mutation probe and the reviewer,
 > flaky tests with quarantine, change impact, regression runs with the release readiness report and the local suites
-> `pr`, `nightly`, `rc`. Steps 7-9 (web and Figma comparison, Proxyman mocks, the rest) follow.
+> `pr`, `nightly`, `rc`, the web module (the `exec-web` pane with Playwright's test agents, tests written from the
+> cases, gate 17 for Playwright) and the comparison with Figma frames from a manual export (scripted diff, the
+> `figma-compare` subagent, `design-review.md`, gate 22). Steps 8-9 (Proxyman mocks, the rest) follow.
 
 ## What it is
 
@@ -50,7 +52,7 @@ flowchart TB
   subgraph PANES["herdr panes · Sonnet (Haiku in retest)"]
     IOS["exec-ios · physical iPhone, simulator"]
     AND["exec-android · phone, Maestro, emulator"]
-    WEB["exec-web · Playwright Test Agents"]
+    WEB["exec-web · Playwright test agents, MCP"]
     AUTO["exec-auto · automation on simulator"]
     MAN["exec-manual · tester's cases"]
   end
@@ -58,6 +60,7 @@ flowchart TB
     API["API executor · Sonnet"]
     VER["Verifier · Sonnet"]
     REV["Automation reviewer · Sonnet"]
+    FIG["Figma comparison · Sonnet"]
     REP["Reporter, Log triage · Haiku"]
   end
   PREP <--> RUN[("Run folder (0700): orders, results, proposals, evidence, run.json")]
@@ -118,6 +121,32 @@ flowchart TB
   build before the fix and a PASS after it; the tester reviews every line before the commit. Every automation run writes
   a runner row to the ledger: a PASS only on the immediate re-run is flaky, 3 flaky runs in the last 10 put the flow in
   quarantine (its result is not evidence, the agent runs the case), 3 green runs bring it back.
+- **Web** (module `web`, build step 7): Playwright 1.65.1 and the TypeScript lint are pinned in `package.json` at the
+  harness root and installed by `python3 qa.py web setup` (no admin rights). The `exec-web` pane (Sonnet) runs
+  Playwright's test agents as its own procedure (skill `qa-exec-web`) through the `playwright-test` MCP server: a case
+  with a project test runs it (`suite`); a case of a stable feature (accepted requirements) gets a test written by the
+  generator from the case, with the case's expected values as assertions (`generate`); a case whose requirements are
+  not accepted is explored and leaves a run-only test as evidence (`explore`). The spec the generator reads is rendered
+  from `plan.json` (the planner's work is the Planner's). Every test runs through `python3 qa.py web test` (JUnit,
+  screenshots, accessibility snapshot, trace, a collector summary with console errors and failed requests). When the
+  app differs from the case, the assertion stays and the case is a FAIL candidate; the light healer may change
+  locators, matchers and waits but never an expected value (rule 63 as refined on 2026-12-05; the guard compares the
+  matchers' literals), and `test.fixme`/`skip` are never accepted. Tests of `generate` cases reach
+  `automation/playwright/` only through the change list, gate 17 (ESLint, tsc, own checks, three green runs, a
+  mutation probe through a Playwright route, assertion values from the case, the reviewer) and `qa.py web promote`.
+  A navigation guard in the fixtures blocks hosts outside the environment (rule 8); a sign-in is done by you in a
+  Chromium window with a persistent profile in `.local/` (`qa.py web login`), and the wrapper passes the stored session
+  to Playwright (rule 9).
+- **Design comparison** (module `design`, build step 7, rule 41): you export the frames the superagent lists from
+  Figma as PNG into `design-inbox/` (no Dev seat: no MCP or REST calls); `qa.py figma import` moves them into the run
+  with hash and date and grows `docs/figma-map.json`. The Planner adds a comparison case per screen and state
+  (`design_frames`); the executor captures the same state (`device shot --design`); `scripts/ui_compare.swift` (macOS
+  ImageIO and CoreGraphics, no install) cuts the status bar and home indicator, scales both to one width and writes a
+  side by side, an overlay, a diff map (pixelmatch's anti-aliasing rule) and the regions with the largest difference,
+  each with crops from both images and CIEDE2000 colours. The `figma-compare` subagent (Sonnet, background, images never
+  in the superagent's context) judges only the crops with the design checklist; `qa.py figma review` checks its proposal
+  and renders `design-review.md`; you confirm or reject each difference before any defect draft; `qa.py figma verdict`
+  gives the design cases their status and `qa.py figma gate` is gate 22.
 - **Regression and suites:** a regression run splits the project's regression set (optionally the subset of the change
   impact between builds) into the automated part, run as the `rc` suite from the command line, and a checklist for the
   agent or the tester; `release_readiness.py` closes it with facts per critical path, exit criteria, open defects,
@@ -148,10 +177,13 @@ flowchart TB
 | `qa.py` | The only command line of the harness (`python3 qa.py <command>`); it is also the only writer of state files. |
 | `CLAUDE.md` | Hard rules every session reads (under 200 lines). |
 | `.claude/settings.json`, `.claude/hooks/` | Permissions (allow, ask, deny), sandbox, hooks; protected, changed only through template pull requests. |
-| `.claude/agents/` | Role definitions: background subagents (`requirements`, `static-analysis`, `planner`, `consultant`, `provenance`, `exec-api`, `verifier`, `reporter`, `log-triage`, `automation-reviewer`) and pane roles (`exec-android`, `exec-ios`, `exec-auto`); project additions are `project-*.md`. |
-| `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), `qa-publish-tests` (change list to testomat.io), `qa-daily`, role skills `qa-*` (`qa-verify`, `qa-report`, `qa-automation` for the automation agent and `qa-automation-review` for its reviewer among them); `project-context` is generated per project. |
+| `.claude/agents/` | Role definitions: background subagents (`requirements`, `static-analysis`, `planner`, `consultant`, `provenance`, `exec-api`, `verifier`, `reporter`, `log-triage`, `automation-reviewer`, `figma-compare`) and pane roles (`exec-android`, `exec-ios`, `exec-auto`, `exec-web`); project additions are `project-*.md`. |
+| `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), `qa-publish-tests` (change list to testomat.io), `qa-daily`, role skills `qa-*` (`qa-verify`, `qa-report`, `qa-automation` for the automation agent, `qa-automation-review` for its reviewer, `qa-exec-web` for the web executor and `qa-design-compare` for the Figma comparison among them); `project-context` is generated per project. |
 | `config/` | Core configuration: profile defaults and schemas, modules, roles, gates, rules, statuses, tool versions, database schema and named queries, capabilities catalogue. `config/project.json` and `config/areas.json` are the project's. |
 | `scripts/` | Deterministic scripts (standard library only): Jira sync and fetch, enrichment, validators, test design, test data, ingest, renderer, evals. |
+| `package.json`, `package-lock.json`, `eslint.config.mjs` | Pinned Node tools of the web module (Playwright, ESLint, typescript-eslint, eslint-plugin-playwright, TypeScript) and the ESLint config of gate 17; `node_modules/` is ignored. |
+| `templates/playwright/` | The Playwright configuration and fixtures (navigation guard, mutation route, accessibility snapshot; harness-managed copies in the project) and the seed `qa.py web setup` writes into `automation/playwright/`. |
+| `design-inbox/` (ignored) | Where you put the PNG frames exported from Figma, named `<screen>__<state>__<platform>.png`. |
 | `prompts/`, `templates/`, `evals/rubrics/`, `evals/critic/` | Model prompts for print jobs, the business test plan template, judge rubrics, the critic eval's synthetic Verifier order with planted false evidence. |
 | `docs/harness/decision-log.md` | Template decisions and build checks; `docs/decision-log.md` holds the project's own decisions. |
 | `docs/` (project) | Profile, process map, data rules, roles matrix, code map, capabilities, `source/` (ingested materials), `test-plan/`, `app-knowledge.json` and its view `app-knowledge.md` (facts about using the app you accepted, per area; only `qa.py knowledge` writes them). |
@@ -168,6 +200,8 @@ flowchart TB
 | `config/claude/pane-settings.json` | Settings added to every executor pane (`--settings`): allow and deny rules, the full sandbox block. |
 | `config/test-accounts.local.json` (project, ignored) | Test account identifiers and roles, never passwords (gate 31 account checks); `token_match` headers (flat, or one set per platform) tell which traffic carries the account's session token, and an optional `token_subject` (the `sub-xxxxxx` reference `qa.py api tokens` prints) tells two accounts apart on one phone; the platform headers win over a contradicting `token_match`, so one account works on both phones. |
 | `.cache/builds/<commit>/`, `.cache/worktrees/<commit>/` | iOS simulator builds and Android emulator APKs of a commit and the application worktrees they come from (`qa.py build-sim`, `qa.py build-apk`). |
+| `automation/playwright/` (project) | `playwright.config.ts` and `tests/fixtures.ts` (from the template), `tests/seed.spec.ts` (the project's), the suite's tests (`// qa-case:` headers, `// qa-tags:`, `// qa-mutation:`), `specs/`. |
+| `runs/task-<KEY>/<run_id>/` web and design | `browser-session-web.json`, `web-smoke/`, `automation/playwright/{specs,tests}/` (the run's generated tests), `design/figma/` (imported frames, `frames.json`, `requests.json`), `design/app/`, `design/compare/<pair>/` (side by side, overlay, diff map, `prepped/` crops, `regions.json`), `design/review.json`, `design-review.md`. |
 | `automation/api/` (project) | API tests in pytest, moved there from a run folder only through the change list; the harness plugin gives the fixtures `api`, `captured`, `save_payload`, `qa_case`. |
 | `.cache/panes/`, `.cache/context/` | Current batch limits per pane for the guard hooks; status line metrics per session. |
 | `tests/` | Deterministic harness tests (no model, devices or network) with a coverage gate of 80%. |
@@ -215,7 +249,13 @@ flowchart TB
 | check-tests | 0.22.2 | core | `npx check-tests@0.22.2 --version` |
 | testomatio-reporter | 2.25.0 | automation | `npm view @testomatio/reporter@2.25.0 version` |
 | testomatio-mcp | 3.3.0 | core | `npm view @testomatio/mcp@3.3.0 version` |
-| playwright | 1.65.1 | web | `npx playwright --version` |
+| playwright | 1.65.1 | web | python3 qa.py web setup (npm ci from package.json) |
+| playwright-chromium | 1255 | web | python3 qa.py web setup --browsers (downloads into the user's browser cache, no admin rights) |
+| eslint | 10.16.0 | web | python3 qa.py web setup (npm ci from package.json) |
+| typescript-eslint | 8.74.0 | web | python3 qa.py web setup (npm ci from package.json) |
+| eslint-plugin-playwright | 2.12.2 | web | python3 qa.py web setup (npm ci from package.json) |
+| typescript | 6.0.3 | web | python3 qa.py web setup (npm ci from package.json) |
+| types-node | 26.6.11 | web | python3 qa.py web setup (npm ci from package.json) |
 | miro-mcp | remote | miro | remote MCP https://mcp.miro.com/ |
 | lucid-mcp | remote | lucid | remote MCP https://mcp.lucid.app/mcp/readonly |
 | pytest | 9.2.0 | core | `.venv/bin/python -m pytest --version` |
@@ -280,7 +320,12 @@ the decision log follow.
    Access need a one-time "Always Allow" for `security`. Never paste tokens into the chat.
 6. Start Claude Code once in the harness folder and accept the workspace trust dialog: until then the
    project's allow rules are ignored.
-7. Run `python3 qa.py doctor`. In the template it reports "template mode"; in a deployment it checks the
+7. Module `web`: `python3 qa.py web setup` (npm ci from `package.json`, the Playwright test agents' reference in
+   `.cache/`, `automation/playwright/` in the project); `--browsers` also downloads Playwright's Chromium into
+   `~/Library/Caches/ms-playwright` when `doctor` says it is missing (user level, about 250 MB). A web environment behind a
+   sign-in: `python3 qa.py web login [--env <name>]` opens Chromium with the persistent profile in `.local/chromium/`;
+   sign in yourself and close the window.
+8. Run `python3 qa.py doctor`. In the template it reports "template mode"; in a deployment it checks the
    profile, tool versions, the remote, project isolation (auto memory, global Claude content, keychain
    namespace) and the enabled modules.
 
@@ -354,7 +399,10 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
 2. Preparation: preflight and sync, `python3 qa.py jira fetch <run>` (`source/ticket.md` with all comments and the
    AC change history), `python3 qa.py app-repo sync <run>` (fetch and a fast-forward pull of the application's branch,
    so the roles read its latest code; the commit, the pulled commits and the areas changed since the code map land in
-   `<run>/app-code.json`; a pull git refuses stops for you), linked Figma frames exported by you into `<run>/design/figma/`, one Requirements run
+   `<run>/app-code.json`; a pull git refuses stops for you), the Figma frames of the screens in scope (the superagent lists
+   them with `python3 qa.py figma request <run> --frame <screen>__<state>__<platform>=<link>`, you export them as PNG into
+   `design-inbox/`, `python3 qa.py figma import <run>` takes them; a screenshot named `...__screenshot.png` when export is
+   blocked), one Requirements run
    (review table with citations, questions per addressee, registry proposal), existing cases
    (`python3 qa.py testomat pull --run <run>`), defect history and duplicates.
 3. Plan: one Planner run inside the time box proposes cases (technique, registry basis, coverage item, automation
@@ -400,6 +448,16 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
    - with two platforms, writes `platform-comparison.tsv` (`python3 qa.py exec compare <run>`) and classifies every
      difference as `product` or `setup`; with traffic captured, lists the requests the Postman collection lacks
      (`python3 qa.py postman traffic <run>`, `postman-changes.md`); you accept items by name before anything is sent.
+   - with module `web`, opens the run's browser session (`python3 qa.py web session <run>`, the profile's environment,
+     never production) and the smoke (`python3 qa.py web smoke <run>`, gate 3 for web); web batches run in the `exec-web`
+     pane with the same case IDs as the phones; a merged web result's `assertion_proposals` come to you as separate
+     items (only you change an expected value: `python3 qa.py automation approve-assertions <run> --case <id> --by
+     <you>`);
+   - with module `design`, after the batches that captured the design cases: `python3 qa.py figma compare <run>`,
+     `python3 qa.py figma order <run>` and the `figma-compare` subagent, `python3 qa.py figma review <run>
+     proposals/design-review-<n>.json`; you look at `design-review.md` and decide each difference (`python3 qa.py
+     figma decide <run> --diff D-1 --decision confirmed|rejected --by <you>`); `python3 qa.py figma verdict <run> --by
+     <you>` and `python3 qa.py figma gate <run>` (gate 22) come before the verdict.
    Your cases come last in the `exec-manual` pane: for each case prepare the preconditions, do the steps on the phone,
    then answer after `>`: `c` screenshot, `r` start or stop a recording, `o` a note, `a` the case's API setup (when
    the order marks one: turn the app's debug proxy on and open a screen that calls the API first), then `p` PASS, `f` FAIL (asks
@@ -438,7 +496,10 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
    Retired cases are deleted only when you name their IDs (`python3 qa.py state consent <run> --action
    testomatio-delete --scope "L-x, L-y"`), by `python3 qa.py testomat retire --run <run>` with a read-back; then they
    leave `testcases/`, `id-map.json` (history in `testcases/retired.json`) and their automation flow (a flow left
-   without cases is removed).
+   without cases is removed). Playwright tests the run generated are listed under "Playwright tests to move into the
+   project": `python3 qa.py web validate|probe <run> --case <id>`, the automation reviewer, `python3 qa.py automation gate`
+   (gate 17), and after your acceptance `python3 qa.py web promote <run> --case <id> --by <you>`; `explore` tests stay in
+   the run.
 
 **Retest.** `python3 qa.py retest start <run> --case L-x:<platform> [--of L-x:<platform>=KEY-n] --reason "<why>"`
 creates `task-<KEY>/retest_<parent run>_<run id>/` with the parent's cases (you accept the reduced plan), imports the
@@ -529,7 +590,8 @@ API write consent, the device proxy consent, a budget overrun
 rubric calibration scores, golden-ticket `expected.json`, a P0 PASS without an independent check, the verdict, each
 defect (you reproduce and file it, then give the key), possible duplicates, automation candidates (at the end of a
 batch), the mutation probe's Proxyman rule, every generated automation line and assertion changes without a requirement
-change, the JUnit import of a regression run, a fresh superagent session when the drive says the context is large, the test case change
+change, the JUnit import of a regression run, the Figma export and every design difference (rule 41), a web sign-in in
+the Chromium window, an expected value a web executor proposes to change, a fresh superagent session when the drive says the context is large, the test case change
 list and conflicts held back at publication, the Regression plan check in testomat.io, every write to Jira, testomat.io
 or Postman.
 
@@ -560,7 +622,9 @@ or Postman.
 | `provenance_sources` | CI or distribution sources for the installed build's commit (GitHub Actions through `gh`); without them you state it. |
 | `artifact_keep_on_pass` | `critical` (default), `none` or `all`: which artifacts stay after a validated PASS. |
 | `run_budget`, `scenario_limit`, `batch_limits`, `context_threshold_pct`, `context_threshold_tokens` | Task limits (rules 44, 56, 65); a pane batch ends at 60% of the window or 150,000 tokens, whichever comes first. `run_budget` is the lite budget (a full run gets 1.5x): tokens count input, cache writes and output (cache reads only through the list-price cost), minutes count the time the run's sessions worked. |
-| `figma_export`, `figma_links`, `miro_links`, `lucid_links` | Design and board sources (`figma_export: manual` by default). |
+| `figma_export`, `figma_links`, `miro_links`, `lucid_links` | Design and board sources (`figma_export: manual` by default; `automated` is not built until the Figma organization owner consents in writing). |
+| `web` | Module web: `base_urls` per environment, `allowed_hosts` (other hosts the app may open; anything else is blocked by the navigation guard), `browsers` (`chromium`), `viewport` (`1440x900`), `locale` (`en-GB`), `version_path` (a version endpoint the browser session records as the deployed version). |
+| `design` | Module design: `crop` per platform (`top_pct`, `bottom_pct` of each image's height; defaults iOS 0.059/0.04, Android 0.035/0.035, web 0/0) and `delta_e_limit` (CIEDE2000 above which a colour difference counts, 5). |
 | `retention_days`, `allowed_remote_pattern`, `artifact_language`, `daily_language`, `eval_k` | Retention, remote check, artifact language (Jira comments, defect drafts, reports), the daily summary's language (null: the artifact language), eval repetitions. |
 
 ## Data flow
@@ -677,6 +741,14 @@ flowchart LR
 - **OCR masking unavailable.** `swift` (Xcode toolchain) or `ffmpeg`/`ffprobe` cannot run: screenshots without a tree
   and recordings stay unchecked and are listed in the collector notes; fix the toolchain and run
   `python3 qa.py mask-accounts <run>`.
+- **`doctor` says the web Chromium is missing.** A Playwright update needs its own browser build: `python3 qa.py web
+  setup --browsers` downloads it into your user cache (no admin rights); older builds stay unused.
+- **The exec-web pane has no `playwright-test` tools.** Node modules are missing (`python3 qa.py web setup`) or the
+  project's `automation/playwright/playwright.config.ts` is absent; `doctor` names both.
+- **A web test fails with `qa-blocked-navigation`.** The page went to a host outside the environment: add a legitimate
+  host (identity provider, payment page) to `web.allowed_hosts`; production hosts never belong there.
+- **`figma import` skipped a file.** The name must be `<screen>__<state>__<platform>.png` in lowercase words joined by
+  hyphens; the reason is printed and the file stays in `design-inbox/`.
 - **A pane is `blocked`.** It waits for you (login, MFA, permission, workspace trust at the first start, a locked
   iPhone): answer in that pane; the superagent does not prompt a blocked pane, and the other executor keeps working.
 - **Executor says adb or agent-device cannot connect.** The command ran inside the sandbox: `python3 qa.py ...` and
