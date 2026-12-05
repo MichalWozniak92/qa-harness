@@ -71,6 +71,18 @@ needs the tester's consent (`--allow-major`).
   `figma_export_consent`.
   `doctor` checks the web module (Chromium build, managed project files, a web environment). Gate 12 names an open
   browser session. `config/capabilities.json` is at harness step 7 with a web execution capability.
+- After demo A (the Figma comparison on a phone): a frame that is part of a screen (a card, a sheet) or a whole
+  scrolling page is placed on the app shot by the labels both show (macOS Vision through `scripts/ocr_vision.swift`,
+  cached in `.cache/ocr/`; `ui_compare.text_align`: the scale most anchors agree with, wrong labels dropped), else
+  located by pixel correlation of horizontal bands in `ui_compare.swift` (a part of the frame may differ or hang over
+  the shot's edge); only the overlap is compared, a fragment frame keeps its top and bottom, and the order and
+  `design-review.md` say how the frame was placed. The frame library indexes every frame's text (`library import`,
+  `library index`); `library list --grep` searches names and text, `library match --words "<labels>"` ranks by the
+  labels the screen shows and writes `design/library-candidates.html` for the tester. A `not_comparable` screen is
+  never a PASS by itself: the tester decides it from its side by side (`figma decide --pair ... --decision pass|fail
+  --note`), else the verdict waits. The post-write hook checks `proposals/design-review-<n>.json` against its own
+  schema. Rule 61 in the shell refuses only writes whose target is a state file: reads with `cat ... 2>&1`, `python3 -c`
+  with `json.load` or `jq ... > /tmp/...` pass, a heredoc into `cat > file` is a file write, not code.
 
 ## 0.6.1 (2026-12-05, the pre-commit hook in deployments)
 

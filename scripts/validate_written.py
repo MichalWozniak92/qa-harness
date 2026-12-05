@@ -16,6 +16,8 @@ from scripts.common import ROOT
 from scripts.jsonschema_lite import validate as schema_validate
 
 RUN_FILES = [
+    # The figma-compare subagent's proposal has its own schema (build step 7 demo: the generic envelope refused it).
+    (re.compile(r"/proposals/design-review-\d+\.json$"), "config/design-review.schema.json"),
     (re.compile(r"/proposals/[^/]+\.json$"), "config/proposal.schema.json"),
     (re.compile(r"/results/exec-auto-[a-z]+-b\d+\.json$"), "config/automation-result.schema.json"),
     (re.compile(r"/results/exec-[a-z]+(-[a-z]+)?(-b\d+)?\.json$"), "config/exec-result.schema.json"),

@@ -13,11 +13,14 @@
    `proposals/design-review-<n>.json`.
 5. `review`: validates that proposal (every difference has crops from both images, a colour difference has a
    CIEDE2000 above the limit, a requirement failure names its basis) and renders `design-review.md`.
-6. `decide`: the tester confirms or rejects each difference before any defect draft (rule 41).
-7. `verdict`: once every difference is decided, the status of each design comparison case (plan cases with
-   `design_frames`) as a tester proposal merged by `qa.py state`: PASS when nothing was confirmed, FAIL with the
-   classification of the confirmed differences (requirement failure when an acceptance criterion refers to the
-   design, otherwise extended; rule 3).
+6. `decide`: the tester confirms or rejects each difference before any defect draft (rule 41). A screen the subagent
+   judged `not_comparable` (another state, other data, a frame the script could not place) gets the tester's own
+   decision from its side by side instead: `decide --pair <pair> --decision pass|fail --note "<what was compared>"`.
+7. `verdict`: once every difference and every not comparable screen is decided, the status of each design comparison
+   case (plan cases with `design_frames`) as a tester proposal merged by `qa.py state`: PASS when nothing was
+   confirmed, FAIL with the classification of the confirmed differences (requirement failure when an acceptance
+   criterion refers to the design, otherwise extended; rule 3). A not comparable screen is never a PASS by itself
+   (build step 7 demo: the verdict turned one into a PASS without any comparison).
 8. `gate`: gate 22, every screen and state in scope has a side by side, a diff map and a design-review.md entry, or a
    recorded reason.
 
@@ -104,6 +107,7 @@ def compare(run_dir: Path, root: Path = ROOT, cases: list[str] | None = None, ru
                       "overlay": _rel(run_dir, out / result["files"]["overlay"]),
                       "overview": _rel(run_dir, overview) if overview else None,
                       "height_mismatch_px": result.get("height_mismatch_px", 0), "diff_ratio": result.get("diff_ratio"),
+                      "located": result.get("located"),
                       "regions": [{**r, "crops": {k: _rel(run_dir, out / v) for k, v in r["crops"].items()}}
                                   for r in result.get("regions", [])]})
     shot_frames = {(s["screen"], s["state"]) for s in app_shots(run_dir)}
@@ -173,7 +177,8 @@ def write_order(run_dir: Path, root: Path = ROOT) -> dict:
                   + (f", link {pair['frame_link']}" if pair.get("frame_link") else ""),
                   f"- App: `{pair['file']}`",
                   f"- Overview (design, app, diff map): `{pair['overview']}`" if pair.get("overview") else "- Overview: none",
-                  f"- Height difference after the crop and scaling: {pair['height_mismatch_px']} px", "",
+                  f"- Height difference after the crop and scaling: {pair['height_mismatch_px']} px",
+                  f"- Placement: {placement(pair.get('located'))}", "",
                   "| Region | Box x,y,w,h | Diff | Design colour | App colour | ΔE00 | Crops |", "| --- | --- | --- | --- | --- | --- | --- |"]
         for region in pair["regions"]:
             lines.append(f"| {region['id']} | {','.join(str(v) for v in region['box'])} | {region['diff_ratio']:.0%} | "
@@ -193,6 +198,25 @@ def write_order(run_dir: Path, root: Path = ROOT) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     write_text_atomic(path, "\n".join(lines))
     return {"order": _rel(run_dir, path), "pairs": len(summary["pairs"]), "proposal": f"proposals/design-review-{number}.json"}
+
+
+def placement(located: dict | None) -> str:
+    """How the frame was laid over the app shot, in words for the order and design-review.md."""
+    if not located:
+        return "whole screens, top aligned after the status bar crop"
+    outside = located.get("design_rows_outside") or located.get("app_rows_outside") or [0, 0]
+    rows = f"; {outside[0]} rows above and {outside[1]} below lie outside the other image and were not compared" \
+        if any(outside) else ""
+    if located.get("mode") == "text":
+        anchors = ", ".join(located.get("anchors", []))
+        return (f"the frame is part of the screen, placed by the labels both show ({anchors}) at scale "
+                f"{located.get('scale')}{rows}")
+    score = located.get("score")
+    weak = " (low: the frame is probably not on this shot, say not_comparable unless the crops show the same state)" \
+        if score is not None and score < 0.5 else ""
+    what = "a whole scrolling page; the shot was located in it" if located.get("mode") == "page" else \
+        "part of the screen, located in the shot"
+    return f"the frame is {what} by pixel correlation, score {score}{weak}{rows}"
 
 
 def _hex(rgb) -> str:
@@ -260,9 +284,14 @@ def review(run_dir: Path, proposal_path: Path, root: Path = ROOT) -> dict:
         raise HarnessError("Design review proposal refused:\n  " + "\n  ".join(problems))
     previous = load_review(run_dir)
     decisions = {d["id"]: d.get("decision") for s in previous.get("screens", []) for d in s.get("differences", [])}
+    visual = {s["pair"]: s["tester"] for s in previous.get("screens", []) if s.get("tester")}
+    compared_at = read_json(run_dir / "design/compare/summary.json").get("compared_at")
     for screen in proposal["screens"]:
         for diff in screen["differences"]:
             diff["decision"] = decisions.get(diff["id"]) or {"status": "pending"}
+        kept = visual.get(screen["pair"])
+        if screen["verdict"] == "not_comparable" and kept and kept.get("compared_at") == compared_at:
+            screen["tester"] = kept
     data = {"schema_version": 1, "reviewed_at": iso(), "proposal": _rel(run_dir, path), "screens": proposal["screens"]}
     write_json_atomic(run_dir / "design/review.json", data)
     render(run_dir)
@@ -273,6 +302,27 @@ def review(run_dir: Path, proposal_path: Path, root: Path = ROOT) -> dict:
 def load_review(run_dir: Path) -> dict:
     path = Path(run_dir) / "design/review.json"
     return read_json(path) if path.is_file() else {}
+
+
+def decide_screen(run_dir: Path, pair: str, decision: str, by: str, note: str | None, basis: str | None = None) -> dict:
+    """The tester's own decision on a screen the subagent judged not_comparable, from its side by side."""
+    run_dir = Path(run_dir).resolve()
+    data = load_review(run_dir)
+    if decision not in {"pass", "fail"}:
+        raise HarnessError("a screen decision is pass or fail")
+    if not (note or "").strip():
+        raise HarnessError("Say in --note what the tester compared on the side by side (and what differs for fail)")
+    summary = read_json(run_dir / "design/compare/summary.json")
+    for screen in data.get("screens", []):
+        if screen["pair"] == pair:
+            if screen["verdict"] != "not_comparable":
+                raise HarnessError(f"{pair} was compared ({screen['verdict']}): decide its differences with --diff")
+            screen["tester"] = {"status": decision, "by": by, "at": iso(), "note": note.strip(),
+                                "compared_at": summary.get("compared_at"), **({"basis": basis} if basis else {})}
+            write_json_atomic(run_dir / "design/review.json", data)
+            render(run_dir)
+            return {"pair": pair, **screen["tester"]}
+    raise HarnessError(f"{pair} is not a screen of design-review.md")
 
 
 def decide(run_dir: Path, diff_id: str, decision: str, by: str, note: str | None = None) -> dict:
@@ -316,10 +366,17 @@ def render(run_dir: Path) -> Path:
                                      f"{diff['delta_e00']:.1f}" if diff.get("delta_e00") is not None else "-",
                                      diff["weight"], str(diff["confidence"]), classification, decision]) + " |")
         if not screen["differences"]:
-            matches.append(f"- {screen['pair']}: {screen['verdict']}" + (f" ({_cell(screen['note'])})" if screen.get("note") else ""))
+            line = f"- {screen['pair']}: {screen['verdict']}" + (f" ({_cell(screen['note'])})" if screen.get("note") else "")
+            if screen["verdict"] == "not_comparable":
+                tester = screen.get("tester")
+                line += (f". Tester: {tester['status']} ({tester['by']}: {_cell(tester['note'])})" if tester else
+                         ". Tester: pending, decides from the side by side (python3 qa.py figma decide <run> --pair "
+                         f"{screen['pair']} --decision pass|fail --by <tester> --note \"<what was compared>\")")
+            matches.append(line)
     lines += ["", "## Screens without differences", "", *(matches or ["- none"]), "", "## Images per screen", ""]
     for name, pair in sorted(pairs.items()):
-        lines.append(f"- {name}: side by side `{pair['side_by_side']}`, diff map `{pair['diff']}`, overlay `{pair['overlay']}`")
+        lines.append(f"- {name}: side by side `{pair['side_by_side']}`, diff map `{pair['diff']}`, overlay `{pair['overlay']}`; "
+                     f"{placement(pair.get('located'))}")
     gaps = gate_problems(run_dir, data, summary)
     lines += ["", "## Not compared", "", *(f"- {g}" for g in gaps["reasons"]), *([] if gaps["reasons"] else ["- none"]), ""]
     path = run_dir / "design-review.md"
@@ -373,6 +430,8 @@ def gate(run_dir: Path, root: Path = ROOT) -> dict:
     data = load_review(run_dir)
     pending = [d["id"] for s in data.get("screens", []) for d in s["differences"]
                if (d.get("decision") or {}).get("status", "pending") == "pending"]
+    pending += [f"{s['pair']} (not_comparable: the tester decides from the side by side)" for s in data.get("screens", [])
+                if s["verdict"] == "not_comparable" and not s.get("tester")]
     try:
         cases = design_cases(run_dir, root)
     except HarnessError:
@@ -415,15 +474,29 @@ def verdict(run_dir: Path, by: str, root: Path = ROOT) -> dict:
         if not screens:
             continue
         confirmed = [d for s in screens for d in s["differences"] if d["decision"]["status"] == "confirmed"]
+        visual = [s for s in screens if s["verdict"] == "not_comparable"]
+        failed_visual = [s for s in visual if s["tester"]["status"] == "fail"]
         crops = [x for s in screens for d in s["differences"] for x in (d["design_crop"], d["app_crop"])]
         images = [pairs[s["pair"]][k] for s in screens for k in ("side_by_side", "diff")]
         notes = "design-review.md: " + ", ".join(s["pair"] for s in screens)
+        if visual:
+            notes += "; not comparable for the script, decided by the tester from the side by side: " + "; ".join(
+                f"{s['pair']} {s['tester']['status']} ({s['tester']['note']})" for s in visual)
         update = {"id": scenario["id"], "platform": scenario["platform"], "final": True,
                   "evidence_add": images + crops + ["design-review.md"],
                   "verification": {"notes": notes, "layers": ["Figma comparison script and the figma-compare subagent, "
                                                               "differences decided by the tester (rule 41)"],
                                    "independent_check": {"status": "PASS", "by": "tester", "record": "design-review.md decisions"}}}
-        if confirmed:
+        if failed_visual and not confirmed:
+            first = failed_visual[0]["tester"]
+            update.update(status="FAIL", classification="requirement" if first.get("basis") else "extended")
+            update["verification"]["failure_interpretation"] = {
+                "assertion_target": f"the screen against the frame, judged by the tester: {first['note']}",
+                "requirement_source": first.get("basis") or "Figma frame " + (pairs[failed_visual[0]['pair']].get("frame_link")
+                                                                             or pairs[failed_visual[0]['pair']]['frame']),
+                "evidence_boundary": f"side by side {pairs[failed_visual[0]['pair']]['side_by_side']}",
+                "contradiction_check": f"decided by {first['by']} from the side by side (not comparable for the script)"}
+        elif confirmed:
             required = [d for d in confirmed if d["classification"] == "requirement_failure"]
             first = (required or confirmed)[0]
             update.update(status="FAIL", classification="requirement" if required else "extended")
@@ -456,9 +529,12 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     o = sub.add_parser("compare"); o.add_argument("run"); o.add_argument("--case", action="append")
     o = sub.add_parser("order"); o.add_argument("run")
     o = sub.add_parser("review"); o.add_argument("run"); o.add_argument("proposal")
-    o = sub.add_parser("decide"); o.add_argument("run"); o.add_argument("--diff", required=True)
-    o.add_argument("--decision", required=True, choices=["confirmed", "rejected"]); o.add_argument("--by", required=True)
-    o.add_argument("--note")
+    o = sub.add_parser("decide"); o.add_argument("run")
+    which = o.add_mutually_exclusive_group(required=True)
+    which.add_argument("--diff", help="a difference of design-review.md: confirmed or rejected")
+    which.add_argument("--pair", help="a not_comparable screen: the tester's pass or fail from its side by side")
+    o.add_argument("--decision", required=True, choices=["confirmed", "rejected", "pass", "fail"])
+    o.add_argument("--by", required=True); o.add_argument("--note"); o.add_argument("--basis")
     o = sub.add_parser("verdict"); o.add_argument("run"); o.add_argument("--by", required=True)
     o = sub.add_parser("gate"); o.add_argument("run")
     for name in ("request", "import", "decline", "map", "library"):
@@ -475,6 +551,8 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         out = write_order(run_dir, root)
     elif args.op == "review":
         out = review(run_dir, Path(args.proposal), root)
+    elif args.op == "decide" and args.pair:
+        out = decide_screen(run_dir, args.pair, args.decision, args.by, args.note, args.basis)
     elif args.op == "decide":
         out = decide(run_dir, args.diff, args.decision, args.by, args.note)
     elif args.op == "verdict":

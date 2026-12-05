@@ -181,6 +181,68 @@ def test_the_whole_design_path(design_run, deployed, tmp_path):
     assert design_review.verdict(design_run, "Tester", deployed)["updates"] == 0  # final rows stay
 
 
+def not_comparable(run: Path) -> Path:
+    pair = f"{CASE}__checkout__empty-cart__ios"
+    return write_json(run / "proposals/design-review-1.json", {
+        "schema_version": 1, "order": "orders/figma-compare-1.md",
+        "screens": [{"pair": pair, "verdict": "not_comparable", "differences": [],
+                     "note": "The frame shows the basket card, the shot the whole order screen"}]})
+
+
+def test_a_not_comparable_screen_is_never_a_pass_without_the_testers_decision(design_run, deployed, tmp_path):
+    """Build step 7 demo: the verdict turned a not_comparable screen into a PASS without any comparison."""
+    imported(design_run, deployed, tmp_path)
+    captured(design_run, deployed)
+    design_review.compare(design_run, deployed, runner=fake_sips, engine=fake_engine)
+    design_review.review(design_run, not_comparable(design_run), deployed)
+    pair = f"{CASE}__checkout__empty-cart__ios"
+    assert "Tester: pending, decides from the side by side" in (design_run / "design-review.md").read_text()
+    assert design_review.gate(design_run, deployed)["pending_decisions"] == [
+        f"{pair} (not_comparable: the tester decides from the side by side)"]
+    with pytest.raises(HarnessError, match="decides every difference"):
+        design_review.verdict(design_run, "Tester", deployed)
+    with pytest.raises(HarnessError, match="--note"):
+        design_review.decide_screen(design_run, pair, "pass", "Tester", " ")
+    with pytest.raises(HarnessError, match="pass or fail"):
+        design_review.decide_screen(design_run, pair, "confirmed", "Tester", "x")
+    with pytest.raises(HarnessError, match="not a screen"):
+        design_review.decide_screen(design_run, "L-000000__a__b__ios", "pass", "Tester", "x")
+    assert design_review.main(["decide", str(design_run), "--pair", pair, "--decision", "fail", "--by", "Tester",
+                               "--note", "Continue button: design dark, app light"], deployed) == 0
+    assert "Tester: fail (Tester: Continue button" in (design_run / "design-review.md").read_text()
+    design_review.review(design_run, design_run / "proposals/design-review-1.json", deployed)  # the same comparison:
+    assert design_review.load_review(design_run)["screens"][0]["tester"]["status"] == "fail"  # the decision stays
+    out = design_review.verdict(design_run, "Tester", deployed)
+    assert out["rows"] == [{"id": CASE, "platform": "ios", "status": "FAIL"}]
+    row = state.load(design_run, "run-results.json", deployed)["scenarios"][0]
+    assert row["classification"] == "extended" and "decided by the tester" in row["verification"]["notes"]
+    assert "side by side" in row["verification"]["failure_interpretation"]["evidence_boundary"]
+
+
+def test_a_compared_screen_is_decided_by_its_differences_and_a_visual_pass(design_run, deployed, tmp_path):
+    imported(design_run, deployed, tmp_path)
+    captured(design_run, deployed)
+    design_review.compare(design_run, deployed, runner=fake_sips, engine=fake_engine)
+    design_review.review(design_run, proposal(design_run), deployed)
+    with pytest.raises(HarnessError, match="decide its differences with --diff"):
+        design_review.decide_screen(design_run, f"{CASE}__checkout__empty-cart__ios", "pass", "Tester", "looks the same")
+    design_review.review(design_run, not_comparable(design_run), deployed)
+    design_review.decide_screen(design_run, f"{CASE}__checkout__empty-cart__ios", "pass", "Tester", "card rows match",
+                                basis=None)
+    assert design_review.verdict(design_run, "Tester", deployed)["rows"][0]["status"] == "PASS"
+
+
+@pytest.mark.parametrize("located, words", [
+    (None, "top aligned"),
+    ({"mode": "text", "anchors": ["items", "subtotal"], "scale": 0.97, "design_rows_outside": [0, 221]},
+     "placed by the labels both show (items, subtotal) at scale 0.97; 0 rows above and 221 below"),
+    ({"mode": "part", "score": 0.31, "design_rows_outside": [0, 0]}, "score 0.31 (low"),
+    ({"mode": "page", "score": 0.9, "app_rows_outside": [0, 0]}, "whole scrolling page"),
+])
+def test_placement_words_for_the_order(located, words):
+    assert words in design_review.placement(located)
+
+
 def test_a_rejected_difference_gives_a_pass(design_run, deployed, tmp_path):
     imported(design_run, deployed, tmp_path)
     captured(design_run, deployed)
@@ -276,7 +338,8 @@ def test_library_import_match_pick_and_reuse(design_run, deployed, tmp_path):
     figma_zip(inbox / "Shop.zip", ["Checkout/Empty cart - iOS.png", "Checkout/Full cart.png", "Home/Hero.png", "notes.txt"])
     out = figma_import.library_import(deployed)
     assert out["added"] == 3 and out["frames"] == 3 and not (inbox / "Shop.zip").exists()
-    assert figma_import.library_list(deployed, "checkout") == ["Checkout / Empty cart - iOS", "Checkout / Full cart"]
+    assert [f["name"] for f in figma_import.library_list(deployed, "checkout")] == ["Checkout / Empty cart - iOS",
+                                                                                   "Checkout / Full cart"]
     figma_zip(inbox / "Again.zip", ["Checkout/Full cart.png"])
     assert figma_import.library_import(deployed)["skipped"][0]["reason"] == "unchanged since the last export"
     figma_import.request(design_run, ["checkout__empty-cart__ios", "home__hero__any"], None, deployed)
@@ -294,7 +357,58 @@ def test_library_import_match_pick_and_reuse(design_run, deployed, tmp_path):
     other = run_folder.create_run(deployed, "QAT-322", platforms=["ios"])  # a later task reuses the mapping
     figma_import.request(other, ["checkout__empty-cart__ios"], None, deployed)
     again = figma_import.library_match(other, deployed)[0]
-    assert again["mapped"] == "Checkout / Empty cart - iOS" and again["candidates"][0]["score"] == 2.0
+    assert again["mapped"] == "Checkout / Empty cart - iOS" and again["candidates"][0]["score"] == figma_import.MAPPED_SCORE
+
+
+def test_library_text_index_search_and_match_by_labels(design_run, deployed, monkeypatch, capsys):
+    """Build step 7 demo: 980 layers named like "Cart-6" had no screen names; the frames' own text finds them."""
+    from scripts import ui_compare
+    library = deployed / figma_import.LIBRARY
+    frames = []
+    for number, (name, size) in enumerate([("Cart-6", (1173, 1119)), ("Shipping details-5", (1125, 2436)),
+                                           ("Vector 50", (40, 40)), ("Order details - iOS", (1125, 2436))], 1):
+        file = png(library / "s1" / f"{number:03d}.png", 4, 8)
+        frames.append({"name": name, "file": file.relative_to(deployed).as_posix(), "sha256": str(number),
+                       "width": size[0], "height": size[1], "imported_at": iso(), "replaces": None})
+    write_json(library / "index.json", {"schema_version": 1, "frames": frames, "updated_at": iso()})
+    texts = {"001.png": ["Items", "Discount code", "Subtotal", "Collection", "Free", "Total"],
+             "002.png": ["Delivery address", "Postcode"], "004.png": ["Order details", "Pay now"]}
+    seen = []
+
+    def fake_ocr(paths, root, runner):
+        seen.extend(Path(p).name for p in paths)
+        return {str(Path(p).resolve()): [{"text": t, "box": [0, 0, 1, 1]} for t in texts.get(Path(p).name, [])]
+                for p in paths}
+    monkeypatch.setattr(ui_compare, "ocr", fake_ocr)
+    figma_import.request(design_run, ["order-details__breakdown-open-collection__ios"], None, deployed)
+    assert figma_import.without_text(deployed) == 3
+    assert figma_import.main(["library", "match", str(design_run)], deployed) == 0
+    assert "index_first" in capsys.readouterr().out
+    assert figma_import.library_index(deployed) == {"indexed": 3, "with_text": 3, "frames": 4}
+    assert sorted(seen) == ["001.png", "002.png", "004.png"]  # the 40 px vector is not read
+    assert figma_import.library_index(deployed)["indexed"] == 0  # read once
+    assert [f["name"] for f in figma_import.library_list(deployed, "subtotal")] == ["Cart-6"]
+    assert figma_import.without_text(deployed) == 0
+    plain = figma_import.library_match(design_run, deployed)[0]["candidates"]
+    assert plain[0]["name"] == "Order details - iOS"  # by name, the card is not found
+    labelled = figma_import.library_match(design_run, deployed, words=["Items, Subtotal, Collection, Total"])[0]
+    assert labelled["candidates"][0]["name"] == "Cart-6" and "Subtotal" in labelled["candidates"][0]["text"]
+    sheet = (design_run / "design/library-candidates.html").read_text()
+    assert "Cart-6" in sheet and "file://" in sheet and "order-details__breakdown-open-collection__ios" in sheet
+    assert figma_import.library_index(deployed, force=True)["indexed"] == 3
+    assert figma_import.main(["library", "list", "--grep", "postcode"], deployed) == 0
+
+
+def test_library_import_reports_a_failed_text_index(deployed, monkeypatch):
+    from scripts import ui_compare
+    inbox = deployed / figma_import.INBOX
+    png(inbox / "Big screen.png", 300, 600)
+
+    def broken(*_, **__):
+        raise HarnessError("Vision is not available")
+    monkeypatch.setattr(ui_compare, "ocr", broken)
+    out = figma_import.library_import(deployed)
+    assert out["added"] == 1 and out["text_index"]["retry"] == "python3 qa.py figma library index"
 
 
 def test_library_match_needs_a_library(design_run, deployed):

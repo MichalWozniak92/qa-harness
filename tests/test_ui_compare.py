@@ -401,3 +401,99 @@ def test_real_interpreter_fallback_gives_the_same_result(tmp_path, engine_root):
     compiled = ui_compare.compare(design, app, tmp_path / "c", "android", root=engine_root)
     assert interpreted["engine"] == "interpreted" and compiled["engine"] == "compiled"
     assert interpreted["regions"] == compiled["regions"] and len(compiled["regions"]) == 1
+
+
+# --- a frame that is part of the screen (build step 7 demo) ---------------------------------------------------------
+
+def _line(text, x, y, w=30, h=6):
+    return {"text": text, "box": [x, y, w, h], "confidence": 1.0}
+
+
+def test_text_align_from_the_labels_both_images_show():
+    design = [_line("Items", 10, 5), _line("Subtotal", 10, 25), _line("Total •", 10, 45), _line("£9.00", 80, 5),
+              _line("Home", 5, 55), _line("Home", 40, 55)]
+    app = [_line("Items", 8, 150), _line("Subtotal", 8, 170), _line("Total", 8, 215), _line("£7.49", 80, 150),
+           _line("Home", 5, 230)]
+    align = ui_compare.text_align(design, app, 60)
+    assert align == {"scale": 1.0, "dx": -2.0, "dy": 145.0, "anchors": ["items", "subtotal"], "dropped": ["total"]}
+    assert ui_compare.text_align(design, [_line("Items", 8, 150)], 60) is None  # one anchor is no fit
+    assert ui_compare.text_align([_line("12", 1, 1), _line("ab", 1, 9)], [_line("12", 1, 1), _line("ab", 1, 9)], 20) is None
+    wrong = [_line("Items", 8, 150), _line("Subtotal", 8, 400), _line("Total", 8, 30)]
+    assert ui_compare.text_align(design, wrong, 60) is None  # no two labels agree on one placement
+    assert ui_compare._visible_rows(align, 60, 180) == pytest.approx(35 / 60)
+
+
+class AlignTools(FakeTools):
+    """The fake engine for a partial frame: the Swift answer carries the text placement."""
+
+    def __call__(self, argv, **kwargs):
+        proc = super().__call__(argv, **kwargs)
+        if argv[0] != ui_compare.SWIFTC:
+            self.request = json.loads(argv[1])
+            located = {"mode": "text", "in": "app", "box": [0, 145, 120, 60], "scale": 1.0,
+                       "design_rows_outside": [0, 0], "design_cols_outside": [0, 0]}
+            return subprocess.CompletedProcess(argv, 0, json.dumps({**FAKE_RESULT, "located": located}) + "\n", "")
+        return proc
+
+
+def test_fake_partial_frame_is_placed_by_shared_labels(tmp_path, monkeypatch):
+    design = Canvas(120, 60).save(tmp_path / "card.png")
+    app = screen().save(tmp_path / "app.png")
+    lines = {str(design.resolve()): [_line("Items", 10, 5), _line("Subtotal", 10, 25)],
+             str(app.resolve()): [_line("Items", 8, 150), _line("Subtotal", 8, 170)]}
+    calls = []
+
+    def fake_ocr(paths, root, runner):
+        calls.append([Path(p).name for p in paths])
+        return lines
+    monkeypatch.setattr(ui_compare, "ocr", fake_ocr)
+    fake = AlignTools()
+    summary = ui_compare.compare(design, app, tmp_path / "out", "ios", root=tmp_path / "root", runner=fake)
+    assert calls == [["card.png", "app.png"]] and fake.request["align"] == {"scale": 1.0, "dx": -2.0, "dy": 145.0}
+    assert summary["located"]["anchors"] == ["items", "subtotal"] and summary["located"]["mode"] == "text"
+    whole = ui_compare.compare(app, app, tmp_path / "out2", "ios", root=tmp_path / "root", runner=AlignTools())
+    assert len(calls) == 1 and "align" not in json.loads(json.dumps(whole)).get("request", {})  # same shape: no OCR
+    monkeypatch.setattr(ui_compare, "ocr", lambda *a, **k: (_ for _ in ()).throw(HarnessError("no Vision")))
+    fallback = AlignTools()
+    ui_compare.compare(design, app, tmp_path / "out3", "ios", root=tmp_path / "root", runner=fallback)
+    assert "align" not in fallback.request  # the Swift script locates the frame by pixels instead
+
+
+def test_fake_ocr_uses_the_vision_script_once_per_image_and_caches_the_lines(tmp_path):
+    from scripts import account_mask
+    images = [screen().save(tmp_path / "a.png"), screen().rect(0, 0, 10, 10, RED).save(tmp_path / "b.png")]
+    calls = []
+
+    def runner(argv, **kwargs):
+        calls.append(argv)
+        assert argv[:2] == [account_mask.SWIFT, str(account_mask.OCR_SCRIPT)]
+        lines = [json.dumps({"path": p, "width": 120, "height": 240, "lines": [_line("Items", 1, 2)]}) if p.endswith("a.png")
+                 else json.dumps({"path": p, "error": "cannot read the image"}) for p in argv[2:]]
+        return subprocess.CompletedProcess(argv, 1, "\n".join(lines) + "\n", "ocr_vision: cannot read\n")
+    root = tmp_path / "root"
+    found = ui_compare.ocr(images, root, runner)
+    assert found[str(images[0].resolve())][0]["text"] == "Items" and found[str(images[1].resolve())] == []
+    ui_compare.ocr(images[:1], root, runner)
+    assert len(calls) == 1  # the read image comes from the cache
+    assert len(list((root / ".cache" / "ocr").glob("*.json"))) == 1  # the unreadable one is tried again next time
+
+
+@real
+def test_real_card_frame_is_located_in_the_whole_screen(tmp_path, engine_root):
+    """The frame is one card plus a footer the app lacks; the app shot is the whole screen with the card near the
+    bottom. Without OCR anchors (no text in synthetic images) the Swift script locates it by pixel correlation."""
+    def card(canvas, top):
+        canvas.rect(20, top, 350, 200, GREY)
+        for line, width in enumerate((300, 180, 260, 120, 220)):
+            canvas.rect(36, top + 16 + line * 36, width, 14, DARK)
+        return canvas
+    app = card(Canvas(390, 844).rect(0, 60, 390, 70, GREY).rect(20, 160, 350, 120, BLUE), 560).save(tmp_path / "app.png")
+    design = card(Canvas(390, 280), 20).rect(0, 240, 390, 40, RED).save(tmp_path / "card.png")
+    summary = ui_compare.compare(design, app, tmp_path / "out", "ios", root=engine_root)
+    located = summary["located"]
+    top = round(844 * 0.059)
+    assert located["mode"] == "part" and located["score"] > 0.8, located
+    assert abs(located["box"][1] - (560 - 20 - top)) <= 2 and located["design_rows_outside"][0] == 0
+    assert summary["height_mismatch_px"] == 0
+    assert any(_overlaps(r["box"], (0, 220, 390, 40)) for r in summary["regions"])  # the footer the app lacks
+    assert not any(_overlaps(r["box"], (36, 36, 300, 14)) for r in summary["regions"])  # the card's lines align

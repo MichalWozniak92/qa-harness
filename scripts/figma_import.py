@@ -13,21 +13,28 @@ the rest (decisions 2026-11-27 and 2026-12-05).
   screenshot of the frame taken because the file's owner disabled export: it is marked less accurate.
 - `decline` records why a requested frame will not come (no frame, export blocked and no screenshot), so gate 22 sees a
   reason instead of a missing comparison.
-- `library import | list | match | pick` (decision 2026-12-05): the tester exports every frame of a page at once
-  (select all, "Export N layers": a ZIP of PNG files named like the layers) into the inbox; `library import` keeps them
-  in `design-library/` (ignored: client designs) with an index; `match` proposes library frames for each requested
-  screen and state by the words of their names (a frame the project map already ties to a library name comes first);
-  after the tester's confirmation `pick` copies the frame into the run under the harness's name and records the library
-  name in `docs/figma-map.json`, so later tasks reuse the mapping and a new export is needed only when the design changes.
+- `library import | index | list | match | pick` (decision 2026-12-05): the tester exports every frame of a page at
+  once (select all, "Export N layers": a ZIP of PNG files named like the layers) into the inbox; `library import` keeps
+  them in `design-library/` (ignored: client designs) with an index and the text of every frame read by macOS Vision
+  (`index` fills it for frames without it); `list --grep` searches names and that text; `match` proposes library frames
+  for each requested screen and state by the words of their names and texts plus the labels the superagent passes with
+  `--words` (a frame the project map already ties to a library name comes first) and writes
+  `design/library-candidates.html` for the tester to look at; after the tester's confirmation `pick` copies the frame
+  into the run under the harness's name and records the library name in `docs/figma-map.json`, so later tasks reuse
+  the mapping and a new export is needed only when the design changes. Build step 7 demo: a page export of 980 layers
+  had names like "Cart-6" or "Shipping details-5" and no node-ids, so names alone found nothing; the frames'
+  own labels do.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import re
 import shutil
 import struct
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -228,7 +235,7 @@ def _layer_name(name: str) -> str:
     return re.sub(r"\s+", " ", Path(name).with_suffix("").as_posix().replace("/", " / ")).strip()
 
 
-def library_import(root: Path = ROOT, source: Path | None = None) -> dict:
+def library_import(root: Path = ROOT, source: Path | None = None, runner=subprocess.run, text_index: bool = True) -> dict:
     """ZIP files and PNG files with Figma's own names from the inbox (or `source`) into the library."""
     root = Path(root)
     inbox = Path(source) if source else root / INBOX
@@ -271,7 +278,34 @@ def library_import(root: Path = ROOT, source: Path | None = None) -> dict:
     index["updated_at"] = iso()
     (root / LIBRARY).mkdir(parents=True, exist_ok=True, mode=0o700)
     write_json_atomic(root / LIBRARY / "index.json", index)
-    return {"added": len(added), "changed": sum(1 for a in added if a["replaces"]), "skipped": skipped,
+    out = {"added": len(added), "changed": sum(1 for a in added if a["replaces"]), "skipped": skipped,
+           "frames": len(index["frames"])}
+    if added and text_index:
+        try:
+            out["text_index"] = library_index(root, runner)
+        except HarnessError as exc:
+            out["text_index"] = {"error": str(exc), "retry": "python3 qa.py figma library index"}
+    return out
+
+
+OCR_MIN_SIDE = 200  # icons, arrows and lines carry no text worth indexing
+TEXT_LIMIT = 600
+
+
+def library_index(root: Path = ROOT, runner=subprocess.run, force: bool = False) -> dict:
+    """The text of library frames that have none yet (macOS Vision through scripts/ui_compare.ocr), in index.json."""
+    from scripts import ui_compare
+    root = Path(root)
+    index = load_library(root)
+    todo = [f for f in index["frames"] if (force or "text" not in f) and max(f["width"], f["height"]) >= OCR_MIN_SIDE]
+    if todo:
+        lines = ui_compare.ocr([root / f["file"] for f in todo], root, runner)
+        for frame in todo:
+            found = lines.get(str((root / frame["file"]).resolve()), [])
+            frame["text"] = " | ".join(line["text"] for line in found)[:TEXT_LIMIT]
+        index["updated_at"] = iso()
+        write_json_atomic(root / LIBRARY / "index.json", index)
+    return {"indexed": len(todo), "with_text": sum(1 for f in index["frames"] if f.get("text")),
             "frames": len(index["frames"])}
 
 
@@ -283,19 +317,36 @@ def _words(text: str) -> set[str]:
 PLATFORM_WORDS = {"ios": {"ios", "iphone"}, "android": {"android", "pixel"}, "web": {"web", "desktop"}, "any": set()}
 
 
-def library_list(root: Path = ROOT, grep: str | None = None) -> list[str]:
-    names = [f["name"] for f in load_library(root)["frames"]]
-    return [n for n in names if not grep or grep.lower() in n.lower()]
+def library_list(root: Path = ROOT, grep: str | None = None) -> list[dict]:
+    """Library frames whose name or text contains `grep` (case-insensitive), with size and a text excerpt."""
+    found = []
+    for frame in load_library(root)["frames"]:
+        text = frame.get("text") or ""
+        if not grep or grep.lower() in frame["name"].lower() or grep.lower() in text.lower():
+            found.append({"name": frame["name"], "size": f"{frame['width']}x{frame['height']}",
+                          **({"text": text[:160]} if text else {})})
+    return found
 
 
-def library_match(run_dir: Path, root: Path = ROOT, limit: int = 3) -> list[dict]:
-    """Library candidates for every requested frame without a file yet: the project map's earlier choice first, then the
-    names sharing most words with the screen and state (platform words break ties)."""
+MAPPED_SCORE = 3.0
+
+
+def without_text(root: Path = ROOT) -> int:
+    """Library frames large enough to carry text whose text was never read."""
+    return sum(1 for f in load_library(root)["frames"] if "text" not in f and max(f["width"], f["height"]) >= OCR_MIN_SIDE)
+
+
+def library_match(run_dir: Path, root: Path = ROOT, limit: int = 5, words: list[str] | None = None) -> list[dict]:
+    """Library candidates for every requested frame without a file yet: the project map's earlier choice first, then by
+    the words of the screen and state found in the frame's name and text, plus the labels in `words` (what the screen
+    shows according to the ticket, e.g. "Subtotal", "Collection") found in its text; platform words break ties. Writes
+    `design/library-candidates.html` with the candidates' images for the tester."""
     library = load_library(root)["frames"]
     if not library:
         raise HarnessError(f"The frame library is empty: export the page's frames at once into {INBOX}/ and run "
                            "python3 qa.py figma library import")
     known = {f["name"]: f.get("library_name") for f in load_map(root)["frames"]}
+    labels = _words(" ".join(words or []))
     out = []
     for frame in load_requests(run_dir)["frames"]:
         if frame.get("status") != "requested":
@@ -303,16 +354,40 @@ def library_match(run_dir: Path, root: Path = ROOT, limit: int = 3) -> list[dict
         wanted = _words(frame["screen"]) | _words(frame["state"])
         scored = []
         for item in library:
-            words = _words(item["name"])
-            score = len(wanted & words) / max(1, len(wanted))
-            score += 0.1 * bool(PLATFORM_WORDS[frame["platform"]] & words)
+            name_words, text_words = _words(item["name"]), _words(item.get("text") or "")
+            score = len(wanted & name_words) / max(1, len(wanted)) + 0.5 * len(wanted & text_words) / max(1, len(wanted))
+            if labels:
+                score += len(labels & text_words) / len(labels)
+            score += 0.1 * bool(PLATFORM_WORDS[frame["platform"]] & (name_words | text_words))
             if item["name"] == known.get(frame["name"]):
-                score = 2.0
+                score = MAPPED_SCORE
             if score > 0:
-                scored.append({"name": item["name"], "score": round(score, 2), "size": f"{item['width']}x{item['height']}"})
+                scored.append({"name": item["name"], "score": round(score, 2), "size": f"{item['width']}x{item['height']}",
+                               "file": item["file"], **({"text": item["text"][:120]} if item.get("text") else {})})
         scored.sort(key=lambda c: (-c["score"], len(c["name"])))
         out.append({"frame": frame["name"], "mapped": known.get(frame["name"]), "candidates": scored[:limit]})
+    _candidate_sheet(run_dir, root, out)
     return out
+
+
+def _candidate_sheet(run_dir: Path, root: Path, matches: list[dict]) -> Path:
+    """An HTML page with every candidate's image for the tester (the images never reach a model's context)."""
+    parts = ["<!doctype html><meta charset='utf-8'><title>Frame library candidates</title>",
+             "<style>body{font:14px system-ui;margin:16px}figure{display:inline-block;margin:8px;vertical-align:top;"
+             "max-width:300px}img{max-width:300px;max-height:520px;border:1px solid #ccc}</style>",
+             "<p>Pick one frame per screen and state; tell the superagent its name (or that none fits).</p>"]
+    for match in matches:
+        parts.append(f"<h2>{html.escape(match['frame'])}</h2>")
+        for number, candidate in enumerate(match["candidates"], 1):
+            src = (Path(root).resolve() / candidate["file"]).as_uri()
+            parts.append(f"<figure><img src='{html.escape(src)}' alt=''><figcaption>{number}. "
+                         f"<b>{html.escape(candidate['name'])}</b> ({candidate['size']}, score {candidate['score']})"
+                         "</figcaption></figure>")
+        if not match["candidates"]:
+            parts.append("<p>No candidate.</p>")
+    path = _design(run_dir) / "library-candidates.html"
+    path.write_text("\n".join(parts), encoding="utf-8")
+    return path
 
 
 def library_pick(run_dir: Path, choices: list[str], root: Path = ROOT) -> dict:
@@ -362,9 +437,10 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     o = sub.add_parser("decline"); o.add_argument("run"); o.add_argument("--frame", required=True)
     o.add_argument("--reason", required=True)
     sub.add_parser("map")
-    o = sub.add_parser("library"); o.add_argument("action", choices=["import", "list", "match", "pick"])
+    o = sub.add_parser("library"); o.add_argument("action", choices=["import", "index", "list", "match", "pick"])
     o.add_argument("run", nargs="?"); o.add_argument("--from", dest="source"); o.add_argument("--grep")
-    o.add_argument("--frame", action="append")
+    o.add_argument("--frame", action="append"); o.add_argument("--words", action="append")
+    o.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
     if args.op == "map":
         print(json.dumps(load_map(root), indent=2, ensure_ascii=False))
@@ -372,6 +448,8 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     if args.op == "library":
         if args.action == "import":
             out = library_import(root, Path(args.source) if args.source else None)
+        elif args.action == "index":
+            out = library_index(root, force=args.force)
         elif args.action == "list":
             out = library_list(root, args.grep)
         else:
@@ -379,7 +457,15 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
             if not args.run:
                 raise HarnessError(f"figma library {args.action} needs the run")
             run_dir = run_folder.resolve_run(root, args.run)
-            out = library_match(run_dir, root) if args.action == "match" else library_pick(run_dir, args.frame or [], root)
+            if args.action == "match":
+                matches = library_match(run_dir, root, words=args.words)
+                out = {"matches": matches, "sheet": f"{run_dir}/design/library-candidates.html (the tester opens it)"}
+                unread = without_text(root)
+                if unread:
+                    out["index_first"] = (f"{unread} library frames have no text yet, so only names were matched: "
+                                          "python3 qa.py figma library index (about 0.15 s a frame), then match again")
+            else:
+                out = library_pick(run_dir, args.frame or [], root)
         print(json.dumps(out, indent=2, ensure_ascii=False))
         return 0
     run_dir = run_folder.resolve_run(root, args.run)

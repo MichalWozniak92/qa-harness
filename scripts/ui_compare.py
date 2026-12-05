@@ -41,6 +41,8 @@ from scripts.common import ROOT, HarnessError, dumps, write_json_atomic
 SWIFT = "/usr/bin/swift"
 SWIFTC = "/usr/bin/swiftc"
 SCRIPT = Path(__file__).resolve().with_name("ui_compare.swift")
+OCR_CACHE = Path(".cache") / "ocr"
+PARTIAL_ASPECT = 0.85  # the same limit as partialAspect in ui_compare.swift
 CACHE_BIN = Path(".cache") / "bin"
 TIMEOUT = 300  # seconds per swiftc or swift call
 PLATFORM_CROP = {"ios": (0.059, 0.04), "android": (0.035, 0.035), "web": (0.0, 0.0)}
@@ -195,6 +197,99 @@ def run_engine(request: dict, root: Path = ROOT, runner=subprocess.run) -> tuple
         raise HarnessError(f"UI comparison needs {SWIFT} (Xcode or its command line tools), which was not found") from None
 
 
+# --- text lines (macOS Vision) and the alignment by shared labels -------------------------------------------------------
+
+def ocr(paths: list[Path], root: Path = ROOT, runner=subprocess.run) -> dict[str, list[dict]]:
+    """Text lines of every image, keyed by the resolved path: macOS Vision through `scripts/ocr_vision.swift` (the test
+    account masking's OCR, build step 5), cached by the image's hash in `.cache/ocr/`. An image Vision cannot read gets
+    no lines; a missing or failing swift raises HarnessError."""
+    from scripts import account_mask
+    cache = Path(root).resolve() / OCR_CACHE
+    found, todo = {}, {}
+    for path in paths:
+        path = Path(path).resolve()
+        cached = cache / f"{hashlib.sha256(path.read_bytes()).hexdigest()}.json"
+        if cached.is_file():
+            found[str(path)] = json.loads(cached.read_text(encoding="utf-8"))["lines"]
+        else:
+            todo[str(path)] = cached
+    if todo:
+        results, errors = account_mask._ocr_batches(list(todo), runner)
+        for path, cached in todo.items():
+            lines = results[path]["lines"] if path in results else []
+            if path not in errors:
+                cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+                write_json_atomic(cached, {"lines": lines})
+            found[path] = lines
+    return found
+
+
+def _anchor_key(text: str) -> str:
+    """A label's key: its words without digits and signs; a line with fewer than three letters is no anchor."""
+    key = " ".join(re.findall(r"[a-z]+", text.lower()))
+    return key if len(key.replace(" ", "")) >= 3 else ""
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def text_align(design_lines: list[dict], app_lines: list[dict], design_height: int) -> dict | None:
+    """The design-to-app mapping `app = scale * design + (dx, dy)` (pixels, top left corners) from the labels both images
+    show once (build step 7 demo: the frame was the summary card and the shot the whole screen, with other prices and
+    a wider card). The scale is the ratio of vertical distances between two anchors (or of text heights) that most
+    anchors agree with, within 2% of the frame's height, then the median of the agreeing pairs; the others are dropped.
+    None with fewer than two agreeing anchors or fewer than half of them."""
+    def unique(lines):
+        keys = {}
+        for line in lines:
+            key = _anchor_key(line.get("text", ""))
+            if key:
+                keys.setdefault(key, []).append(line["box"])
+        return {k: v[0] for k, v in keys.items() if len(v) == 1}
+    design, app = unique(design_lines), unique(app_lines)
+    anchors = sorted(set(design) & set(app), key=lambda k: design[k][1])
+    if len(anchors) < 2:
+        return None
+    heights = _median([design[k][3] for k in anchors]) or 1
+    pairs = [(a, b) for i, a in enumerate(anchors) for b in anchors[i + 1:]
+             if abs(design[b][1] - design[a][1]) >= 2 * heights]
+    candidates = [(app[b][1] - app[a][1]) / (design[b][1] - design[a][1]) for a, b in pairs]
+    candidates.append(_median([app[k][3] / max(1, design[k][3]) for k in anchors]))  # the text height ratio
+    best = None
+    for scale in candidates:  # the scale most anchors agree with (one wrong label must not move the fit)
+        if not 0.25 <= scale <= 4:
+            continue
+        limit = max(8.0, 0.02 * scale * design_height)
+        dy = _median([app[k][1] - scale * design[k][1] for k in anchors])
+        residuals = {k: abs(app[k][1] - (scale * design[k][1] + dy)) for k in anchors}
+        inliers = [k for k in anchors if residuals[k] <= limit]
+        key = (len(inliers), -sum(residuals[k] for k in inliers))
+        if best is None or key > best[0]:
+            best = (key, inliers)
+    if best is None or len(best[1]) < 2 or len(best[1]) * 2 < len(anchors):
+        return None
+    inliers = best[1]
+    ratios = [(app[b][1] - app[a][1]) / (design[b][1] - design[a][1]) for a, b in pairs if a in inliers and b in inliers]
+    scale = _median(ratios) if ratios else _median([app[k][3] / max(1, design[k][3]) for k in inliers])
+    dy = _median([app[k][1] - scale * design[k][1] for k in inliers])
+    limit = max(8.0, 0.02 * scale * design_height)
+    final = [k for k in anchors if abs(app[k][1] - (scale * design[k][1] + dy)) <= limit]
+    inliers = final if len(final) >= 2 else inliers
+    dx = _median([app[k][0] - scale * design[k][0] for k in inliers])
+    return {"scale": round(scale, 4), "dx": round(dx, 1), "dy": round(dy, 1), "anchors": inliers,
+            "dropped": [k for k in anchors if k not in inliers]}
+
+
+def _visible_rows(align: dict, design_height: int, app_height: int) -> float:
+    """The share of the frame's rows that the alignment puts on the app shot."""
+    top = align["dy"]
+    bottom = align["dy"] + align["scale"] * design_height
+    return max(0.0, min(bottom, app_height) - max(top, 0.0)) / max(1.0, bottom - top)
+
+
 # --- comparison -----------------------------------------------------------------------------------------------------
 
 def crop_fractions(platform: str, crop: dict | None = None) -> dict:
@@ -227,9 +322,29 @@ def _clear_stale_crops(prepped: Path) -> None:
             path.unlink()
 
 
+def _alignment(design: Path, app: Path, root: Path, runner) -> dict | None:
+    """The label alignment of a frame that is not the shot's shape (a part of the screen, or a whole scrolling page),
+    when Vision finds shared labels and they put at least 30% of the frame on the shot; else None (the Swift script
+    then locates the frame by pixel correlation)."""
+    from scripts import figma_import
+    try:
+        (dw, dh), (aw, ah) = figma_import.png_size(design), figma_import.png_size(app)
+    except HarnessError:  # a JPEG app shot: no header sizes here, the Swift script locates the frame
+        return None
+    ratio = (dh / dw) / (ah / aw)
+    if PARTIAL_ASPECT <= ratio <= 1 / PARTIAL_ASPECT:
+        return None
+    try:
+        lines = ocr([design, app], root, runner)
+    except HarnessError:
+        return None
+    align = text_align(lines.get(str(design), []), lines.get(str(app), []), dh)
+    return align if align and _visible_rows(align, dh, ah) >= 0.3 else None
+
+
 def compare(design: Path, app: Path, out_dir: Path, platform: str, crop: dict | None = None,
             threshold: float = 0.1, max_regions: int = 12, delta_e_limit: float = 5.0,
-            root: Path = ROOT, runner=subprocess.run) -> dict:
+            root: Path = ROOT, runner=subprocess.run, align_text: bool = True) -> dict:
     """Compare the design frame with the app screenshot; write the images and regions.json into `out_dir` and return
     the summary (paths relative to `out_dir`; `seconds` is the wall time of the call, a first compile included).
     Raises HarnessError for bad input or a failure of the Swift tool."""
@@ -250,6 +365,9 @@ def compare(design: Path, app: Path, out_dir: Path, platform: str, crop: dict | 
                "crop": {"design": pair, "app": pair}, "width_cap": WIDTH_CAP, "threshold": float(threshold),
                "cell": CELL, "hot_ratio": HOT_RATIO, "merge": MERGE, "max_regions": max_regions, "pad": PAD,
                "crop_max_side": CROP_MAX_SIDE}
+    align = _alignment(design, app, root, runner) if align_text else None
+    if align:
+        request["align"] = {k: align[k] for k in ("scale", "dx", "dy")}
     raw, engine = run_engine(request, root, runner)
     try:
         width, height = int(raw["width"]), int(raw["height"])
@@ -272,6 +390,9 @@ def compare(design: Path, app: Path, out_dir: Path, platform: str, crop: dict | 
             "height_mismatch_px": abs(int(raw["height_design"]) - int(raw["height_app"])),
             "diff_pixels": int(raw["diff_pixels"]), "diff_ratio": round(int(raw["diff_pixels"]) / max(1, width * height), 6),
             "aa_pixels": int(raw["aa_pixels"]),
+            "located": {**raw["located"], **({"anchors": align["anchors"], "dropped": align["dropped"]}
+                                              if align and raw["located"].get("mode") == "text" else {})}
+            if raw.get("located") else None,
             "files": {"side_by_side": "side-by-side.png", "overlay": "overlay.png", "diff": "diff.png"},
             "regions": regions,
             "engine": engine,

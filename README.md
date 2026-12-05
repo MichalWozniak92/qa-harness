@@ -145,8 +145,10 @@ flowchart TB
   Figma as PNG into `design-inbox/` (no Dev seat: no MCP or REST calls); `qa.py figma import` moves them into the run
   with hash and date and grows `docs/figma-map.json`. Instead of one export per frame you can export every frame of a
   page at once (select all, "Export N layers": a ZIP named like the layers) into `design-inbox/`; `qa.py figma library
-  import` keeps them in `design-library/`, `qa.py figma library match <run>` proposes library frames for the screens and
-  states in scope by their names, and after your confirmation `qa.py figma library pick` takes them; the mapping stays in
+  import` keeps them in `design-library/` with each frame's text (read by macOS Vision; layer names are often generic
+  like "Cart-6"), `qa.py figma library match <run> --words "<labels>"` proposes library frames for the screens and
+  states in scope by names, text and the labels the screen shows and writes `design/library-candidates.html` for you to
+  look at, and after your confirmation `qa.py figma library pick` takes them; the mapping stays in
   `docs/figma-map.json`, so a later task reuses it. With `figma_export: automated` and the Figma organization owner's
   written consent in `figma_export_consent`, `qa.py figma login` (you sign in in a Chromium window) and `qa.py figma
   export <run>` export the requested frames through Figma's own Export dialog (a frame the dialog cannot export is
@@ -154,10 +156,12 @@ flowchart TB
   (`design_frames`); the executor captures the same state (`device shot --design`); `scripts/ui_compare.swift` (macOS
   ImageIO and CoreGraphics, no install) cuts the status bar and home indicator, scales both to one width and writes a
   side by side, an overlay, a diff map (pixelmatch's anti-aliasing rule) and the regions with the largest difference,
-  each with crops from both images and CIEDE2000 colours. The `figma-compare` subagent (Sonnet, background, images never
-  in the superagent's context) judges only the crops with the design checklist; `qa.py figma review` checks its proposal
-  and renders `design-review.md`; you confirm or reject each difference before any defect draft; `qa.py figma verdict`
-  gives the design cases their status and `qa.py figma gate` is gate 22.
+  each with crops from both images and CIEDE2000 colours. A frame that is only part of the screen (a card, a sheet) is
+  placed on the shot by the labels both show, else by pixel correlation, and only the overlap is compared. The
+  `figma-compare` subagent (Sonnet, background, images never in the superagent's context) judges only the crops with
+  the design checklist; `qa.py figma review` checks its proposal and renders `design-review.md`; you confirm or reject
+  each difference before any defect draft, and decide a screen it could not compare from its side by side (`--pair`);
+  `qa.py figma verdict` gives the design cases their status and `qa.py figma gate` is gate 22.
 - **Regression and suites:** a regression run splits the project's regression set (optionally the subset of the change
   impact between builds) into the automated part, run as the `rc` suite from the command line, and a checklist for the
   agent or the tester; `release_readiness.py` closes it with facts per critical path, exit criteria, open defects,
@@ -195,7 +199,7 @@ flowchart TB
 | `package.json`, `package-lock.json`, `eslint.config.mjs` | Pinned Node tools of the web module (Playwright, ESLint, typescript-eslint, eslint-plugin-playwright, TypeScript) and the ESLint config of gate 17; `node_modules/` is ignored. |
 | `templates/playwright/` | The Playwright configuration and fixtures (navigation guard, mutation route, accessibility snapshot; harness-managed copies in the project) and the seed `qa.py web setup` writes into `automation/playwright/`. |
 | `design-inbox/` (ignored) | Where you put the PNG frames exported from Figma, named `<screen>__<state>__<platform>.png`, or a ZIP of a whole page's frames for the library. |
-| `design-library/` (ignored) | The frame library from bulk exports: the PNG files and `index.json` (Figma layer names, hashes, sizes). |
+| `design-library/` (ignored) | The frame library from bulk exports: the PNG files and `index.json` (Figma layer names, hashes, sizes, each frame's text). |
 | `prompts/`, `templates/`, `evals/rubrics/`, `evals/critic/` | Model prompts for print jobs, the business test plan template, judge rubrics, the critic eval's synthetic Verifier order with planted false evidence. |
 | `docs/harness/decision-log.md` | Template decisions and build checks; `docs/decision-log.md` holds the project's own decisions. |
 | `docs/` (project) | Profile, process map, data rules, roles matrix, code map, capabilities, `source/` (ingested materials), `test-plan/`, `app-knowledge.json` and its view `app-knowledge.md` (facts about using the app you accepted, per area; only `qa.py knowledge` writes them). |
@@ -468,8 +472,9 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
    - with module `design`, after the batches that captured the design cases: `python3 qa.py figma compare <run>`,
      `python3 qa.py figma order <run>` and the `figma-compare` subagent, `python3 qa.py figma review <run>
      proposals/design-review-<n>.json`; you look at `design-review.md` and decide each difference (`python3 qa.py
-     figma decide <run> --diff D-1 --decision confirmed|rejected --by <you>`); `python3 qa.py figma verdict <run> --by
-     <you>` and `python3 qa.py figma gate <run>` (gate 22) come before the verdict.
+     figma decide <run> --diff D-1 --decision confirmed|rejected --by <you>`; a screen marked `not_comparable` with
+     `--pair <pair> --decision pass|fail --note "<what you compared>"` from its side by side); `python3 qa.py figma
+     verdict <run> --by <you>` and `python3 qa.py figma gate <run>` (gate 22) come before the verdict.
    Your cases come last in the `exec-manual` pane: for each case prepare the preconditions, do the steps on the phone,
    then answer after `>`: `c` screenshot, `r` start or stop a recording, `o` a note, `a` the case's API setup (when
    the order marks one: turn the app's debug proxy on and open a screen that calls the API first), then `p` PASS, `f` FAIL (asks

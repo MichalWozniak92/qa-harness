@@ -68,9 +68,12 @@ For expected results only the requirements registry (rule 58).
      owner disabled export). Then `python3 qa.py figma import <run>`; a frame that will not come gets `python3 qa.py figma
      decline <run> --frame <name> --reason "<why>"`. Frame library (no export per frame): when `design-library/` holds the
      tester's export of whole pages (`python3 qa.py figma library import` after they drop the ZIP into `design-inbox/`),
-     request the frames without asking for an export, `python3 qa.py figma library match <run>` (a frame the project map
-     already ties to a library name comes first), show the proposed names in one question, then `python3 qa.py figma
-     library pick <run> --frame <screen>__<state>__<platform>=<library name> ...`. Automated export only with
+     request the frames without asking for an export, `python3 qa.py figma library match <run> --words "<labels the
+     screen shows per the ticket, in the app's language>"` (layer names are often generic, the frames' own text read by
+     Vision is searched too, after `python3 qa.py figma library index` when the answer says `index_first`; `library
+     list --grep <label>` searches both; a frame the project map already ties to a library name comes first) and ask the tester in one question to open `design/library-candidates.html` and name
+     one frame per screen and state (or none), then `python3 qa.py figma library pick <run> --frame
+     <screen>__<state>__<platform>=<library name> ...`. Automated export only with
      `figma_export: automated` and the owner's consent in the profile: `python3 qa.py figma login` (the tester signs in)
      and `python3 qa.py figma export <run>`. Name `design/figma/` in the Requirements and Planner orders. No
      Figma MCP or REST calls (View seat: a few a month); automated export only with `figma_export: automated` (not built
@@ -223,9 +226,12 @@ For expected results only the requirements registry (rule 58).
      and start the `figma-compare` subagent in the background with the order (images never enter your context);
      `python3 qa.py figma review <run> proposals/design-review-<n>.json` (a refusal names the broken rule: send it back
      once). Show the tester `design-review.md` and ask for a decision on every difference in one question; record each
-     with `python3 qa.py figma decide <run> --diff D-<n> --decision confirmed|rejected --by <tester>`; then `python3 qa.py
-     figma verdict <run> --by <tester>` gives the design cases their final status and `python3 qa.py figma gate <run>`
-     must pass before the verdict (gate 22). A confirmed difference is a defect draft only after this (rule 41).
+     with `python3 qa.py figma decide <run> --diff D-<n> --decision confirmed|rejected --by <tester>`. A screen judged
+     `not_comparable` is never a PASS by itself: offer a better frame or app shot (then compare again), or the tester
+     decides from its side by side (`--pair <pair> --decision pass|fail --note "<what was compared>"`, `--basis <ID>`
+     for a fail against a design requirement). Then `python3 qa.py figma verdict <run> --by <tester>` gives the design
+     cases their final status and `python3 qa.py figma gate <run>` must pass before the verdict (gate 22). A confirmed
+     difference is a defect draft only after this (rule 41).
    - Several platforms: `python3 qa.py exec compare <run>` writes `platform-comparison.tsv`; classify each differing row
      after reading both results (`--classify <case> product|setup --note "<words>"`): `setup` rows are recorded again
      where practical, `product` rows are described in every platform's comment in the same words (brief section 11).

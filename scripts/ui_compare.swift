@@ -126,6 +126,126 @@ func prepare(_ image: CGImage, width: Int, top: Double, bottom: Double, label: S
     return out
 }
 
+// --- locating a partial frame (build step 7 demo) ------------------------------------------------------------------
+// A frame exported from Figma is often part of a screen (a card, a sheet, a component) while the app shot is the whole
+// screen, or the frame is a whole scrolling page and the shot one viewport. Top-aligned rows then compare different
+// things (the demo's frame was the summary card, so every region was noise). The smaller image is located in the other
+// by zero-mean normalized cross-correlation of luminance on a grid about 160 px wide, refined at full size around the
+// best place, and only that window is compared. The score (-1..1) goes into the result: a low one means the frame is
+// probably not on this screen.
+
+let partialAspect = 0.85  // a height/width ratio below 85% of the other image's makes the image a part of it
+
+func scaledRaster(_ raster: Raster, factor: Double) -> Raster {
+    let out = Raster(width: max(1, Int((Double(raster.width) * factor).rounded())),
+                     height: max(1, Int((Double(raster.height) * factor).rounded())))
+    out.context().draw(raster.image(), in: CGRect(x: 0, y: 0, width: out.width, height: out.height))
+    return out
+}
+
+func luma(_ raster: Raster) -> [Double] {
+    var out = [Double](repeating: 0, count: raster.width * raster.height)
+    for i in 0..<(raster.width * raster.height) {
+        let p = raster.pixels + i * 4
+        out[i] = 0.299 * Double(p[0]) + 0.587 * Double(p[1]) + 0.114 * Double(p[2])
+    }
+    return out
+}
+
+/// Zero-mean normalized cross-correlation of `w` x `h` pixels of `needle` (row length `nw`) from its row `ny` with the
+/// window of `hay` (row length `hw`) at (x, y), every `step`-th pixel.
+func ncc(_ needle: [Double], _ nw: Int, _ ny: Int, _ hay: [Double], _ hw: Int, _ x: Int, _ y: Int, _ w: Int, _ h: Int,
+         step: Int = 1) -> Double {
+    var sa = 0.0, saa = 0.0, sb = 0.0, sbb = 0.0, sab = 0.0, count = 0.0
+    var row = 0
+    while row < h {
+        var col = 0
+        let n0 = (ny + row) * nw, h0 = (y + row) * hw + x
+        while col < w {
+            let a = hay[h0 + col], b = needle[n0 + col]
+            sa += a; saa += a * a; sb += b; sbb += b * b; sab += a * b; count += 1
+            col += step
+        }
+        row += step
+    }
+    let va = saa - sa * sa / count, vb = sbb - sb * sb / count
+    if va <= 1e-6 || vb <= 1e-6 { return 0 }
+    return (sab - sa * sb / count) / (va * vb).squareRoot()
+}
+
+/// Horizontal bands of a needle `h` rows high: about a sixth of its width each, at least three.
+func bands(width: Int, height: Int) -> [(y: Int, h: Int)] {
+    let count = max(3, min(24, Int((Double(height) / max(1.0, Double(width) / 6.0)).rounded())))
+    let size = max(1, height / count)
+    return (0..<count).map { i in (y: i * size, h: i == count - 1 ? height - i * size : size) }.filter { $0.h > 0 }
+}
+
+/// The needle's score at (x, y): the mean correlation of the better half of its bands, so a part of the frame that
+/// differs from the app (a footer, a tab bar, other data) does not pull the place away from the parts that match. A band
+/// outside the hay (the needle may hang over its top or bottom edge) scores 0.
+func bandScore(_ needle: [Double], _ nw: Int, _ hay: [Double], _ hw: Int, _ hh: Int, _ x: Int, _ y: Int, _ w: Int,
+               _ parts: [(y: Int, h: Int)], step: Int) -> Double {
+    var scores = parts.map { part -> Double in
+        let top = y + part.y
+        return top < 0 || top + part.h > hh ? 0 : ncc(needle, nw, part.y, hay, hw, x, top, w, part.h, step: step)
+    }
+    scores.sort(by: >)
+    let keep = max(1, (scores.count + 1) / 2)
+    return scores.prefix(keep).reduce(0, +) / Double(keep)
+}
+
+let minOverlap = 0.6  // at least 60% of the needle's height lies on the hay (the frame may reach past the shot)
+
+/// Where `needle` lies on `hay` (both at the same scale, the needle not wider): the top left corner (y may be negative or
+/// leave the needle's bottom below the hay) and the score.
+func locate(_ needle: Raster, in hay: Raster, grid: Int = 160) -> (x: Int, y: Int, score: Double) {
+    let factor = min(1.0, Double(grid) / Double(hay.width))
+    let small = (needle: scaledRaster(needle, factor: factor), hay: scaledRaster(hay, factor: factor))
+    let sw = min(small.needle.width, small.hay.width), sh = small.needle.height
+    let sn = luma(small.needle), shay = luma(small.hay)
+    let smallParts = bands(width: sw, height: sh)
+    let smallIn = min(small.hay.height, Int((Double(sh) * minOverlap).rounded(.up)))
+    var best = (x: 0, y: 0, score: -2.0)
+    for y in (smallIn - sh)...(small.hay.height - smallIn) {
+        for x in 0...(small.hay.width - sw) {
+            let score = bandScore(sn, small.needle.width, shay, small.hay.width, small.hay.height, x, y, sw, smallParts,
+                                  step: 1)
+            if score > best.score { best = (x, y, score) }
+        }
+    }
+    let full = (needle: luma(needle), hay: luma(hay))
+    let radius = Int((1.0 / factor).rounded(.up)) + 1
+    let fullIn = min(hay.height, Int((Double(needle.height) * minOverlap).rounded(.up)))
+    let minY = fullIn - needle.height, maxY = hay.height - fullIn, maxX = max(0, hay.width - needle.width)
+    let cx = Int((Double(best.x) / factor).rounded()), cy = Int((Double(best.y) / factor).rounded())
+    var refined = (x: min(max(0, cx), maxX), y: min(max(minY, cy), maxY), score: -2.0)
+    let step = max(1, needle.width / 400)
+    let parts = bands(width: needle.width, height: needle.height)
+    let y0 = min(max(minY, cy - radius), maxY), x0 = min(max(0, cx - radius), maxX)
+    for y in y0...max(y0, min(maxY, cy + radius)) {
+        for x in x0...max(x0, min(maxX, cx + radius)) {
+            let score = bandScore(full.needle, needle.width, full.hay, hay.width, hay.height, x, y, needle.width, parts,
+                                  step: step)
+            if score > refined.score { refined = (x, y, score) }
+        }
+    }
+    return refined
+}
+
+/// The overlapping part of a placed needle and its hay, both cut to the same size: the needle's part, the hay's part,
+/// the box on the hay and the needle's rows and columns outside the hay ([top, bottom], [left, right], needle pixels).
+func overlap(_ needle: Raster, _ hay: Raster, _ place: (x: Int, y: Int, score: Double))
+    -> (needle: Raster, hay: Raster, box: [Int], rows: [Int], cols: [Int]) {
+    let top = min(max(0, place.y), hay.height - 1), bottom = max(top + 1, min(hay.height, place.y + needle.height))
+    let left = min(max(0, place.x), hay.width - 1), right = max(left + 1, min(hay.width, place.x + needle.width))
+    let needleTop = min(max(0, top - place.y), needle.height - 1), needleLeft = min(max(0, left - place.x), needle.width - 1)
+    let rows = min(bottom - top, needle.height - needleTop), cols = min(right - left, needle.width - needleLeft)
+    return (needle.crop(x: needleLeft, y: needleTop, width: cols, height: rows),
+            hay.crop(x: left, y: top, width: cols, height: rows),
+            [left, top, cols, rows], [needleTop, needle.height - needleTop - rows],
+            [needleLeft, needle.width - needleLeft - cols])
+}
+
 // --- pixelmatch v5 (mapbox/pixelmatch, ISC licence), ported -------------------------------------------------------
 
 @inline(__always) func rgb2y(_ r: Double, _ g: Double, _ b: Double) -> Double {
@@ -418,11 +538,84 @@ let cropMaxSide = max(1, Int(number("crop_max_side", 800)))
 
 let designImage = readImage(designPath)
 let appImage = readImage(appPath)
-let width = min(designImage.width, appImage.width, max(1, widthCap))
 let (designTop, designBottom) = cropOf("design")
 let (appTop, appBottom) = cropOf("app")
-let design = prepare(designImage, width: width, top: designTop, bottom: designBottom, label: "design")
-let app = prepare(appImage, width: width, top: appTop, bottom: appBottom, label: "app")
+let locateOn = (request["locate"] as? Bool) ?? true
+let designAspect = Double(designImage.height) / Double(designImage.width)
+let appAspect = Double(appImage.height) / Double(appImage.width)
+var design: Raster
+var app: Raster
+var located: Any = NSNull()
+
+func round3(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
+
+if let align = request["align"] as? [String: Any], let scale = (align["scale"] as? NSNumber)?.doubleValue,
+   let dx = (align["dx"] as? NSNumber)?.doubleValue, let dy = (align["dy"] as? NSNumber)?.doubleValue, scale > 0 {
+    // Placed by the labels both images show (scripts/ui_compare.py text_align): app = scale * design + (dx, dy) in
+    // the source pixels. The frame is drawn at the app's density; the part outside the shot is not compared.
+    let factor = min(1.0, Double(max(1, widthCap)) / Double(appImage.width))
+    let needle = prepare(designImage, width: max(1, Int((Double(designImage.width) * scale * factor).rounded())),
+                         top: 0, bottom: 0, label: "design")
+    let hayWidth = max(1, Int((Double(appImage.width) * factor).rounded()))
+    let hay = prepare(appImage, width: hayWidth, top: appTop, bottom: appBottom, label: "app")
+    let fullHeight = max(1, Int((Double(appImage.height) * Double(hayWidth) / Double(appImage.width)).rounded()))
+    let cutTop = Int((Double(fullHeight) * appTop).rounded())
+    let cut = overlap(needle, hay, (x: Int((dx * factor).rounded()), y: Int((dy * factor).rounded()) - cutTop, score: 0))
+    design = cut.needle
+    app = cut.hay
+    located = ["mode": "text", "in": "app", "box": cut.box, "scale": round3(scale),
+               "design_rows_outside": cut.rows, "design_cols_outside": cut.cols]
+} else if locateOn && designAspect < partialAspect * appAspect {
+    // The frame is part of the screen (a card, a sheet, a component) and has no status bar: no crop of the design.
+    // Two readings of its size: it spans the screen width (scaled to the common width), or it keeps the app's pixel
+    // density (export scale = device scale, a narrower component). The better correlation wins.
+    let common = min(designImage.width, appImage.width, max(1, widthCap))
+    let wideDesign = prepare(designImage, width: common, top: 0, bottom: 0, label: "design")
+    let wideApp = prepare(appImage, width: common, top: appTop, bottom: appBottom, label: "app")
+    var best = (mode: "part", design: wideDesign, hay: wideApp, place: (x: 0, y: 0, score: -2.0))
+    if wideDesign.height <= wideApp.height {
+        best.place = locate(wideDesign, in: wideApp)
+    }
+    if designImage.width < appImage.width {
+        let factor = min(1.0, Double(max(1, widthCap)) / Double(appImage.width))
+        let nativeDesign = prepare(designImage, width: max(1, Int((Double(designImage.width) * factor).rounded())),
+                                   top: 0, bottom: 0, label: "design")
+        let nativeApp = prepare(appImage, width: max(1, Int((Double(appImage.width) * factor).rounded())),
+                                top: appTop, bottom: appBottom, label: "app")
+        if nativeDesign.height <= nativeApp.height {
+            let place = locate(nativeDesign, in: nativeApp)
+            if place.score > best.place.score {
+                best = (mode: "component", design: nativeDesign, hay: nativeApp, place: place)
+            }
+        }
+    }
+    if best.place.score > -2 {
+        let cut = overlap(best.design, best.hay, best.place)
+        design = cut.needle
+        app = cut.hay
+        located = ["mode": best.mode, "in": "app", "box": cut.box, "score": round3(best.place.score),
+                   "design_rows_outside": cut.rows, "design_cols_outside": cut.cols]
+    } else {
+        design = wideDesign
+        app = wideApp
+    }
+} else if locateOn && appAspect < partialAspect * designAspect {
+    // The frame is a whole scrolling page and the shot one viewport: the shot is located in the frame.
+    let common = min(designImage.width, appImage.width, max(1, widthCap))
+    let page = prepare(designImage, width: common, top: designTop, bottom: 0, label: "design")
+    let shot = prepare(appImage, width: common, top: appTop, bottom: appBottom, label: "app")
+    let place = locate(shot, in: page)
+    let cut = overlap(shot, page, place)
+    design = cut.hay
+    app = cut.needle
+    located = ["mode": "page", "in": "design", "box": cut.box, "score": round3(place.score),
+               "app_rows_outside": cut.rows]
+} else {
+    let common = min(designImage.width, appImage.width, max(1, widthCap))
+    design = prepare(designImage, width: common, top: designTop, bottom: designBottom, label: "design")
+    app = prepare(appImage, width: common, top: appTop, bottom: appBottom, label: "app")
+}
+let width = design.width
 let height = min(design.height, app.height)
 
 let result = pixelmatch(design, app, height: height, threshold: threshold)
@@ -473,7 +666,7 @@ for (index, item) in ranked.enumerated() {
 let summary: [String: Any] = [
     "width": width, "height": height, "height_design": design.height, "height_app": app.height,
     "source": ["design": [designImage.width, designImage.height], "app": [appImage.width, appImage.height]],
-    "diff_pixels": result.diff, "aa_pixels": result.aa,
+    "diff_pixels": result.diff, "aa_pixels": result.aa, "located": located,
     "files": ["side_by_side": "side-by-side.png", "overlay": "overlay.png", "diff": "diff.png"],
     "regions": regionItems,
 ]

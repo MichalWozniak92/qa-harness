@@ -189,6 +189,48 @@ def reads_accounts(role: str) -> bool:
     return role.startswith("pane:") or role.startswith("subagent:exec-")
 
 
+# Rule 61 in the shell: only a write whose target is a state file is refused. Build step 7 demo: `cat run-results.json
+# 2>&1`, `python3 -c "json.load(open('plan.json'))"` and `jq . requirements/X.json > $TMPDIR/r.json` were refused as
+# writes because any `>`, `python3 -c` or `open(` next to a state file name counted; the superagent, the Verifier, the
+# Reporter, the Planner and Requirements all lost turns on it.
+HARMLESS_REDIRECT = re.compile(r"&?\d*>{1,2}\s*/dev/null\b|\d*>&\d+|\d*<&\d+")
+REDIRECT_TARGET = re.compile(r"(?<![<>=&-])>{1,2}\|?\s*([^\s;&|()<>]+)")
+FILE_COMMAND = re.compile(r"(?:^|[\s;&|(`])(tee|mv|cp|rm|truncate|touch|ln|chmod|install|dd|sed|perl)\s+([^;&|\n]*)")
+INLINE_WRITE = re.compile(r"write_text|write_bytes|\.write\(|json\.dump\(|\bopen\([^)]*['\"][wax]b?\+?['\"]|"
+                          r"\.open\(\s*['\"][wax]|\bunlink\b|os\.remove|os\.rename|os\.replace|\.rename\(|shutil\.|"
+                          r"writeFileSync|appendFileSync|fs\.write|\.truncate\(")
+# Code the command runs itself; a heredoc into `cat > file` only writes a script file (its target is checked as a redirect).
+INLINE_CODE = re.compile(r"\b(python3?|node|ruby|perl|php|deno|bun)\b(\s+-[A-Za-z]*\s)*\s*(-[ce]\b|-(\s|$)|<<)")
+STATE_NAME = re.compile(r"(^|/)(" + "|".join(re.escape(n) for n in sorted(STATE_NAMES)) + r")$|(^|/)requirements/[^/]+\.json$|"
+                        r"(^|/)ledger/executions\.jsonl$|(^|/)docs/app-knowledge\.(json|md)$")
+STATE_MENTION = re.compile(r"(^|[/\s'\"])(" + "|".join(re.escape(n) for n in sorted(STATE_NAMES)) + r")\b|"
+                           r"(^|[\s'\"/])(requirements/[^\s'\"]+\.json|ledger/executions\.jsonl|docs/app-knowledge\.(json|md))")
+
+
+def _names_state(token: str) -> bool:
+    return bool(STATE_NAME.search(token.strip("'\"")))
+
+
+def writes_state_file(command: str) -> bool:
+    """A shell command that writes a state file: a redirect into it, a file command (tee, mv, cp, rm, sed -i, ...) on it,
+    or inline code (python3 -c, node -e, a heredoc) with a write call that names one."""
+    bare = HARMLESS_REDIRECT.sub(" ", command)
+    if any(_names_state(m.group(1)) for m in REDIRECT_TARGET.finditer(bare)):
+        return True
+    for match in FILE_COMMAND.finditer(bare):
+        verb, args = match.group(1), match.group(2).split()
+        files = [a for a in args if not a.startswith("-")]
+        if verb in {"sed", "perl"} and not any(a == "-i" or a.startswith("-i") for a in args):
+            continue
+        if verb in {"cp", "ln", "install"}:
+            files = files[-1:]
+        if verb == "dd":
+            files = [a[3:] for a in args if a.startswith("of=")]
+        if any(_names_state(f) for f in files):
+            return True
+    return bool(INLINE_CODE.search(command) and INLINE_WRITE.search(command) and STATE_MENTION.search(command))
+
+
 def is_state_file(relpath: str | None) -> bool:
     if relpath is None:
         return False
@@ -302,11 +344,10 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
                 return deny(reason + " Use the harness script for it.")
         if EXTERNAL_HOSTS.search(command) and NETWORK_CALL.search(command):
             return deny("Jira, testomat.io and Postman are reached only through harness wrappers (brief section 4).")
+        if writes_state_file(command):
+            return deny("State files change only through python3 qa.py state, app knowledge through python3 qa.py "
+                        "knowledge (rule 61). Reading them is fine (Read, cat, jq, python3 -c with json.load).")
         if WRITE_HINT.search(command):
-            if any(re.search(rf"(^|[/\s'\"]){re.escape(name)}\b", command) for name in STATE_NAMES) or \
-                    re.search(r"(^|[\s'\"])(requirements/[^\s]+\.json|ledger/executions\.jsonl|docs/app-knowledge\.json)", command):
-                return deny("State files change only through python3 qa.py state, app knowledge through python3 qa.py "
-                            "knowledge (rule 61).")
             if ".claude/agents" in command:
                 return deny("Writing in .claude/agents/ needs consent and goes through the Write tool (rule 43).")
             if any(p.rstrip("/") in command for p in PROTECTED_PATHS):

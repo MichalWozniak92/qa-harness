@@ -18,7 +18,10 @@ The tester exported the frames from Figma by hand (no Dev seat: no exact sizes o
 state of the app. `scripts/ui_compare.py` cut the status bar and the home indicator, scaled both images to one width,
 made a side by side, an overlay and a diff map, and listed the regions with the largest pixel difference, each with a
 crop from both images and the dominant colours with CIEDE2000 (ΔE00). The pixel diff only points at places: font
-anti-aliasing and different data make noise, so a region is not a difference until you judge it.
+anti-aliasing and different data make noise, so a region is not a difference until you judge it. A frame is often
+only part of a screen (a card, a sheet); the order's **Placement** line says how it was laid over the shot: by the
+labels both show (reliable), or by pixel correlation with a score (below 0.5 probably the wrong place). Only the
+overlapping part is compared; the rows it names as outside were not.
 
 ## Goal
 
@@ -60,7 +63,10 @@ region or a shift of everything below it):
 - Status bar, home indicator, keyboard, system dialogs and anything the order says was cut.
 - No guessing of pixel sizes, fonts or tokens; no UX advice; no accessibility findings.
 - A pair whose app shot shows another state or screen than the frame is `not_comparable` with the reason in `note`;
-  do not list differences for it.
+  do not list differences for it. A frame that is part of the screen is not by itself another screen: when the
+  placement found it (shared labels, or the crops show the same element), judge it; elements of the frame that the
+  app lacks (a footer, a tab bar, another button) are differences, not a reason for `not_comparable`. The tester
+  decides a `not_comparable` pair from its side by side, so say in `note` what you saw in both images.
 
 ## Criteria
 

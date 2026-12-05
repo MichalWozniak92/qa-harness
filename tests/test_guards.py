@@ -110,6 +110,11 @@ def test_protected_files_and_skills_during_a_task(deployed, run_dir):
     ("echo '{}' > runs/task-QAT-1/r1/run.json", "rule 61"),
     ("sed -i '' 's/a/b/' runs/task-QAT-1/r1/plan.json", "rule 61"),
     ("python3 -c \"open('requirements/QAT-1.json','w')\"", "rule 61"),
+    ("python3 - <<'EOF'\nimport json\njson.dump({}, open('runs/task-QAT-1/r1/run.json', 'w'))\nEOF", "rule 61"),
+    ("cp /tmp/plan.json runs/task-QAT-1/r1/plan.json", "rule 61"),
+    ("mv runs/task-QAT-1/r1/run-results.json /tmp/x.json", "rule 61"),
+    ("jq . /tmp/x | tee ledger/executions.jsonl", "rule 61"),
+    ("cat /tmp/x >> docs/app-knowledge.md", "rule 61"),
     ("cp /tmp/x scripts/guards.py", "Protected"),
     ("npx check-tests@0.22.2 push", "gate 20"),
     ("python3 qa.py start QAT-1 --environment prod", "rule 8"),
@@ -135,6 +140,13 @@ def test_a_jira_link_as_plain_text_is_not_a_call_and_blocks_say_not_to_work_arou
     "python3 qa.py state merge runs/task-QAT-1/r1 results/exec-ios.json",
     "python3 scripts/secrets_exec.py e2e",
     "cat runs/task-QAT-1/r1/run.json",
+    # Build step 7 demo: reads of state files were refused as writes (any `>`, `python3 -c` or `open(` counted).
+    "R=runs/task-QAT-1/r1 && cat $R/run-results.json && ls -la $R 2>&1",
+    "python3 -c \"import json; p=json.load(open('runs/task-QAT-1/r1/plan.json')); print(len(p['cases']))\" 2>/dev/null",
+    "jq -S '.requirements' requirements/QAT-1.json > /tmp/reg.json && cmp /tmp/reg.json /tmp/prop.json",
+    "mkdir -p /tmp/s && cat > /tmp/s/check.py <<'EOF'\nimport json\nd = json.load(open('requirements/QAT-1.json'))\n"
+    "open('/tmp/s/out.json', 'w').write(json.dumps(d))\nEOF",
+    "cp runs/task-QAT-1/r1/plan.json /tmp/plan-copy.json",
     "git status",
     "python3 qa.py start QAT-1 --environment staging",
 ])

@@ -514,3 +514,21 @@ def test_only_the_automation_agent_writes_flows(deployed):
     review = {"file_path": str(deployed / "runs/task-QAT-1/r1/automation-review.md"), "content": "ok"}
     assert guards.check_automation("Write", review, deployed, str(deployed), "subagent:automation-reviewer") is None
     assert guards.check_automation("Write", flow, deployed, str(deployed), "subagent:automation-reviewer") is not None
+
+
+def test_a_design_review_proposal_is_checked_against_its_own_schema(deployed):
+    """Build step 7 demo: the post-write hook checked proposals/design-review-1.json against the generic proposal
+    envelope and refused a valid file."""
+    ROOT = deployed
+    run = deployed / "runs" / "task-QAT-1" / "r1"
+    good = run / "proposals" / "design-review-1.json"
+    good.parent.mkdir(parents=True)
+    good.write_text(json.dumps({"schema_version": 1, "order": "orders/figma-compare-1.md", "screens": [
+        {"pair": "L-de5100__checkout__empty__ios", "verdict": "matches", "differences": []}]}))
+    generic = run / "proposals" / "plan-1.json"
+    generic.write_text(good.read_text())
+    assert validate_written.validate(generic, ROOT)  # the generic envelope refuses it, as the hook did
+    assert validate_written.validate(good, ROOT) == []
+    good.write_text(json.dumps({"schema_version": 1, "order": "orders/figma-compare-1.md", "screens": [],
+                                "kind": "plan"}))
+    assert any("design-review-1.json" in p for p in validate_written.validate(good, ROOT))
