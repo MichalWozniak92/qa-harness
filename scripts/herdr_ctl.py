@@ -147,6 +147,9 @@ def web_env(run_dir: Path, root: Path, role: str) -> list[str]:
     stored = web.storage_state_path(root, sess["environment"])
     if stored.is_file():
         values["QA_WEB_STORAGE_STATE"] = str(stored)
+    cache = Path(root) / ".cache/web"
+    cache.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(cache / "exec-web-env.json", dict(values, QA_RUN_DIR=str(Path(run_dir).resolve())))
     return [part for key, value in values.items() for part in ("--env", f"{key}={value}")]
 
 

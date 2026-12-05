@@ -443,10 +443,16 @@ def test_web_pane_writes_only_its_run_folder_and_keeps_expected_values(web_run, 
 
 def test_web_pane_mcp_and_commands(web_run, web_root):
     write = "mcp__playwright-test__generator_write_test"
-    assert denied(pane(web_root, web_run, write, {"fileName": "a.spec.ts", "code": "test('x', () => {})"}), "qa-case")
-    assert denied(pane(web_root, web_run, write, {"fileName": "a.spec.ts", "code": spec_text("L-0eb001").replace("test(", "test.skip(")}),
+    name = str((web_run / "automation/playwright/tests/L-0eb001-fee.spec.ts").relative_to(web_root))
+    assert denied(pane(web_root, web_run, write, {"fileName": name, "code": "test('x', () => {})"}), "qa-case")
+    assert denied(pane(web_root, web_run, write, {"fileName": name, "code": spec_text("L-0eb001").replace("test(", "test.skip(")}),
                   "never uses fixme")
-    assert not denied(pane(web_root, web_run, write, {"fileName": "a.spec.ts", "code": spec_text("L-0eb001")}))
+    assert denied(pane(web_root, web_run, write, {"fileName": "automation/playwright/tests/a.spec.ts", "code": spec_text("L-0eb001")}),
+                  "nowhere else")
+    assert not denied(pane(web_root, web_run, write, {"fileName": name, "code": spec_text("L-0eb001")}))
+    for tool in ("browser_evaluate", "browser_storage_state", "browser_cookie_list", "browser_mouse_click_xy", "browser_route"):
+        assert denied(pane(web_root, web_run, f"mcp__playwright-test__{tool}", {}), "not one of the generator's")
+    assert not denied(pane(web_root, web_run, "mcp__playwright-test__browser_snapshot", {}))
     navigate = "mcp__playwright-test__browser_navigate"
     assert denied(pane(web_root, web_run, navigate, {"url": "https://www.example.com/"}), "rule 8")
     assert not denied(pane(web_root, web_run, navigate, {"url": "https://shop.example.test/cart"}))
@@ -476,6 +482,8 @@ def test_exec_web_pane_starts_with_the_playwright_mcp_server(web_run, web_root):
     env = herdr_ctl.web_env(web_run, web_root, "exec-web")
     assert f"QA_WEB_BASE_URL={BASE}" in env and not any("STORAGE_STATE" in e for e in env)
     assert herdr_ctl.web_env(web_run, web_root, "exec-ios") == []
+    saved = json.loads((web_root / ".cache/web/exec-web-env.json").read_text())
+    assert saved["QA_RUN_DIR"] == str(web_run.resolve()) and saved["QA_WEB_BASE_URL"] == BASE
     mcp = json.loads((REPO / "config/claude/mcp-playwright.json").read_text())["mcpServers"]["playwright-test"]
     assert mcp["args"][:1] == ["run-test-mcp-server"] and "automation/playwright/playwright.config.ts" in mcp["args"]
 
@@ -507,4 +515,7 @@ def test_the_skill_uses_tools_of_the_installed_playwright_agents():
         known |= set(re.findall(r"^\s*-\s*playwright-test/([a-z_]+)\s*$", path.read_text(), re.M))
     skill = (REPO / ".claude/skills/qa-exec-web/SKILL.md").read_text()
     named = set(re.findall(r"`((?:browser|generator|planner|test)_[a-z_]+)`", skill))
-    assert known and named and named <= known, named - known
+    allowed = named - {"browser_evaluate", "browser_run_code_unsafe"}  # named in the skill as refused
+    assert known and allowed and allowed <= known, allowed - known
+    assert allowed <= guards.PLAYWRIGHT_ALLOWED, allowed - guards.PLAYWRIGHT_ALLOWED
+    assert guards.PLAYWRIGHT_ALLOWED <= known | {"browser_navigate_back", "browser_close"}

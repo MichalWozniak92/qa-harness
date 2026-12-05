@@ -76,6 +76,15 @@ SUPERAGENT_ONLY = re.compile(r"^python3 qa\.py (proxy (rule (add|remove|cleanup)
 # expected value (rule 63 as refined on 2026-12-05); fixme, skip and only are never accepted.
 WEB_PANE_OPS = re.compile(r"^python3 qa\.py (web test|image prep|collect|knowledge|exec status)\b")
 PLAYWRIGHT_MCP = re.compile(r"^mcp__playwright-test__")
+# The playwright-test MCP server offers 92 tools (1.65.1); the pane uses the generator's and the healer's, without
+# arbitrary page code (browser_evaluate, browser_run_code_unsafe: document.cookie), single request bodies, cookies,
+# storage and storage state (rule 9), coordinates, routes outside the run's record and recordings (build step 7).
+PLAYWRIGHT_ALLOWED = {
+    "browser_click", "browser_drag", "browser_file_upload", "browser_handle_dialog", "browser_hover", "browser_navigate",
+    "browser_navigate_back", "browser_press_key", "browser_select_option", "browser_snapshot", "browser_type",
+    "browser_verify_element_visible", "browser_verify_list_visible", "browser_verify_text_visible", "browser_verify_value",
+    "browser_wait_for", "browser_close", "browser_console_messages", "browser_generate_locator", "browser_network_requests",
+    "generator_read_log", "generator_setup_page", "generator_write_test", "test_debug", "test_list", "test_run"}
 WEB_SKIP = re.compile(r"\btest\.(fixme|skip|only)\b|\bdescribe\.(skip|only|fixme)\b")
 SPEC_FILE = re.compile(r"\.spec\.ts$")
 # Proxyman MCP writes bypass the run's record of rules, tools and SSL domains (rule 14): qa.py proxy does them.
@@ -526,8 +535,17 @@ def check_web_design(tool: str, tool_input: dict, root: Path, cwd: str | None, r
                             "assertion_proposals of your result for the tester.")
         return None
     if PLAYWRIGHT_MCP.match(tool):
+        if tool.split("__")[-1] not in PLAYWRIGHT_ALLOWED:
+            return deny(f"{tool.split('__')[-1]} is not one of the generator's and healer's tools the web executor uses: no "
+                        "page code, cookies, storage, request bodies, coordinates or routes (rules 9 and 63; skill qa-exec-web).")
         if tool.endswith("generator_write_test"):
             code = tool_input.get("code", "") or ""
+            name = str(tool_input.get("fileName", "") or "")
+            target = Path(os.path.normpath(Path(name) if Path(name).is_absolute() else Path(root) / name))
+            tests = Path(run_dir).resolve() / "automation/playwright/tests" if run_dir else None
+            if tests is None or not target.is_relative_to(tests) or not name.endswith(".spec.ts"):
+                return deny("generator_write_test writes <run>/automation/playwright/tests/<case id>-<name>.spec.ts of the "
+                            "order's run (fileName from the harness root), nowhere else (brief section 9).")
             if WEB_SKIP.search(code):
                 return deny("A generated test never uses fixme, skip or only (rule 63).")
             if not re.search(r"^\s*//\s*qa-case:\s*L-[0-9a-f]{6,12}\b", code, re.M) or "./fixtures" not in code:

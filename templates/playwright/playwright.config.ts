@@ -4,7 +4,18 @@
 // file serves the tests a run writes in its folder and the project's suite: the session (storage state) is passed as a
 // path the role never reads (rule 9), the base URL comes from the profile's environments (rule 8).
 import { defineConfig, devices } from '@playwright/test';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
+// The exec-web pane's MCP server may start without the pane's variables (an MCP client passes only a few to a stdio
+// server): `python3 qa.py herdr start` also writes them to .cache/web/exec-web-env.json, and they fill only what is
+// missing, so the wrapper's own runs keep their values and the test workers inherit the rest.
+const paneFile = path.join(__dirname, '../../.cache/web/exec-web-env.json');
+if (!process.env.QA_WEB_TEST_DIR && !process.env.QA_RUN_DIR && fs.existsSync(paneFile)) {
+  for (const [key, value] of Object.entries(JSON.parse(fs.readFileSync(paneFile, 'utf8')) as Record<string, string>)) {
+    if (!process.env[key]) process.env[key] = value;
+  }
+}
 const env = process.env;
 const runTests = env.QA_RUN_DIR ? `${env.QA_RUN_DIR}/automation/playwright/tests` : undefined;
 
@@ -14,7 +25,9 @@ function viewport(value: string | undefined) {
 }
 
 export default defineConfig({
-  testDir: env.QA_WEB_TEST_DIR || runTests || './tests',
+  // Without the wrapper's variables (an MCP server started outside a run) nothing points at the project's tests:
+  // the generator's setup fails loudly instead of writing into automation/playwright/tests/.
+  testDir: env.QA_WEB_TEST_DIR || runTests || '../../.cache/playwright/no-run-folder',
   outputDir: env.QA_WEB_OUTPUT || '../../.cache/playwright/test-results',
   fullyParallel: false,
   workers: 1,

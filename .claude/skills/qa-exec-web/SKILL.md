@@ -79,7 +79,10 @@ expectation (rule 63).
 6. **Write the result after every case.** At the end, `browser_close` when the order's Cleanup says so.
 
 ## Exclusions
-No device commands, no `npx playwright` or other runner calls outside `python3 qa.py web test`, no edits outside the run
+Only the generator's and healer's tools listed above (plus `browser_navigate_back`, `browser_console_messages`,
+`browser_network_requests`, `test_run`, `test_list`, `test_debug`); the guard refuses page code (`browser_evaluate`,
+`browser_run_code_unsafe`), cookies, storage, single request bodies, coordinates and routes. No device commands, no
+`npx playwright` or other runner calls outside `python3 qa.py web test`, no edits outside the run
 folder, no change of an expected value, no skipped tests, no hosts outside the environment, no production (rule 8), no
 reading of `.local/`, no Jira or testomat.io, no message to the tester (prompts in the pane only).
 
