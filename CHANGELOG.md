@@ -4,6 +4,16 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.6.1 (2026-12-05, the pre-commit hook in deployments)
+
+- The pre-commit hook asks `python3 -m scripts.core_paths needs-tests` before the suite: in a deployment a commit that
+  stages no core file (run data, cases, ledger rows) skips the suite, a commit with a core file runs it; the template
+  runs it for every commit. The check reads git's index before the hook unsets git's variables, so a commit of named
+  paths (a temporary index) is judged by what it commits; a rename counts both paths; any failure of the check runs
+  the suite.
+- `qa.py upgrade` commits its merge with `--no-verify`: its checks have just run on the merged tree.
+- `doctor` names the hook's scope (core commits in a deployment, every commit in the template).
+
 ## 0.6.0 (2026-12-04, build step 6: the automation module)
 
 - Automation candidates (rule 31, `scripts/automation_candidates.py`, `python3 qa.py automation candidates|decide`): the

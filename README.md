@@ -295,6 +295,9 @@ hooks, settings and wrappers from edits by the session that runs inside it.
    `origin` at the template: a push would send client data there. Optionally disable pushes to the template:
    `git -C qa remote set-url --push template DISABLED-no-push`.
 2. `cd qa && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && git config core.hooksPath .githooks`.
+   In a deployment the pre-commit hook runs the fast suite only when a commit stages core files (paths of
+   `config/core-paths.txt`), so run data, cases and ledger rows commit at once while a core fix made here is tested;
+   `qa.py upgrade` commits without the hook because it has just run its own checks.
 3. Start Claude Code in `qa/` once and accept the workspace trust dialog (until then project allow rules and
    additional directories are ignored, also in `claude -p`).
 4. Run `/qa-init`. The first round confirms the client's AI and data policy; nothing from the application or the

@@ -1,14 +1,20 @@
 #!/bin/sh
-# Fast harness tests before every commit (brief section 14). Enable once: git config core.hooksPath .githooks
+# Fast harness tests before a commit (brief section 14). Enable once: git config core.hooksPath .githooks
 ROOT="$(git rev-parse --show-toplevel)"
 PY="$ROOT/.venv/bin/python"
 if [ ! -x "$PY" ]; then
   echo "pre-commit: .venv missing; run: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
   exit 1
 fi
+cd "$ROOT" || exit 1
+# In a deployment only a commit that stages core files runs the suite, so run data, cases and ledger rows commit at
+# once (0.6.1); the template runs it for every commit. This runs before the unset below: a commit of named paths
+# stages into a temporary index (GIT_INDEX_FILE). Any exit code other than 3 runs the suite.
+"$PY" -m scripts.core_paths needs-tests
+[ $? -eq 3 ] && exit 0
 # Tests run git in temporary repositories; variables set by git for this hook would point them at our index.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
 # Parallel with pytest-xdist when the venv has it (requirements-dev.txt; the suite takes about 2 minutes instead of 10).
 PARALLEL=""
 "$PY" -c "import xdist" 2>/dev/null && PARALLEL="-n auto"
-cd "$ROOT" && "$PY" -m pytest -q -m "not slow" --no-cov -p no:cacheprovider $PARALLEL
+"$PY" -m pytest -q -m "not slow" --no-cov -p no:cacheprovider $PARALLEL

@@ -161,5 +161,6 @@ def upgrade(root: Path = ROOT, allow_major: bool = False, checks: list[list[str]
         git(root, "merge", "--abort", check=False)
         git(root, "checkout", "HEAD", "--", profile_mod.PROJECT, check=False)  # a migration's edit; the tree was clean
         raise
-    git(root, "commit", "-q", "-m", f"chore: upgrade harness core {old_version} -> {new_version}")
+    # --no-verify: the checks above already ran on the merged tree; the pre-commit hook would run the suite again
+    git(root, "commit", "-q", "--no-verify", "-m", f"chore: upgrade harness core {old_version} -> {new_version}")
     return {"status": "upgraded", "from": old_version, "to": new_version, "changed": changed, "migrations": migrations}

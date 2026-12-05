@@ -233,7 +233,8 @@ def check_workspace(root: Path, home: Path = HOME) -> list:
 def check_git_hooks(root: Path) -> list:
     path = _git(root, "config", "--get", "core.hooksPath").strip()
     if path == ".githooks":
-        return [("OK", "git hooks", "pre-commit runs the fast harness tests")]
+        scope = "for commits that stage core files" if (root / "config/project.json").is_file() else "for every commit"
+        return [("OK", "git hooks", f"pre-commit runs the fast harness tests {scope}")]
     return [("WARN", "git hooks", "run: git config core.hooksPath .githooks")]
 
 

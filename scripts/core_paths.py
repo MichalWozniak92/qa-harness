@@ -129,3 +129,43 @@ def drift_message(found: dict, limit: int = 12) -> str:
     return (f"Core files differ from the template at {found['base'][:12]} (last qa.py upgrade): {shown}. "
             "Move these changes to the template (commit them here, git format-patch, git am in the template, then "
             "qa.py upgrade); a core change kept only in this deployment conflicts with the next upgrade.")
+
+
+# --- the pre-commit hook in a deployment (0.6.1) --------------------------------------------------
+
+SKIP_TESTS = 3  # exit code of `python -m scripts.core_paths needs-tests` when the hook may skip the suite
+
+
+def staged_core(root: Path = ROOT) -> list[str] | None:
+    """The staged core paths of a deployment's commit, or None when every commit runs the tests: in the template, or
+    when the staged paths cannot be read. The pre-commit hook calls it before it unsets git's variables, so a commit of
+    named paths (`git commit <path>`, which stages into a temporary index) is read as git will commit it."""
+    root = Path(root)
+    if not (root / "config/project.json").is_file():
+        return None
+    staged = _git(root, "diff", "--cached", "--name-only", "--no-renames")  # a rename lists both of its paths
+    if staged is None:
+        return None
+    try:
+        sections = load(root)
+    except (OSError, HarnessError):
+        return None
+    return [p for p in staged.splitlines() if p and classify(sections, p) in ("core", "both")]
+
+
+def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
+    """`python -m scripts.core_paths needs-tests`: exit 0 when the pre-commit hook runs the suite, 3 when a
+    deployment's commit stages no core file (run data, cases, ledger rows), so the suite is skipped."""
+    import sys
+    args = sys.argv[1:] if argv is None else argv
+    if args != ["needs-tests"]:
+        print("usage: python -m scripts.core_paths needs-tests", file=sys.stderr)
+        return 2
+    if staged_core(root) == []:
+        print("pre-commit: no core file staged, tests skipped")
+        return SKIP_TESTS
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
