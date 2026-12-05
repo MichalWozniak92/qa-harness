@@ -426,8 +426,11 @@ def check_automation(tool: str, tool_input: dict, root: Path, cwd: str | None, r
         relpath = rel(root, tool_input.get("file_path", "") or "", cwd)
         in_automation = bool(relpath) and relpath.startswith("automation/")
         if role == "pane:exec-auto":
-            if not (in_automation or (relpath and re.search(r"/results/exec-auto-[a-z]+-b\d+\.json$", "/" + relpath))):
-                return deny("The automation agent writes only under automation/ and its result file (brief section 4).")
+            own_result = bool(relpath) and bool(re.search(r"/results/exec-auto-[a-z]+-b\d+\.json$", "/" + relpath))
+            mocked_body = bool(relpath) and bool(re.match(r"runs/.+/payloads/mocked/[^/]+$", relpath))  # a mutation rule's body
+            if not (in_automation or own_result or mocked_body):
+                return deny("The automation agent writes only under automation/, its result file and mocked bodies in "
+                            "payloads/mocked/ of the run (brief section 4).")
         elif role.startswith("pane:") and in_automation:
             return deny("Executors never write automation; accepted candidates go to the automation agent (rule 31).")
         elif role == "subagent:automation-reviewer" and not (relpath and re.search(r"(^|/)automation-review[^/]*\.md$", relpath)):

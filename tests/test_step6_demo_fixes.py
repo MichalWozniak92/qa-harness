@@ -492,3 +492,25 @@ def test_an_emulator_needs_no_developer_options():
     result = devices.health("android", "emulator-5554", {}, emulator, repair=False)
     check = next(c for c in result["checks"] if c["name"] == "developer mode")
     assert check["status"] == "ok" and "emulator" in check["detail"]
+
+def test_the_automation_agent_may_write_a_mocked_body_of_its_run(deployed):
+    """First project, 2026-12-05: a narrowed mutation rule needs a body in payloads/mocked/ of the run; the guard
+    refused the automation agent's write and the superagent had to write the body."""
+    body = {"file_path": str(deployed / "runs/task-QAT-1/r1/payloads/mocked/filtered.json"), "content": "{}"}
+    assert guards.check_automation("Write", body, deployed, str(deployed), "pane:exec-auto") is None
+    other = {"file_path": str(deployed / "runs/task-QAT-1/r1/plan.json"), "content": "{}"}
+    assert guards.check_automation("Write", other, deployed, str(deployed), "pane:exec-auto") is not None
+    outside_runs = {"file_path": str(deployed / "docs/payloads/mocked/filtered.json"), "content": "{}"}
+    assert guards.check_automation("Write", outside_runs, deployed, str(deployed), "pane:exec-auto") is not None
+
+
+def test_only_the_automation_agent_writes_flows(deployed):
+    """The mocked-body change of 2026-12-05 nested the executors' rule inside the automation agent's branch: the agent
+    was refused its own flows and the executors were allowed to write them (rule 31)."""
+    flow = {"file_path": str(deployed / "automation/maestro/flows/search/no_results.yaml"), "content": "appId: x\n"}
+    assert guards.check_automation("Write", flow, deployed, str(deployed), "pane:exec-auto") is None
+    for executor in ("pane:exec-android", "pane:exec-ios"):
+        assert guards.check_automation("Write", flow, deployed, str(deployed), executor) is not None
+    review = {"file_path": str(deployed / "runs/task-QAT-1/r1/automation-review.md"), "content": "ok"}
+    assert guards.check_automation("Write", review, deployed, str(deployed), "subagent:automation-reviewer") is None
+    assert guards.check_automation("Write", flow, deployed, str(deployed), "subagent:automation-reviewer") is not None
