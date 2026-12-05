@@ -231,7 +231,7 @@ MAX_MESSAGE_CHARS = 4000
 # rule 54: a message carries facts and an instruction, never the conversation or a summary of it
 CONVERSATION = re.compile(r"\b(as (we|I) (discussed|agreed)|we discussed|our conversation|this conversation|the conversation|"
                           r"the chat|transcript|summary of (the|our)|earlier (in|today) (the|this) (chat|session))\b", re.I)
-SECRET = re.compile(r"(\bBearer\s+[A-Za-z0-9._-]{20,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|\b\d{6}\b(?=.*\bcode\b))", re.I)
+SECRET = re.compile(r"(\bBearer\s+[A-Za-z0-9._-]{20,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|(?<!L-)\b\d{6}\b(?=.*\bcode\b))", re.I)  # L-<6>: a case ID
 
 
 def check_message(run_dir: Path, rel: str, role: str, root: Path = ROOT) -> list[str]:

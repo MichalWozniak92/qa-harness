@@ -89,3 +89,14 @@ def test_a_message_is_a_short_order_without_the_conversation_or_secrets(pane, de
     with pytest.raises(HarnessError, match="orders/<role>-msg-<n>.md"):
         herdr_ctl.message(run_dir, "exec-ios", "notes.md", deployed, h, poll=0)
     assert fake.prompts == []
+
+
+def test_a_case_id_beside_the_word_code_is_no_one_time_code(pane, deployed):
+    """First project, 2026-12-05: 'L-123456 ... app code' was refused as a one-time code; six digits next to 'code'
+    still are."""
+    run_dir = pane[0]
+    set_profile(deployed, exec={"pane_messages": True})
+    rel = _write(run_dir, "exec-ios-msg-1.md", GOOD + "L-123456 fails in the app code; read its flow again.\n")
+    assert herdr_ctl.check_message(run_dir, rel, "exec-ios", deployed) == []
+    rel = _write(run_dir, "exec-ios-msg-2.md", GOOD + "Type 482913, the sign-in code from the mailbox.\n")
+    assert any("one-time code" in p for p in herdr_ctl.check_message(run_dir, rel, "exec-ios", deployed))
