@@ -203,6 +203,22 @@ def _run_passes(run_dir: Path | None) -> set[str]:
     return {s["id"] for s in read_json(Path(run_dir) / "run-results.json").get("scenarios", []) if s.get("status") == "PASS"}
 
 
+def _implemented_in_run(run_dir: Path | None) -> set[str]:
+    """Cases the run's own automation agent reported implemented (results/exec-auto-*.json). Their flows are already in
+    the index as `full`, but stay candidates of the run until gate 17 and the tester's commit; skipping them dropped the
+    tester's accepted decision on the next refresh, and `automation merge` then refused the case (step 6 demo, 2026-12-05)."""
+    if run_dir is None:
+        return set()
+    found: set[str] = set()
+    for path in sorted((Path(run_dir) / "results").glob("exec-auto-*.json")):
+        try:
+            data = read_json(path)
+        except (OSError, ValueError):
+            continue
+        found |= {c["id"] for c in data.get("cases") or [] if isinstance(c, dict) and c.get("status") == "implemented"}
+    return found
+
+
 def _current_commit(run_dir: Path | None, root: Path) -> str | None:
     if run_dir is not None and (Path(run_dir) / "build-provenance.json").is_file():
         for entry in (read_json(Path(run_dir) / "build-provenance.json").get("platforms") or {}).values():
@@ -239,11 +255,12 @@ def find(root: Path = ROOT, run_dir: Path | None = None, project: bool = False, 
     statuses = _ticket_statuses(root, {k for c in cases.values() for k in JIRA_KEY.findall(" ".join(c.get("labels") or []) + " "
                                                                                              + (c.get("basis") or ""))})
     commit = _current_commit(run_dir, root)
+    implemented_now = _implemented_in_run(run_dir)
     proposed, not_proposed = [], []
     for case_id in sorted(cases):
         case = dict(cases[case_id], id=case_id)
         entry = index.get(case_id) or {}
-        if entry.get("status") == "full":
+        if entry.get("status") == "full" and case_id not in implemented_now:
             continue
         digest = execution_ledger.steps_hash(case)
         has_pass = case_id in passes_now or any(r["case_id"] == case_id and r["verified"] and r["status"] == "PASS"

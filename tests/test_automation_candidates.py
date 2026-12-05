@@ -213,3 +213,22 @@ def test_cli_automation_and_ledger_commands(exec_run, deployed, monkeypatch, cap
         run("automation", "target", str(exec_run))
     set_profile(deployed, automation={"validation_runs": 2})
     assert subprocess is not None
+
+
+def test_a_flow_implemented_in_this_run_stays_a_candidate_until_the_commit(exec_run, deployed):
+    """Step 6 demo (2026-12-05): the agent's flow made the index `full`, the next refresh dropped the accepted candidate and
+    `automation merge` refused it ("is not an automation candidate of this run")."""
+    plan = state.load(exec_run, "plan.json", deployed)
+    case = next(c for c in plan["cases"] if c["id"] == "L-aaaa01")
+    case["automation_candidate"] = True
+    state.save(exec_run, "plan.json", plan, deployed)
+    assert automation_index.lookup(deployed, "L-aaaa01")["status"] == "full"
+    assert "L-aaaa01" not in {c["id"] for c in cand.find(deployed, exec_run)["proposed"]}  # automated before this run
+    write_json(exec_run / "results" / "exec-auto-android-b1.json",
+               {"cases": [{"id": "L-aaaa01", "status": "implemented"}, {"id": "L-aaaa02", "status": "returned"}]})
+    item = next(c for c in cand.find(deployed, exec_run)["proposed"] if c["id"] == "L-aaaa01")
+    assert item["current_automation"] == "full"
+    cand.refresh(exec_run, deployed)
+    cand.decide(exec_run, "L-aaaa01", "accepted", "Tester")
+    cand.refresh(exec_run, deployed)  # the index stays `full`: the decision survives
+    assert cand.mark(exec_run, "L-aaaa01", implemented="now")["decision"] == "accepted"
