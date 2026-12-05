@@ -187,6 +187,8 @@ def cmd_exec(args) -> int:
         batch = exec_queue.queue_cleanup(run_dir, args.platform, ROOT, args.note)
         _print(f"{batch['id']} {batch['executor']} cleanup {batch['status']} {batch['group']}: next python3 qa.py exec order "
                f"{args.run} {batch['id']}")
+    elif op == "charter":
+        _print(exec_queue.queue_charter(run_dir, args.charter, args.platform, ROOT))
     elif op == "finalize":
         result = exec_queue.finalize(run_dir, args.batch, args.subtype, args.reason, ROOT)
         _print({"result": f"{len(result['cleanup']['leftovers'])} leftovers" if result.get("kind") == "cleanup"
@@ -595,6 +597,8 @@ def register(sub) -> None:
     o.add_argument("--subtype", default="out_of_scope"); o.add_argument("--reason", required=True)
     o = ops.add_parser("cleanup", help="queue a cleanup-only batch for a platform whose last cleanup did not finish")
     o.add_argument("run"); o.add_argument("--platform", required=True, choices=["ios", "android", "web"]); o.add_argument("--note")
+    o = ops.add_parser("charter", help="queue an exploratory session of a plan charter (web, build step 7)")
+    o.add_argument("run"); o.add_argument("--charter", required=True); o.add_argument("--platform", default="web", choices=["web"])
     o = ops.add_parser("finalize"); o.add_argument("run"); o.add_argument("batch"); o.add_argument("--reason", required=True)
     o.add_argument("--subtype", default="batch_limit")
     o = ops.add_parser("quick-stop"); o.add_argument("run"); o.add_argument("batch")

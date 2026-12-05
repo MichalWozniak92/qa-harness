@@ -48,6 +48,7 @@ SESSION = "browser-session-web.json"
 MANAGED = ("playwright.config.ts", "tests/fixtures.ts")
 NODE_MIN = (22, 13)
 CASE_HEADER = re.compile(r"^\s*//\s*qa-case:\s*(L-[0-9a-f]{6,12})\b", re.M)
+CHARTER_HEADER = re.compile(r"^\s*//\s*qa-charter:\s*(CH-[0-9]+)\b", re.M)
 MUTATION = re.compile(r"^\s*//\s*qa-mutation:\s*(.+)$", re.M)
 MUTATION_NONE = re.compile(r"^\s*//\s*qa-mutation-none:\s*(.+)$", re.M)
 TIMEOUT = 900
@@ -393,6 +394,16 @@ def spec(run_dir: Path, batch_id: str, root: Path = ROOT) -> dict:
             "cases": batch["cases"]}
 
 
+def charter_setup(run_dir: Path, root: Path = ROOT) -> dict:
+    """The seed and the fixtures in the run's test folder for an exploratory session (no spec: the charter is the brief)."""
+    tests = run_tests_dir(run_dir)
+    tests.mkdir(parents=True, exist_ok=True, mode=0o700)
+    shutil.copyfile(Path(root) / TEMPLATES / "tests/fixtures.ts", tests / "fixtures.ts")
+    seed = Path(root) / PROJECT / "tests/seed.spec.ts"
+    shutil.copyfile(seed if seed.is_file() else Path(root) / TEMPLATES / "tests/seed.spec.ts", tests / "seed.spec.ts")
+    return {"spec": "(the charter in this order)", "seed": (tests / "seed.spec.ts").relative_to(Path(run_dir)).as_posix()}
+
+
 def _basis_text(case: dict) -> str:
     basis = case.get("basis")
     return ", ".join(map(str, basis)) if isinstance(basis, list) else str(basis)
@@ -471,17 +482,29 @@ def junit_outcome(path: Path) -> dict:
     return {"status": "PASS", "kind": None, "message": None, "properties": properties}
 
 
+def charter_test(run_dir: Path, charter_id: str, name: str) -> Path:
+    path = run_tests_dir(run_dir) / Path(name).name
+    if not path.is_file() or charter_id not in CHARTER_HEADER.findall(path.read_text(encoding="utf-8")):
+        raise HarnessError(f"{path.name} is not a test of {charter_id} in the run (first line // qa-charter: {charter_id})")
+    return path
+
+
 def run_test(run_dir: Path, case_id: str, root: Path = ROOT, label: str = "run", mutation: dict | None = None,
-             runner=subprocess.run, ledger: bool = True) -> dict:
-    """One Playwright run of the case's test; evidence under the run's evidence names (brief section 7)."""
+             runner=subprocess.run, ledger: bool = True, test_name: str | None = None) -> dict:
+    """One Playwright run of the case's test; evidence under the run's evidence names (brief section 7). A charter's
+    finding (`case_id` CH-<n> with `test_name`) runs its reproducing test the same way, without a ledger row."""
     from scripts import execution_ledger, maestro_run
     run_dir = Path(run_dir).resolve()
     sess = load_session(run_dir)
-    test = find_test(run_dir, case_id, root)
+    charter = bool(re.fullmatch(r"CH-[0-9]+", case_id))
+    test = charter_test(run_dir, case_id, test_name or "") if charter else find_test(run_dir, case_id, root)
     stamp = time.strftime("%H%M%S")
-    stem = evidence_names.stem(case_id, sess["run_id"], "web", f"{label}-{stamp}")
+    stem = (f"{case_id}-{sess['run_id']}-web-{label}-{stamp}" if charter
+            else evidence_names.stem(case_id, sess["run_id"], "web", f"{label}-{stamp}"))
+    ledger = ledger and not charter
     junit = run_dir / "junit" / f"{stem}.xml"
-    output = evidence_names.artifacts_dir(run_dir, case_id, "web") / f"playwright-{label}-{stamp}"
+    output = (run_dir / "artifacts" / case_id / "web" if charter else evidence_names.artifacts_dir(run_dir, case_id, "web")) \
+        / f"playwright-{label}-{stamp}"
     junit.parent.mkdir(parents=True, exist_ok=True)
     output.mkdir(parents=True, exist_ok=True)
     started = iso()
@@ -570,7 +593,7 @@ def collect(run_dir: Path, case_id: str, run_id: str, output: Path, start: str, 
     """collector-summary.json of a web case (gate 9: a FAIL from execution has one): runner artifacts, console errors
     and failed requests of the environment's hosts from the trace."""
     run_dir = Path(run_dir)
-    folder = evidence_names.artifacts_dir(run_dir, case_id, "web")
+    folder = output.parent
     sess = load_session(run_dir)
     lines_file = output / "trace-errors.txt"
     error_lines, texts = [], []
@@ -723,9 +746,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     o = sub.add_parser("smoke"); o.add_argument("run"); o.add_argument("--path", default="/")
     o = sub.add_parser("spec"); o.add_argument("run"); o.add_argument("--batch", required=True)
     for name in ("test", "validate", "probe"):
-        o = sub.add_parser(name); o.add_argument("run"); o.add_argument("--case", required=True)
+        o = sub.add_parser(name); o.add_argument("run"); o.add_argument("--case", required=name != "test")
         if name == "test":
-            o.add_argument("--label", default="run")
+            o.add_argument("--label", default="run"); o.add_argument("--charter"); o.add_argument("--test")
     o = sub.add_parser("promote"); o.add_argument("run"); o.add_argument("--case", required=True); o.add_argument("--by", required=True)
     args = parser.parse_args(argv)
     if args.op == "setup":
@@ -745,7 +768,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         elif args.op == "spec":
             out = spec(run_dir, args.batch, root)
         elif args.op == "test":
-            out = run_test(run_dir, args.case, root, args.label)
+            if bool(args.case) == bool(args.charter) or (args.charter and not args.test):
+                raise HarnessError("web test takes --case L-<id>, or --charter CH-<n> --test <file name> for a finding")
+            out = run_test(run_dir, args.case or args.charter, root, args.label, test_name=args.test)
         elif args.op == "validate":
             out = validate(run_dir, args.case, root)
         elif args.op == "probe":

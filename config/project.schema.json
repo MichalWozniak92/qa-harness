@@ -1468,6 +1468,23 @@
           "description": "CIEDE2000 above which a colour difference is reported (default 5)"
         }
       }
+    },
+    "figma_export_consent": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The Figma organization owner's written consent to programmatic access, required by figma_export: automated (Figma's acceptable use policy, brief section 10)",
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string",
+          "description": "Where the written consent is kept (a message link or document)"
+        }
+      }
     }
   }
 }

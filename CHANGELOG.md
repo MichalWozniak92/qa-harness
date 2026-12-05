@@ -53,7 +53,22 @@ needs the tester's consent (`--allow-major`).
   ... --design <screen>__<state>` and report `INCONCLUSIVE/design_review_pending` (a new canonical subtype); the
   Verifier's orders leave such rows to the design verdict. The Planner (`qa-test-design`), the executors
   (`qa-exec-mobile`) and the superagent (`qa-ticket`) carry the steps.
-- Profile: `web.version_path`, `web.viewport`, `web.locale`; `design.crop` per platform and `design.delta_e_limit`.
+- Frame library (decision 2026-12-05): the tester exports every frame of a page at once; `python3 qa.py figma library
+  import | list | match | pick` keeps them in `design-library/`, proposes frames by name for the requested screens and
+  states, takes the tester's confirmed choice into the run and records it in `docs/figma-map.json` for later tasks.
+- Automated export (`scripts/figma_export.py` and `.mjs`, `python3 qa.py figma login | export`): only with `figma_export:
+  automated` and `figma_export_consent` (the Figma organization owner's written consent); a persistent Chromium profile
+  in `.local/chromium/figma/`, Figma's Export dialog, a screenshot fallback marked less accurate; not yet checked on a
+  project.
+- Exploratory sessions on web: `python3 qa.py exec charter <run> --charter CH-<n>` queues a charter batch; the exec-web
+  pane decides the hypotheses with evidence and writes a run-only reproducing test per finding (`// qa-charter:`,
+  `python3 qa.py web test --charter`); the merge writes `exploration/` and `exploration.md`.
+- The exec-web pane may use 26 of the playwright-test MCP server's 92 tools (the generator's and the healer's, without
+  page code, cookies, storage, request bodies, coordinates and routes); `generator_write_test` writes only into the
+  run's tests; the pane's variables reach the MCP server through `.cache/web/exec-web-env.json` too. The scope question of
+  `qa-ticket` offers every enabled platform.
+- Profile: `web.version_path`, `web.viewport`, `web.locale`; `design.crop` per platform and `design.delta_e_limit`;
+  `figma_export_consent`.
   `doctor` checks the web module (Chromium build, managed project files, a web environment). Gate 12 names an open
   browser session. `config/capabilities.json` is at harness step 7 with a web execution capability.
 

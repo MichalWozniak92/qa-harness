@@ -433,7 +433,8 @@
     },
     "kind": {
       "enum": [
-        "cleanup"
+        "cleanup",
+        "charter"
       ],
       "description": "cleanup: a cleanup-only batch (no cases), decision 2026-12-02"
     },
@@ -598,6 +599,105 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      }
+    },
+    "charters": {
+      "type": "array",
+      "description": "Exploratory session results (kind charter, build step 7): each hypothesis decided with evidence, findings with a reproducing run-only test",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "hypotheses",
+          "findings"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^CH-[0-9]+$"
+          },
+          "minutes": {
+            "type": "number",
+            "minimum": 0
+          },
+          "notes": {
+            "type": "string"
+          },
+          "hypotheses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "text",
+                "result"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "result": {
+                  "enum": [
+                    "confirmed",
+                    "refuted",
+                    "not_checked"
+                  ]
+                },
+                "note": {
+                  "type": "string"
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[^/][^\\\\]*$"
+                  }
+                }
+              }
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "title",
+                "observed",
+                "evidence"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "observed": {
+                  "type": "string"
+                },
+                "expected_source": {
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                },
+                "test": {
+                  "type": "string"
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[^/][^\\\\]*$"
+                  }
+                }
+              }
+            }
           }
         }
       }

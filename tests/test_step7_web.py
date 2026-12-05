@@ -519,3 +519,66 @@ def test_the_skill_uses_tools_of_the_installed_playwright_agents():
     assert known and allowed and allowed <= known, allowed - known
     assert allowed <= guards.PLAYWRIGHT_ALLOWED, allowed - guards.PLAYWRIGHT_ALLOWED
     assert guards.PLAYWRIGHT_ALLOWED <= known | {"browser_navigate_back", "browser_close"}
+
+
+# --- exploratory sessions on web (charter batches) ------------------------------------------------
+
+def charter_plan(web_run, web_root):
+    """The accepted plan of web_run with one charter (plans are accepted once; the fixture's plan is reopened)."""
+    state.reopen_plan(web_run, "Tester", "add a charter")
+    payload = web_plan()
+    payload["charters"] = [{"id": "CH-1", "goal": "Explore the order summary with collection", "area": "checkout",
+                            "time_box_minutes": 20, "hypotheses": [{"text": "Collection fee shows Free", "source": "QAT-7-AC1"},
+                                                                   {"text": "The total excludes a collection fee", "source": "QAT-7-AC1"}]}]
+    write_json(web_run / "proposals/plan-2.json", {"schema_version": 1, "kind": "plan", "role": "planner", "created_at": iso(),
+                                                   "payload": payload, "summary": "plan with a charter"})
+    state.merge_proposal(web_run, web_run / "proposals/plan-2.json", web_root)
+    state.accept_plan(web_run, "Tester", web_root)
+
+
+def test_charter_batch_order_and_merge(web_run, web_root):
+    charter_plan(web_run, web_root)
+    with pytest.raises(HarnessError, match="not a charter"):
+        exec_queue.queue_charter(web_run, "CH-9", "web", web_root)
+    with pytest.raises(HarnessError, match="run on web"):
+        exec_queue.queue_charter(web_run, "CH-1", "android", web_root)
+    batch = exec_queue.queue_charter(web_run, "CH-1", "web", web_root)
+    with pytest.raises(HarnessError, match="already queued"):
+        exec_queue.queue_charter(web_run, "CH-1", "web", web_root)
+    assert batch["kind"] == "charter" and batch["cases"] == []
+    assert any(b.get("charter") == "CH-1" for b in exec_queue.build_queue(web_run, web_root))  # a rebuild keeps it
+    order = exec_queue.write_order(web_run, batch["id"], web_root)
+    text = (web_run / f"orders/exec-web-b{batch['number']}.md").read_text()
+    assert order["kind"] == "charter" and "CH-1: exploratory session" in text and "Collection fee shows Free" in text
+    assert (web_run / "automation/playwright/tests/seed.spec.ts").is_file()
+    test = write_run_test(web_run, "L-0eb001", spec_text("L-0eb001").replace("// qa-case: L-0eb001", "// qa-charter: CH-1"),
+                          name="CH-1-fee.spec.ts")
+    assert automation_lint.lint(web_root, [str(test)], runner=lambda argv, **k: done("[]"))["errors"][0]["rule"] == "web-tools"
+    run_id = state.load(web_run, "run.json", web_root)["run_id"]
+    finding = web.run_test(web_run, "CH-1", web_root, label="finding", runner=FakePlaywright(["assertion"]), test_name=test.name)
+    assert finding["status"] == "FAIL" and finding["junit"].startswith(f"junit/CH-1-{run_id}-web-finding")
+    assert not (web_run / "automation-runs.jsonl").exists()  # a finding's test is not an automation run
+    with pytest.raises(HarnessError, match="not a test of CH-1"):
+        web.run_test(web_run, "CH-1", web_root, runner=FakePlaywright(["pass"]), test_name="L-0eb001-other.spec.ts")
+    result = {"schema_version": 1, "run_id": run_id, "batch": batch["number"], "executor": "exec-web", "platform": "web",
+              "kind": "charter", "device": {"name": "chromium", "os_version": "macOS", "build": "staging"}, "cases": [],
+              "returned": [], "carry_over": [], "usage": {},
+              "charters": [{"id": "CH-1", "minutes": 18, "hypotheses": [
+                  {"text": "Collection fee shows Free", "result": "refuted", "evidence": [finding["junit"]]},
+                  {"text": "The total excludes a collection fee", "result": "not_checked", "note": "checkout needs an account"}],
+                  "findings": [{"title": "Collection fee shows £0.00", "observed": "The summary reads £0.00",
+                                "expected_source": "QAT-7-AC1", "severity": "medium", "test": test.name,
+                                "evidence": [finding["junit"], *finding["screenshots"]]}]}]}
+    write_json(web_run / f"results/exec-web-b{batch['number']}.json", result)
+    merged = state.merge_result(web_run, web_run / f"results/exec-web-b{batch['number']}.json", web_root)
+    assert merged["kind"] == "charter" and merged["findings"] == 1
+    assert "Collection fee shows £0.00" in (web_run / "exploration.md").read_text()
+    assert next(b for b in state.load(web_run, "run.json", web_root)["batches"] if b.get("charter"))["status"] == "done"
+    from scripts import maintenance
+    assert {w["test"].rsplit("/", 1)[1]: w["kind"] for w in maintenance.web_tests_of(web_run)}["CH-1-fee.spec.ts"] == "explore"
+
+
+def test_charter_header_passes_the_generator_guard(web_run, web_root):
+    name = str((web_run / "automation/playwright/tests/CH-1-x.spec.ts").relative_to(web_root))
+    code = spec_text("L-0eb001").replace("// qa-case: L-0eb001", "// qa-charter: CH-1")
+    assert not denied(pane(web_root, web_run, "mcp__playwright-test__generator_write_test", {"fileName": name, "code": code}))

@@ -476,6 +476,8 @@ def merge_result(run_dir: Path, result_path: Path, root: Path = ROOT) -> dict:
             raise HarnessError("Results merge only into a run with an accepted plan (gate 4)")
         if result.get("kind") == "cleanup":
             return _merge_cleanup(run_dir, run, source, result, root)
+        if result.get("kind") == "charter":
+            return _merge_charter(run_dir, run, source, result, root)
         cases = {c["id"]: c for c in plan["cases"]}
         results = load(run_dir, "run-results.json", root)
         index = {(s["id"], s["platform"]): s for s in results["scenarios"]}
@@ -596,6 +598,56 @@ def _merge_cleanup(run_dir: Path, run: dict, source: Path, result: dict, root: P
     save(run_dir, "run.json", run, root)
     return {"merged": 0, "kind": "cleanup", "restored": len(block["restored"]), "leftovers": block["leftovers"],
             "returned": [], "carry_over": result["carry_over"], "ledger_rows": 0, "downgraded_no_evidence": []}
+
+
+def _merge_charter(run_dir: Path, run: dict, source: Path, result: dict, root: Path) -> dict:
+    """An exploratory session (build step 7): the batch is done, no case status or ledger row; the session's hypotheses
+    and findings go to exploration/<charter>-<platform>.json and the view exploration.md. A finding is a defect draft
+    only after the tester reproduced it (rule 22). Called inside the state lock."""
+    rel = source.relative_to(run_dir).as_posix()
+    batch = next((b for b in run.get("batches", []) if b.get("result") == rel), None)
+    if batch is None or batch.get("kind") != "charter":
+        raise HarnessError("A charter result belongs to a charter batch (python3 qa.py exec charter)")
+    sessions = result.get("charters") or []
+    if [s["id"] for s in sessions] != [batch["charter"]]:
+        raise HarnessError(f"The result of {batch['id']} reports charter {batch['charter']} and only it")
+    missing = [e for s in sessions for item in s["hypotheses"] + s["findings"] for e in item.get("evidence") or []
+               if not (Path(run_dir) / e).exists()]
+    if missing:
+        raise HarnessError("Evidence files missing: " + ", ".join(missing[:5]))
+    folder = Path(run_dir) / "exploration"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for session in sessions:
+        write_json_atomic(folder / f"{session['id']}-{result['platform']}.json",
+                          dict(session, platform=result["platform"], batch=batch["id"], build=result["device"]["build"]))
+    _render_exploration(run_dir)
+    findings = sum(len(s["findings"]) for s in sessions)
+    note = f"charter {batch['charter']}: {findings} findings"
+    batch.update(status="done", finished_at=iso(), note=note)
+    _record_merge(run, source, "exploration.md", run_dir, note)
+    save(run_dir, "run.json", run, root)
+    return {"merged": 0, "kind": "charter", "charter": batch["charter"], "findings": findings,
+            "hypotheses": {h["result"]: sum(1 for s in sessions for x in s["hypotheses"] if x["result"] == h["result"])
+                           for s in sessions for h in s["hypotheses"]},
+            "returned": [], "carry_over": result["carry_over"], "ledger_rows": 0, "downgraded_no_evidence": []}
+
+
+def _render_exploration(run_dir: Path) -> None:
+    lines = ["# Exploration", "", "Exploratory sessions of the plan's charters (brief section 6). Findings are candidates: "
+             "the tester reproduces each before a defect draft (rule 22).", ""]
+    for path in sorted((Path(run_dir) / "exploration").glob("CH-*.json")):
+        data = read_json(path)
+        lines += [f"## {data['id']} on {data['platform']} ({data.get('minutes', '?')} min, build {data.get('build')})", ""]
+        lines += [f"- Hypothesis: {h['text']}: **{h['result']}**" + (f" ({h['note']})" if h.get("note") else "")
+                  + (f"; evidence {', '.join(h['evidence'])}" if h.get("evidence") else "") for h in data["hypotheses"]]
+        lines += [f"- Finding ({f.get('severity', 'unrated')}): {f['title']}: {f['observed']}"
+                  + (f"; expected from {f['expected_source']}" if f.get("expected_source") else "")
+                  + (f"; test `{f['test']}`" if f.get("test") else "") + f"; evidence {', '.join(f['evidence'])}"
+                  for f in data["findings"]] or ["- No finding."]
+        if data.get("notes"):
+            lines += [f"- Notes: {data['notes']}"]
+        lines.append("")
+    write_text_atomic(Path(run_dir) / "exploration.md", "\n".join(lines))
 
 
 # --- execution queue, panes and stop (build step 3) ----------------------------------------------

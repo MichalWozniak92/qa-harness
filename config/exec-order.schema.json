@@ -389,7 +389,8 @@
     },
     "kind": {
       "enum": [
-        "cleanup"
+        "cleanup",
+        "charter"
       ],
       "description": "cleanup: a cleanup-only order without cases (qa.py exec cleanup)"
     },
@@ -586,6 +587,10 @@
           "type": "string"
         }
       }
+    },
+    "charter": {
+      "type": "object",
+      "description": "The plan charter of an exploratory session (build step 7)"
     }
   },
   "allOf": [
@@ -611,9 +616,31 @@
         }
       },
       "else": {
-        "properties": {
-          "cases": {
-            "minItems": 1
+        "if": {
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "charter"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "charter"
+          ],
+          "properties": {
+            "cases": {
+              "maxItems": 0
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "cases": {
+              "minItems": 1
+            }
           }
         }
       }

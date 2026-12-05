@@ -39,7 +39,9 @@ For expected results only the requirements registry (rule 58).
 ## Scope
 1. **Scope (gate 13).** Read the ticket's type, labels and components with `python3 qa.py jira fetch` (after the run
    exists) or the database row (`python3 qa.py stats --sql "SELECT issue_type, labels, components FROM jira_issues WHERE key = '<KEY>'"`).
-   Propose platforms (labels and components crossed with enabled modules) and the plan level: lite, or full for
+   Propose platforms (every enabled platform module, ios, android, web and api, is an option in the question; recommend
+   from labels, components and the ticket text; an earlier closed run of the ticket does not limit the choice: a new
+   task run, not a retest, when the tester wants other platforms, a design comparison or an exploration) and the plan level: lite, or full for
    a retest after FAIL, flags, payments, data migrations, processing of personal data or user roles and access
    rights (an OS permission prompt such as notifications is not a reason for full). Ask one question with options
    and your recommendation, including the time box in agent execution minutes, and wait for the answer: no role
@@ -64,7 +66,13 @@ For expected results only the requirements registry (rule 58).
      (lowercase words joined by hyphens; platform ios, android, web or any) and put the printed list into your one
      question: the tester exports them as PNG into `design-inbox/` (a screenshot named `...__screenshot.png` when the
      owner disabled export). Then `python3 qa.py figma import <run>`; a frame that will not come gets `python3 qa.py figma
-     decline <run> --frame <name> --reason "<why>"`. Name `design/figma/` in the Requirements and Planner orders. No
+     decline <run> --frame <name> --reason "<why>"`. Frame library (no export per frame): when `design-library/` holds the
+     tester's export of whole pages (`python3 qa.py figma library import` after they drop the ZIP into `design-inbox/`),
+     request the frames without asking for an export, `python3 qa.py figma library match <run>` (a frame the project map
+     already ties to a library name comes first), show the proposed names in one question, then `python3 qa.py figma
+     library pick <run> --frame <screen>__<state>__<platform>=<library name> ...`. Automated export only with
+     `figma_export: automated` and the owner's consent in the profile: `python3 qa.py figma login` (the tester signs in)
+     and `python3 qa.py figma export <run>`. Name `design/figma/` in the Requirements and Planner orders. No
      Figma MCP or REST calls (View seat: a few a month); automated export only with `figma_export: automated` (not built
      until the Figma organization owner consents in writing).
    - Requirements: write `orders/requirements-1.md` (template in `references/order-template.md`; inputs include
@@ -206,7 +214,10 @@ For expected results only the requirements registry (rule 58).
      (`suite`, `generate`, `explore`). A merged result's `assertion_proposals` go to the tester as separate items: only
      the tester changes an expected value (`python3 qa.py automation approve-assertions <run> --case <id> --by <tester>`
      lets the pane's healer change it; otherwise the case keeps the case's words, rule 63). A web FAIL with
-     `failure.kind: assertion` gets a log triage request with its collector summary.
+     `failure.kind: assertion` gets a log triage request with its collector summary. Exploration on web (a plan
+     charter, or the tester asks for one): `python3 qa.py exec charter <run> --charter CH-<n>` queues it after the
+     groups and the drive runs it in the exec-web pane; its merge writes `exploration.md`; show the findings, each a
+     defect draft only after the tester reproduced it (rule 22).
    - Design comparison (module `design`, rule 41, gate 22): after the batches that captured the design cases
      (`INCONCLUSIVE/design_review_pending`), `python3 qa.py figma compare <run>`, then `python3 qa.py figma order <run>`
      and start the `figma-compare` subagent in the background with the order (images never enter your context);

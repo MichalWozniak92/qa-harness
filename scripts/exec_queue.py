@@ -97,7 +97,7 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
                                      _repeat_set(drop, run["platforms"]) & planned, root)
     run = _state().load(run_dir, "run.json", root)
     done = {k: v for k, v in results_index(run_dir, root).items() if k not in again or v.get("final")}
-    cleanups = [b for b in run.get("batches", []) if b.get("kind") == "cleanup" and b["status"] in {"pending", "ordered"}]
+    cleanups = [b for b in run.get("batches", []) if b.get("kind") in {"cleanup", "charter"} and b["status"] in {"pending", "ordered"}]
     # The queue rebuilds only front batches; API batches are written by write_api_order and are never rebuilt here
     # (dropping an ordered api-b<n> made the next API order reuse its number and overwrite it; decision 2026-12-03).
     queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"}
@@ -208,6 +208,29 @@ def queue_cleanup(run_dir: Path, platform: str, root: Path = ROOT, note: str | N
              "started_at": None, "finished_at": None, "attempts": 0}
     if note:
         batch["note"] = note
+    _state().set_batches(run_dir, batches + [batch], root)
+    return batch
+
+
+def queue_charter(run_dir: Path, charter_id: str, platform: str = "web", root: Path = ROOT) -> dict:
+    """An exploratory session of a plan charter as its own batch after every group (build step 7): on web the exec-web
+    pane explores with Playwright's tools and turns each finding into a run-only test as its evidence."""
+    run_dir = Path(run_dir)
+    run, plan = _plan_and_run(run_dir, root)
+    if platform != "web":
+        raise HarnessError("Charter batches run on web in core 0.7.0; on a phone the tester or a case covers the charter")
+    if platform not in run["platforms"]:
+        raise HarnessError(f"{platform} is not a platform of this run")
+    if not any(c["id"] == charter_id for c in plan.get("charters") or []):
+        raise HarnessError(f"{charter_id} is not a charter of the accepted plan")
+    batches = run.get("batches", [])
+    if any(b.get("charter") == charter_id and b["status"] in {"pending", "ordered", "running"} for b in batches):
+        raise HarnessError(f"{charter_id} is already queued")
+    number = 1 + max([b["number"] for b in batches if b["platform"] == platform] or [0])
+    group = 1 + max([_group_rank(b.get("group")) for b in batches if b.get("group")] or [0])
+    batch = {"id": f"{platform}-b{number}", "platform": platform, "number": number, "executor": f"exec-{platform}",
+             "kind": "charter", "charter": charter_id, "group": f"g{group}", "cases": [], "status": "pending", "order": None,
+             "result": None, "started_at": None, "finished_at": None, "attempts": 0}
     _state().set_batches(run_dir, batches + [batch], root)
     return batch
 
@@ -546,7 +569,8 @@ def write_web_order(run_dir: Path, batch: dict, run: dict, plan: dict, data: dic
                                  if n.get("platform") in (None, "web")]
     web_batches = [b for b in run["batches"] if b["platform"] == "web" and b["executor"] == "exec-web"]
     first = web_batches and web_batches[0]["id"] == batch["id"]
-    spec = web.spec(run_dir, batch["id"], root)
+    charter = next((c for c in plan.get("charters") or [] if c["id"] == batch.get("charter")), None)
+    spec = web.spec(run_dir, batch["id"], root) if not charter else web.charter_setup(run_dir, root)
     order = {
         "schema_version": 1, "run_id": run["run_id"], "batch_id": batch["id"], "batch": batch["number"],
         "executor": batch["executor"], "platform": "web", "device_session": web.SESSION, "result_path": result_name(batch),
@@ -561,6 +585,8 @@ def write_web_order(run_dir: Path, batch: dict, run: dict, plan: dict, data: dic
                     "name": session["browser"]["name"], "version": session["browser"].get("version"),
                     "viewport": session["viewport"], "stored_session": session["storage_state"]["present"],
                     "spec": spec["spec"], "seed": spec["seed"]}}
+    if charter:
+        order.update(kind="charter", charter=charter)
     from scripts import app_knowledge
     areas = app_knowledge.areas_for_suites(sorted({cases_by_id[c["id"]].get("suite", "") for c in cases}), root)
     knowledge = app_knowledge.entries_for(root, areas, "web", app_knowledge.ORDER_LIMIT)
@@ -599,6 +625,13 @@ def render_web_order(order: dict) -> str:
                if order.get("app_knowledge") else []),
              "", "## Batch", ""]
     lines += [f"- Note from the superagent: {note}" for note in order.get("notes") or []] + ([""] if order.get("notes") else [])
+    charter = order.get("charter")
+    if charter:
+        lines += [f"### {charter['id']}: exploratory session (skill section Charter)", "",
+                  f"- Goal: {charter['goal']}", f"- Area: {charter['area']}", f"- Time box: {charter['time_box_minutes']} minutes",
+                  *([f"- Data: {charter['data']}"] if charter.get("data") else []),
+                  "- Hypotheses (decide each: confirmed, refuted or not_checked, with evidence):",
+                  *[f"  {n}. {h['text']} (source: {h['source']})" for n, h in enumerate(charter["hypotheses"], 1)], ""]
     modes = {"suite": "run the project's test", "generate": "generate the test from the case (stable feature)",
              "explore": "explore with the MCP tools, then write a run-only test as evidence (requirements not accepted)"}
     for case in order["cases"]:
@@ -626,7 +659,11 @@ def render_web_order(order: dict) -> str:
               f"- Tests: `automation/playwright/tests/<name>.spec.ts` in the run, first line `// qa-case: <id>`; evidence from "
               f"`python3 qa.py web test {run} --case <id>` (JUnit, screenshots, accessibility snapshot, trace, collector "
               "summary under `artifacts/<case>/web/`).",
-              f"- `assertion_proposals[]` and `knowledge[]` in the result as the skill says (at most {RESULT_KNOWLEDGE} facts).", ""]
+              f"- `assertion_proposals[]` and `knowledge[]` in the result as the skill says (at most {RESULT_KNOWLEDGE} facts).",
+              *([f"- `kind: charter`, empty `cases`, and `charters[]` with {charter['id']}: every hypothesis with its result, "
+                 "note and evidence; every finding with title, observed, the source of the expectation, severity, its "
+                 f"reproducing test (`// qa-charter: {charter['id']}`) and the evidence of `python3 qa.py web test {run} "
+                 f"--charter {charter['id']} --test <file name>`."] if charter else []), ""]
     lines += ["## Permissions", "", WEB_PERMISSIONS, ""]
     limits = order["limits"]
     lines += ["## Limits", "",

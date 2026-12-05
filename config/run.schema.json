@@ -704,9 +704,14 @@
           },
           "kind": {
             "enum": [
-              "cleanup"
+              "cleanup",
+              "charter"
             ],
-            "description": "cleanup: a cleanup-only batch without cases (qa.py exec cleanup, decision 2026-12-02)"
+            "description": "cleanup: a cleanup-only batch without cases (qa.py exec cleanup, decision 2026-12-02); charter: an exploratory session of a plan charter on web (qa.py exec charter, build step 7)"
+          },
+          "charter": {
+            "type": "string",
+            "pattern": "^CH-[0-9]+$"
           }
         }
       }

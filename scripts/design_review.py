@@ -445,8 +445,11 @@ def verdict(run_dir: Path, by: str, root: Path = ROOT) -> dict:
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     from scripts import run_folder
     argv = list(sys_argv() if argv is None else argv)
-    if argv[:1] and argv[0] in {"request", "import", "decline", "map"}:
+    if argv[:1] and argv[0] in {"request", "import", "decline", "map", "library"}:
         return figma_import.main(argv, root)
+    if argv[:1] and argv[0] in {"login", "export"}:
+        from scripts import figma_export
+        return figma_export.main(argv, root)
     parser = argparse.ArgumentParser(prog="qa.py figma", description="Figma frames and the UI comparison of a run "
                                      "(request | import | decline | map | compare | order | review | decide | verdict | gate)")
     sub = parser.add_subparsers(dest="op", required=True)
@@ -458,8 +461,10 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     o.add_argument("--note")
     o = sub.add_parser("verdict"); o.add_argument("run"); o.add_argument("--by", required=True)
     o = sub.add_parser("gate"); o.add_argument("run")
-    for name in ("request", "import", "decline", "map"):
+    for name in ("request", "import", "decline", "map", "library"):
         sub.add_parser(name, help="see scripts/figma_import.py")
+    for name in ("login", "export"):
+        sub.add_parser(name, help="see scripts/figma_export.py (figma_export: automated only)")
     args = parser.parse_args(argv)
     run_dir = run_folder.resolve_run(root, args.run)
     if args.op == "compare":

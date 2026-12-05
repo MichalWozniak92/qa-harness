@@ -134,12 +134,23 @@ flowchart TB
   matchers' literals), and `test.fixme`/`skip` are never accepted. Tests of `generate` cases reach
   `automation/playwright/` only through the change list, gate 17 (ESLint, tsc, own checks, three green runs, a
   mutation probe through a Playwright route, assertion values from the case, the reviewer) and `qa.py web promote`.
+  An exploratory session of a plan charter runs on web as its own batch (`qa.py exec charter <run> --charter CH-<n>`):
+  the pane decides every hypothesis with evidence and turns each finding into a run-only reproducing test
+  (`// qa-charter:`); the merge writes `exploration.md`. The pane may use only the generator's and the healer's MCP tools
+  (no page code, cookies, storage, request bodies, coordinates or routes).
   A navigation guard in the fixtures blocks hosts outside the environment (rule 8); a sign-in is done by you in a
   Chromium window with a persistent profile in `.local/` (`qa.py web login`), and the wrapper passes the stored session
   to Playwright (rule 9).
 - **Design comparison** (module `design`, build step 7, rule 41): you export the frames the superagent lists from
   Figma as PNG into `design-inbox/` (no Dev seat: no MCP or REST calls); `qa.py figma import` moves them into the run
-  with hash and date and grows `docs/figma-map.json`. The Planner adds a comparison case per screen and state
+  with hash and date and grows `docs/figma-map.json`. Instead of one export per frame you can export every frame of a
+  page at once (select all, "Export N layers": a ZIP named like the layers) into `design-inbox/`; `qa.py figma library
+  import` keeps them in `design-library/`, `qa.py figma library match <run>` proposes library frames for the screens and
+  states in scope by their names, and after your confirmation `qa.py figma library pick` takes them; the mapping stays in
+  `docs/figma-map.json`, so a later task reuses it. With `figma_export: automated` and the Figma organization owner's
+  written consent in `figma_export_consent`, `qa.py figma login` (you sign in in a Chromium window) and `qa.py figma
+  export <run>` export the requested frames through Figma's own Export dialog (a frame the dialog cannot export is
+  captured as a less accurate screenshot). The Planner adds a comparison case per screen and state
   (`design_frames`); the executor captures the same state (`device shot --design`); `scripts/ui_compare.swift` (macOS
   ImageIO and CoreGraphics, no install) cuts the status bar and home indicator, scales both to one width and writes a
   side by side, an overlay, a diff map (pixelmatch's anti-aliasing rule) and the regions with the largest difference,
@@ -183,7 +194,8 @@ flowchart TB
 | `scripts/` | Deterministic scripts (standard library only): Jira sync and fetch, enrichment, validators, test design, test data, ingest, renderer, evals. |
 | `package.json`, `package-lock.json`, `eslint.config.mjs` | Pinned Node tools of the web module (Playwright, ESLint, typescript-eslint, eslint-plugin-playwright, TypeScript) and the ESLint config of gate 17; `node_modules/` is ignored. |
 | `templates/playwright/` | The Playwright configuration and fixtures (navigation guard, mutation route, accessibility snapshot; harness-managed copies in the project) and the seed `qa.py web setup` writes into `automation/playwright/`. |
-| `design-inbox/` (ignored) | Where you put the PNG frames exported from Figma, named `<screen>__<state>__<platform>.png`. |
+| `design-inbox/` (ignored) | Where you put the PNG frames exported from Figma, named `<screen>__<state>__<platform>.png`, or a ZIP of a whole page's frames for the library. |
+| `design-library/` (ignored) | The frame library from bulk exports: the PNG files and `index.json` (Figma layer names, hashes, sizes). |
 | `prompts/`, `templates/`, `evals/rubrics/`, `evals/critic/` | Model prompts for print jobs, the business test plan template, judge rubrics, the critic eval's synthetic Verifier order with planted false evidence. |
 | `docs/harness/decision-log.md` | Template decisions and build checks; `docs/decision-log.md` holds the project's own decisions. |
 | `docs/` (project) | Profile, process map, data rules, roles matrix, code map, capabilities, `source/` (ingested materials), `test-plan/`, `app-knowledge.json` and its view `app-knowledge.md` (facts about using the app you accepted, per area; only `qa.py knowledge` writes them). |
@@ -622,7 +634,7 @@ or Postman.
 | `provenance_sources` | CI or distribution sources for the installed build's commit (GitHub Actions through `gh`); without them you state it. |
 | `artifact_keep_on_pass` | `critical` (default), `none` or `all`: which artifacts stay after a validated PASS. |
 | `run_budget`, `scenario_limit`, `batch_limits`, `context_threshold_pct`, `context_threshold_tokens` | Task limits (rules 44, 56, 65); a pane batch ends at 60% of the window or 150,000 tokens, whichever comes first. `run_budget` is the lite budget (a full run gets 1.5x): tokens count input, cache writes and output (cache reads only through the list-price cost), minutes count the time the run's sessions worked. |
-| `figma_export`, `figma_links`, `miro_links`, `lucid_links` | Design and board sources (`figma_export: manual` by default; `automated` is not built until the Figma organization owner consents in writing). |
+| `figma_export`, `figma_export_consent`, `figma_links`, `miro_links`, `lucid_links` | Design and board sources (`figma_export: manual` by default; `automated` needs `figma_export_consent` with `by`, `date` and `reference` of the Figma organization owner's written consent). |
 | `web` | Module web: `base_urls` per environment, `allowed_hosts` (other hosts the app may open; anything else is blocked by the navigation guard), `browsers` (`chromium`), `viewport` (`1440x900`), `locale` (`en-GB`), `version_path` (a version endpoint the browser session records as the deployed version). |
 | `design` | Module design: `crop` per platform (`top_pct`, `bottom_pct` of each image's height; defaults iOS 0.059/0.04, Android 0.035/0.035, web 0/0) and `delta_e_limit` (CIEDE2000 above which a colour difference counts, 5). |
 | `retention_days`, `allowed_remote_pattern`, `artifact_language`, `daily_language`, `eval_k` | Retention, remote check, artifact language (Jira comments, defect drafts, reports), the daily summary's language (null: the artifact language), eval repetitions. |
@@ -747,6 +759,9 @@ flowchart LR
   project's `automation/playwright/playwright.config.ts` is absent; `doctor` names both.
 - **A web test fails with `qa-blocked-navigation`.** The page went to a host outside the environment: add a legitimate
   host (identity provider, payment page) to `web.allowed_hosts`; production hosts never belong there.
+- **`figma export` saved screenshots instead of exports.** Figma's interface changed or the file's owner disabled
+  export for viewers: the selectors live in one place (`SELECTORS` in `scripts/figma_export.mjs`); the screenshots are
+  marked less accurate and the comparison still runs.
 - **`figma import` skipped a file.** The name must be `<screen>__<state>__<platform>.png` in lowercase words joined by
   hyphens; the reason is printed and the file stays in `design-inbox/`.
 - **A pane is `blocked`.** It waits for you (login, MFA, permission, workspace trust at the first start, a locked

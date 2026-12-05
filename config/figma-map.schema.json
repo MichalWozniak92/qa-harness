@@ -63,6 +63,13 @@
               "export",
               "screenshot"
             ]
+          },
+          "library_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The frame's name in design-library/ (the tester's bulk export) the tester confirmed"
           }
         }
       }

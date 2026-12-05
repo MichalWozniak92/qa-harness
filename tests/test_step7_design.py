@@ -252,3 +252,100 @@ def test_qa_figma_command_line(design_run, deployed, tmp_path, capsys):
     assert design_review.main(["decline", str(design_run), "--frame", "checkout__empty-cart__ios", "--reason", "blocked"],
                               deployed) == 0
     assert design_review.main(["gate", str(design_run)], deployed) == 0
+
+
+# --- frame library (bulk export) and the automated export (decision 2026-12-05) -------------------
+
+def figma_zip(path: Path, names: list[str]) -> Path:
+    import io
+    import zipfile
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in names:
+            png_file = path.parent / "tmp.png"
+            png(png_file, 6, 12)
+            archive.writestr(name, png_file.read_bytes())
+            png_file.unlink()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(buffer.getvalue())
+    return path
+
+
+def test_library_import_match_pick_and_reuse(design_run, deployed, tmp_path):
+    inbox = deployed / figma_import.INBOX
+    figma_zip(inbox / "Shop.zip", ["Checkout/Empty cart - iOS.png", "Checkout/Full cart.png", "Home/Hero.png", "notes.txt"])
+    out = figma_import.library_import(deployed)
+    assert out["added"] == 3 and out["frames"] == 3 and not (inbox / "Shop.zip").exists()
+    assert figma_import.library_list(deployed, "checkout") == ["Checkout / Empty cart - iOS", "Checkout / Full cart"]
+    figma_zip(inbox / "Again.zip", ["Checkout/Full cart.png"])
+    assert figma_import.library_import(deployed)["skipped"][0]["reason"] == "unchanged since the last export"
+    figma_import.request(design_run, ["checkout__empty-cart__ios", "home__hero__any"], None, deployed)
+    matches = {m["frame"]: m for m in figma_import.library_match(design_run, deployed)}
+    assert matches["checkout__empty-cart__ios"]["candidates"][0]["name"] == "Checkout / Empty cart - iOS"
+    assert matches["home__hero__any"]["candidates"][0]["name"] == "Home / Hero"
+    picked = figma_import.library_pick(design_run, ["checkout__empty-cart__ios=Checkout / Empty cart - iOS"], deployed)
+    assert picked["waiting"] == ["home__hero__any"] and (design_run / "design/figma/checkout__empty-cart__ios.png").is_file()
+    record = next(f for f in figma_import.load_frames(design_run)["frames"] if f["name"] == "checkout__empty-cart__ios")
+    assert record["source"] == {"library": "Checkout / Empty cart - iOS"}
+    mapped = json.loads((deployed / "docs/figma-map.json").read_text())["frames"][0]
+    assert mapped["library_name"] == "Checkout / Empty cart - iOS"
+    with pytest.raises(HarnessError, match="not in the frame library"):
+        figma_import.library_pick(design_run, ["home__hero__any=Nope"], deployed)
+    other = run_folder.create_run(deployed, "QAT-322", platforms=["ios"])  # a later task reuses the mapping
+    figma_import.request(other, ["checkout__empty-cart__ios"], None, deployed)
+    again = figma_import.library_match(other, deployed)[0]
+    assert again["mapped"] == "Checkout / Empty cart - iOS" and again["candidates"][0]["score"] == 2.0
+
+
+def test_library_match_needs_a_library(design_run, deployed):
+    figma_import.request(design_run, ["checkout__empty-cart__ios"], None, deployed)
+    with pytest.raises(HarnessError, match="library is empty"):
+        figma_import.library_match(design_run, deployed)
+
+
+def test_library_command_line(design_run, deployed, capsys):
+    figma_zip(deployed / figma_import.INBOX / "a.zip", ["Checkout/Empty cart.png"])
+    assert design_review.main(["library", "import"], deployed) == 0
+    assert design_review.main(["library", "list", "--grep", "empty"], deployed) == 0
+    assert "Checkout / Empty cart" in capsys.readouterr().out
+    with pytest.raises(HarnessError, match="needs the run"):
+        figma_import.main(["library", "match"], deployed)
+
+
+def test_automated_export_needs_the_flag_and_the_owners_consent(design_run, deployed):
+    from conftest import set_profile
+    from scripts import figma_export
+    with pytest.raises(HarnessError, match="not 'automated'"):
+        figma_export.export(design_run, deployed)
+    set_profile(deployed, figma_export="automated")
+    with pytest.raises(HarnessError, match="owner's written consent"):
+        figma_export.login(deployed)
+    set_profile(deployed, figma_export_consent={"by": "Org owner", "date": "2026-12-06", "reference": "mail link"})
+    with pytest.raises(HarnessError, match="No Figma session"):
+        figma_export.export(design_run, deployed)
+    (deployed / figma_export.PROFILE_DIR).mkdir(parents=True)
+    with pytest.raises(HarnessError, match="No requested frame with a link"):
+        figma_export.export(design_run, deployed)
+    figma_import.request(design_run, [f"checkout__empty-cart__ios={LINK}", f"checkout__full__ios={LINK}"], 3, deployed)
+    seen = {}
+
+    def runner(argv, **kwargs):
+        config = json.loads(Path(argv[-1]).read_text())
+        seen.update(config)
+        png(Path(config["inbox"]) / "checkout__empty-cart__ios.png")
+        png(Path(config["inbox"]) / "checkout__full__ios__screenshot.png")
+        frames = [{"name": "checkout__empty-cart__ios", "accuracy": "export"},
+                  {"name": "checkout__full__ios", "accuracy": "screenshot", "reason": "dialog not found"}]
+        return type("P", (), {"returncode": 0, "stdout": json.dumps({"command": "export", "frames": frames}), "stderr": ""})()
+
+    out = figma_export.export(design_run, deployed, runner)
+    assert [f["name"] for f in seen["frames"]] == ["checkout__empty-cart__ios", "checkout__full__ios"]
+    assert sorted(out["imported"]) == ["checkout__empty-cart__ios", "checkout__full__ios"] and out["waiting"] == []
+    accuracy = {f["name"]: f["accuracy"] for f in figma_import.load_frames(design_run)["frames"]}
+    assert accuracy == {"checkout__empty-cart__ios": "export", "checkout__full__ios": "screenshot"}
+    login_runner = lambda argv, **k: type("P", (), {"returncode": 0, "stdout": '{"command": "login"}', "stderr": ""})()
+    assert "signed in" in figma_export.login(deployed, login_runner)["figma"]
+    figma_import.request(design_run, [f"checkout__error__ios={LINK}"], 3, deployed)
+    failing = lambda argv, **k: type("P", (), {"returncode": 1, "stdout": '{"error": "no canvas"}', "stderr": ""})()
+    with pytest.raises(HarnessError, match="no canvas"):
+        figma_export.export(design_run, deployed, failing)

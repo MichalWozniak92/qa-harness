@@ -13,6 +13,12 @@ the rest (decisions 2026-11-27 and 2026-12-05).
   screenshot of the frame taken because the file's owner disabled export: it is marked less accurate.
 - `decline` records why a requested frame will not come (no frame, export blocked and no screenshot), so gate 22 sees a
   reason instead of a missing comparison.
+- `library import | list | match | pick` (decision 2026-12-05): the tester exports every frame of a page at once
+  (select all, "Export N layers": a ZIP of PNG files named like the layers) into the inbox; `library import` keeps them
+  in `design-library/` (ignored: client designs) with an index; `match` proposes library frames for each requested
+  screen and state by the words of their names (a frame the project map already ties to a library name comes first);
+  after the tester's confirmation `pick` copies the frame into the run under the harness's name and records the library
+  name in `docs/figma-map.json`, so later tasks reuse the mapping and a new export is needed only when the design changes.
 """
 from __future__ import annotations
 
@@ -22,6 +28,7 @@ import json
 import re
 import shutil
 import struct
+import zipfile
 from pathlib import Path
 
 from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
@@ -30,6 +37,7 @@ PLATFORMS = ("ios", "android", "web", "any")
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 FRAME = re.compile(rf"^(?P<screen>{SLUG})__(?P<state>{SLUG})__(?P<platform>{'|'.join(PLATFORMS)})$")
 INBOX = "design-inbox"
+LIBRARY = "design-library"
 MAP = "docs/figma-map.json"
 FIGMA_LINK = re.compile(r"^https://(www\.)?figma\.com/(design|file|proto)/[A-Za-z0-9]+/[^?\s]*\?(.*&)?node-id=[0-9]+[-:][0-9]+")
 
@@ -208,6 +216,141 @@ def frame_for(run_dir: Path, screen: str, state: str, platform: str) -> dict | N
     return frames.get(f"{screen}__{state}__{platform}") or frames.get(f"{screen}__{state}__any")
 
 
+# --- frame library (bulk export) -------------------------------------------------------------------
+
+def load_library(root: Path = ROOT) -> dict:
+    path = Path(root) / LIBRARY / "index.json"
+    return read_json(path) if path.is_file() else {"schema_version": 1, "frames": []}
+
+
+def _layer_name(name: str) -> str:
+    """Figma names an exported layer by its path; keep it readable: `Checkout / Summary - Collection`."""
+    return re.sub(r"\s+", " ", Path(name).with_suffix("").as_posix().replace("/", " / ")).strip()
+
+
+def library_import(root: Path = ROOT, source: Path | None = None) -> dict:
+    """ZIP files and PNG files with Figma's own names from the inbox (or `source`) into the library."""
+    root = Path(root)
+    inbox = Path(source) if source else root / INBOX
+    stamp = iso().replace(":", "").replace("-", "")[:15]
+    target = root / LIBRARY / stamp
+    index = load_library(root)
+    added, skipped = [], []
+    items: list[tuple[str, bytes]] = []
+    paths = [inbox] if inbox.is_file() else sorted(inbox.glob("*")) if inbox.is_dir() else []
+    for path in paths:
+        if path.suffix.lower() == ".zip":
+            with zipfile.ZipFile(path) as archive:
+                for info in archive.infolist():
+                    if not info.is_dir() and info.filename.lower().endswith(".png") and not info.filename.startswith("__MACOSX"):
+                        items.append((info.filename, archive.read(info)))
+            path.unlink()
+        elif path.suffix.lower() == ".png" and not FRAME.match(path.stem.removesuffix("__screenshot")):
+            items.append((path.name, path.read_bytes()))
+            path.unlink()
+    for name, data in items:
+        if data[:8] != b"\x89PNG\r\n\x1a\n":
+            skipped.append({"file": name, "reason": "not a PNG file"})
+            continue
+        layer = _layer_name(name)
+        digest = hashlib.sha256(data).hexdigest()
+        current = next((f for f in index["frames"] if f["name"] == layer), None)
+        if current and current["sha256"] == digest:
+            skipped.append({"file": name, "reason": "unchanged since the last export"})
+            continue
+        file = target / f"{len(added) + 1:03d}.png"
+        file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        file.write_bytes(data)
+        file.chmod(0o600)
+        width, height = struct.unpack(">II", data[16:24])
+        record = {"name": layer, "file": file.relative_to(root).as_posix(), "sha256": digest, "width": width,
+                  "height": height, "imported_at": iso(), "replaces": current["sha256"] if current else None}
+        index["frames"] = [f for f in index["frames"] if f["name"] != layer] + [record]
+        added.append(record)
+    index["frames"].sort(key=lambda f: f["name"].lower())
+    index["updated_at"] = iso()
+    (root / LIBRARY).mkdir(parents=True, exist_ok=True, mode=0o700)
+    write_json_atomic(root / LIBRARY / "index.json", index)
+    return {"added": len(added), "changed": sum(1 for a in added if a["replaces"]), "skipped": skipped,
+            "frames": len(index["frames"])}
+
+
+def _words(text: str) -> set[str]:
+    text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)
+    return {w for w in re.split(r"[^a-z0-9]+", text.lower()) if len(w) > 1}
+
+
+PLATFORM_WORDS = {"ios": {"ios", "iphone"}, "android": {"android", "pixel"}, "web": {"web", "desktop"}, "any": set()}
+
+
+def library_list(root: Path = ROOT, grep: str | None = None) -> list[str]:
+    names = [f["name"] for f in load_library(root)["frames"]]
+    return [n for n in names if not grep or grep.lower() in n.lower()]
+
+
+def library_match(run_dir: Path, root: Path = ROOT, limit: int = 3) -> list[dict]:
+    """Library candidates for every requested frame without a file yet: the project map's earlier choice first, then the
+    names sharing most words with the screen and state (platform words break ties)."""
+    library = load_library(root)["frames"]
+    if not library:
+        raise HarnessError(f"The frame library is empty: export the page's frames at once into {INBOX}/ and run "
+                           "python3 qa.py figma library import")
+    known = {f["name"]: f.get("library_name") for f in load_map(root)["frames"]}
+    out = []
+    for frame in load_requests(run_dir)["frames"]:
+        if frame.get("status") != "requested":
+            continue
+        wanted = _words(frame["screen"]) | _words(frame["state"])
+        scored = []
+        for item in library:
+            words = _words(item["name"])
+            score = len(wanted & words) / max(1, len(wanted))
+            score += 0.1 * bool(PLATFORM_WORDS[frame["platform"]] & words)
+            if item["name"] == known.get(frame["name"]):
+                score = 2.0
+            if score > 0:
+                scored.append({"name": item["name"], "score": round(score, 2), "size": f"{item['width']}x{item['height']}"})
+        scored.sort(key=lambda c: (-c["score"], len(c["name"])))
+        out.append({"frame": frame["name"], "mapped": known.get(frame["name"]), "candidates": scored[:limit]})
+    return out
+
+
+def library_pick(run_dir: Path, choices: list[str], root: Path = ROOT) -> dict:
+    """`<screen>__<state>__<platform>=<library name>`: the tester's confirmed choice into the run and the project map."""
+    library = {f["name"]: f for f in load_library(root)["frames"]}
+    inbox = Path(run_dir) / "design/.library-pick"
+    inbox.mkdir(parents=True, exist_ok=True, mode=0o700)
+    names = {}
+    for choice in choices:
+        frame, _, layer = choice.partition("=")
+        parse_name(frame.strip())
+        if layer.strip() not in library:
+            raise HarnessError(f"{layer.strip()!r} is not in the frame library (python3 qa.py figma library list)")
+        shutil.copyfile(Path(root) / library[layer.strip()]["file"], inbox / f"{frame.strip()}.png")
+        names[frame.strip()] = layer.strip()
+    result = import_inbox(run_dir, root, inbox)
+    project_map = load_map(root)
+    for record in result["imported"]:
+        record["library_name"] = names.get(record["name"])
+        entry = _map_entry(project_map, record["name"])
+        if entry is None:
+            entry = {"name": record["name"], "screen": record["screen"], "state": record["state"],
+                     "platform": record["platform"], "link": record.get("link")}
+            project_map["frames"].append(entry)
+        entry.update(library_name=record["library_name"], last_export=record["imported_at"][:10], sha256=record["sha256"],
+                     accuracy="export")
+    frames = load_frames(run_dir)
+    for record in frames["frames"]:
+        if record["name"] in names:
+            record["source"] = {"library": names[record["name"]]}
+    write_json_atomic(Path(run_dir) / "design/frames.json", frames)
+    project_map["frames"].sort(key=lambda f: f["name"])
+    project_map["updated_at"] = iso()
+    write_json_atomic(Path(root) / MAP, project_map)
+    shutil.rmtree(inbox, ignore_errors=True)
+    return {"picked": names, "waiting": result["waiting"]}
+
+
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     from scripts import run_folder
     parser = argparse.ArgumentParser(prog="qa.py figma", description=__doc__.splitlines()[0])
@@ -219,9 +362,25 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     o = sub.add_parser("decline"); o.add_argument("run"); o.add_argument("--frame", required=True)
     o.add_argument("--reason", required=True)
     sub.add_parser("map")
+    o = sub.add_parser("library"); o.add_argument("action", choices=["import", "list", "match", "pick"])
+    o.add_argument("run", nargs="?"); o.add_argument("--from", dest="source"); o.add_argument("--grep")
+    o.add_argument("--frame", action="append")
     args = parser.parse_args(argv)
     if args.op == "map":
         print(json.dumps(load_map(root), indent=2, ensure_ascii=False))
+        return 0
+    if args.op == "library":
+        if args.action == "import":
+            out = library_import(root, Path(args.source) if args.source else None)
+        elif args.action == "list":
+            out = library_list(root, args.grep)
+        else:
+            from scripts import run_folder
+            if not args.run:
+                raise HarnessError(f"figma library {args.action} needs the run")
+            run_dir = run_folder.resolve_run(root, args.run)
+            out = library_match(run_dir, root) if args.action == "match" else library_pick(run_dir, args.frame or [], root)
+        print(json.dumps(out, indent=2, ensure_ascii=False))
         return 0
     run_dir = run_folder.resolve_run(root, args.run)
     if args.op == "request":

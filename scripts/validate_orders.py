@@ -72,6 +72,10 @@ def check(run_dir: Path, order_md: Path, root: Path = ROOT) -> list[str]:
     for key in ("minutes", "tool_calls", "context_threshold_pct", "context_threshold_tokens"):
         if not order["limits"].get(key):
             problems.append(f"limit {key} is missing (rule 65)")
+    if order.get("kind") == "charter":
+        known = {c["id"] for c in plan.get("charters") or []}
+        if not order.get("charter") or order["charter"].get("id") not in known or order["cases"]:
+            problems.append("a charter order names one charter of the accepted plan and no cases (qa.py exec charter)")
     if order.get("kind") == "cleanup" and not (order["cleanup"] and order["session_setup"]):
         problems.append("a cleanup-only order has its session setup and cleanup (qa.py exec cleanup)")
     if "logout" in text.split("## Permissions", 1)[-1].split("## Limits", 1)[0]:

@@ -167,7 +167,8 @@ def web_tests_of(run_dir: Path) -> list[dict]:
         gate_file = Path(run_dir) / f"automation-gate-{cases[0]}.json" if cases else None
         gate = read_json(gate_file).get("passed") if gate_file and gate_file.is_file() else None
         found.append({"test": path.relative_to(run_dir).as_posix(), "cases": cases,
-                      "kind": "explore" if re.search(r"^\s*//\s*qa-explore:", text, re.M) else "generate", "gate_17": gate})
+                      "kind": "explore" if re.search(r"^\s*//\s*qa-(explore|charter):", text, re.M) else "generate",
+                      "gate_17": gate})
     return found
 
 

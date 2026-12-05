@@ -77,6 +77,15 @@ expectation (rule 63).
    end from the answer. `executed_by` is `playwright`; `device` is `{name: "chromium", os_version: "<macOS>", build:
    "<order's build>", browser: "chromium <version>"}`.
 6. **Write the result after every case.** At the end, `browser_close` when the order's Cleanup says so.
+7. **Charter** (an order with `kind: charter` and no cases): explore the charter's goal and area within its time box
+   with the browser tools, one hypothesis at a time. A hypothesis is `confirmed` or `refuted` only with evidence, else
+   `not_checked` with why. Each finding (a behaviour that contradicts the ticket, a requirement, the app's other
+   platform or a named heuristic) becomes a run-only reproducing test: `generator_setup_page`, the steps, a verification
+   of the expected behaviour, `generator_write_test` with `fileName: "<run>/automation/playwright/tests/CH-<n>-<short-
+   name>.spec.ts"` and first line `// qa-charter: CH-<n>`; then `python3 qa.py web test <run> --charter CH-<n> --test
+   <file name>` gives its evidence (a FAIL in the assertion reproduces the finding). Write `charters[]` in the result:
+   hypotheses with result, note and evidence; findings with title, observed, the source of the expectation, severity,
+   the test and the evidence.
 
 ## Exclusions
 Only the generator's and healer's tools listed above (plus `browser_navigate_back`, `browser_console_messages`,

@@ -25,6 +25,7 @@ node_modules/
 # Private run folders and the design inbox
 runs/
 design-inbox/
+design-library/
 
 # Raw tracker JSON of golden tickets: audit only, never versioned (rule 51)
 evals/golden/*/source/raw/

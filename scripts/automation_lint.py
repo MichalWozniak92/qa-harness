@@ -235,6 +235,7 @@ TS_ACTION = re.compile(r"^\s*(page|locator|\w+)(\.\w+\([^)]*\))*\.(goto|click|fi
                        r"dblclick|setInputFiles|dragTo|tap|focus|reload|goBack|goForward|type|pressSequentially)\(")
 TS_FIXTURES = re.compile(r"""from\s+['"]\./fixtures['"]""")
 TS_CASE = re.compile(r"^\s*//\s*qa-case:\s*L-[0-9a-f]{6,12}\b", re.M)
+TS_CHARTER = re.compile(r"^\s*//\s*qa-charter:\s*CH-[0-9]+\b", re.M)  # a finding's run-only reproducing test
 TS_MUTATION = re.compile(r"^\s*//\s*qa-mutation(-none)?:\s*\S", re.M)
 TSC_LINE = re.compile(r"^(?P<file>[^\s(][^(]*)\((?P<line>\d+),\d+\):\s+error\s+(?P<code>TS\d+):\s+(?P<message>.+)$")
 
@@ -289,11 +290,12 @@ def lint_typescript(paths: list[Path], root: Path, runner=subprocess.run) -> lis
     for path in specs:
         text = path.read_text(encoding="utf-8")
         name = rel(path)
-        if not TS_CASE.search(text):
+        charter = bool(TS_CHARTER.search(text))
+        if not TS_CASE.search(text) and not charter:
             out.append(_finding(name, 1, "case-header", "a Playwright test names its case: // qa-case: L-<id> (rule 30)"))
         if not TS_FIXTURES.search(text):
             out.append(_finding(name, 1, "fixtures", "import test and expect from './fixtures' (navigation guard, evidence)"))
-        if not TS_MUTATION.search(text):
+        if not TS_MUTATION.search(text) and not charter:
             out.append(_finding(name, 1, "mutation", "no // qa-mutation: url=<glob> or // qa-mutation-none: <reason> line "
                                                      "(required at gate 17)", "warning"))
         if "expect(" not in text:

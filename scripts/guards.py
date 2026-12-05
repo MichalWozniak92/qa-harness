@@ -69,7 +69,7 @@ AUTOMATION_OP = re.compile(r"^python3 qa\.py automation ([a-z-]+)")
 # Superagent-only harness commands that are not tester decisions: Proxyman rules and SSL domains of a run (an executor
 # may switch a rule of its run on or off and write a proof, 0.5.10) and messages to executor panes (rule 54, 0.5.10).
 SUPERAGENT_ONLY = re.compile(r"^python3 qa\.py (proxy (rule (add|remove|cleanup)|ssl)|herdr message|"
-                            r"figma (request|import|decline|compare|order|review|gate)|"
+                            r"figma (request|import|decline|compare|order|review|gate|library|login|export)|"
                             r"web (setup|state|session|release|smoke|spec|validate|probe))\b")
 # The web module (build step 7): the exec-web pane runs the case's Playwright test through the wrapper and drives its own
 # browser through the playwright-test MCP server; it writes only in its run folder; the light healer keeps every
@@ -548,9 +548,10 @@ def check_web_design(tool: str, tool_input: dict, root: Path, cwd: str | None, r
                             "order's run (fileName from the harness root), nowhere else (brief section 9).")
             if WEB_SKIP.search(code):
                 return deny("A generated test never uses fixme, skip or only (rule 63).")
-            if not re.search(r"^\s*//\s*qa-case:\s*L-[0-9a-f]{6,12}\b", code, re.M) or "./fixtures" not in code:
-                return deny("A generated test starts with // qa-case: L-<id> and imports test and expect from './fixtures' "
-                            "(skill qa-exec-web).")
+            if not re.search(r"^\s*//\s*qa-(case:\s*L-[0-9a-f]{6,12}|charter:\s*CH-[0-9]+)\b", code, re.M) \
+                    or "./fixtures" not in code:
+                return deny("A generated test starts with // qa-case: L-<id> (or // qa-charter: CH-<n> for a finding of an "
+                            "exploratory session) and imports test and expect from './fixtures' (skill qa-exec-web).")
         url = tool_input.get("url")
         if tool.endswith("browser_navigate") and isinstance(url, str) and re.match(r"https?://", url):
             hosts = [h for h in (_web_session(root, env).get("allowed_hosts") or []) if h]
