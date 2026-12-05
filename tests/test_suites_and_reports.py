@@ -209,6 +209,37 @@ def test_junit_import_tags_reports_and_needs_a_regression_run_and_consent(deploy
         testomat_junit.send(task, [report], deployed)
 
 
+def test_junit_import_reads_the_run_id_of_reporter_2_25_report_lines(deployed, monkeypatch):
+    from scripts import run_folder
+    run = run_folder.create_run(deployed, "QAT-302", "regression", platforms=["android"])
+    (deployed / "testcases").mkdir(exist_ok=True)
+    write_json(deployed / "testcases/id-map.json", {"L-aaaa01": "@T1ad0f469"})
+    report = run / "junit" / "L-aaaa01-1.xml"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text('<testsuites><testsuite tests="1"><testcase name="toggles"/></testsuite></testsuites>')
+    state.add_consent(run, "testomatio-junit", "rc suite", "Tester", root=deployed)
+    monkeypatch.setattr(testomat, "credentials", lambda data, runner=None, target="project": ("proj", "tstmt_secret"))
+    output = ("[TESTOMATIO] 📊 Report created. Report ID: 717c2362\n"
+              "[TESTOMATIO] ✅ Successfully uploaded 1 tests\n"
+              "[TESTOMATIO] 📊 Report URL: https://app.testomat.io/projects/proj/report/717c2362\n")
+    asked = {}
+
+    class FakeMcp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def call(self, name, args):
+            asked.update(args)
+            return {"is_error": False, "data": {"data": {"attributes": {"status": "passed", "tests": 1}}}}
+    outcome = testomat_junit.send(run, [report], deployed, case_of={report: "L-aaaa01"},
+                                  runner=lambda argv, **k: done(output), mcp_factory=FakeMcp)
+    assert outcome["testomat_run"] == "717c2362" and outcome["verified"] and asked["run_id"] == "717c2362"
+    assert state.load(run, "run.json", deployed)["external_writes"][-1]["status"] == "verified"
+
+
 def test_frames_of_a_recording_count_as_evidence_of_a_brief_message(tmp_path):
     run = tmp_path / "run"
     (run / "recordings").mkdir(parents=True)

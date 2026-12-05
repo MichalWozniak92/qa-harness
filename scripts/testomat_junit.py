@@ -27,7 +27,8 @@ from scripts import automation_index, testomat
 from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
 
 REPORTER = "@testomatio/reporter@2.25.0"
-RUN_URL = re.compile(r"/runs?/([0-9a-f]{8})\b")
+# Reporter 2.25.0 prints "Report ID: <id>" and ".../report/<id>"; older ones printed ".../runs/<id>". The ID is the run's.
+RUN_URL = re.compile(r"(?:/runs?/|/report/|Report ID:\s*)([0-9a-f]{8})\b")
 
 
 def _flow_cases(root: Path) -> dict[str, list[str]]:
