@@ -42,6 +42,28 @@ def _plan_case(case: dict, automation: str, entry: dict | None, platforms: list[
     return out
 
 
+def _uncovered_ac(run_dir: Path, root: Path, issue: str | None, checklist: list[dict], automated: list[dict],
+                  cases: dict, chosen_from: str) -> list[dict]:
+    """The ticket's ACs no checklist case has as its basis, each with the reason gate 14 asks for (first project,
+    2026-12-05: a plan of the cases the tester named was refused until this was written by hand)."""
+    if not issue:
+        return []
+    from scripts.validate_testcases import _requirements
+    planned = {c.get("basis") for c in checklist}
+    by_automation = {}
+    for item in automated:
+        by_automation.setdefault(cases[item["id"]].get("basis"), []).append(item["id"])
+    found = []
+    for req_id, req in sorted(_requirements(root, run_dir).items()):
+        if not req_id.startswith(f"{issue}-AC") or req.get("status") not in {"accepted", "ASSUMPTION"} or req_id in planned:
+            continue
+        reason = (f"Regression run: covered by the automated part (rc suite): {', '.join(by_automation[req_id])}"
+                  if req_id in by_automation else
+                  f"Regression run: no case of {chosen_from} has this AC as its basis")
+        found.append({"id": req_id, "reason": reason})
+    return found
+
+
 def propose(run_dir: Path, root: Path = ROOT, use_impact: bool = False, include: list[str] | None = None,
             only: list[str] | None = None) -> dict:
     from scripts import automation_index, state, testcase_files
@@ -95,7 +117,10 @@ def propose(run_dir: Path, root: Path = ROOT, use_impact: bool = False, include:
     payload = {"level": "lite", "time_box_minutes": None, "estimate_minutes": estimate,
                "estimate_basis": f"{len(checklist)} regression checklist cases x 5 agent minutes; {len(automated)} automated "
                                  "cases run as the rc suite",
-               "risks": [], "cases": checklist, "cut_cases": []}
+               "risks": [], "cases": checklist, "cut_cases": [],
+               "uncovered_ac": _uncovered_ac(run_dir, root, run.get("issue"), checklist, automated, cases,
+                                             "the cases the tester named" if only else
+                                             "the impact subset" if use_impact else "the regression set")}
     write_json_atomic(target, {"schema_version": 1, "kind": "plan", "role": "superagent", "created_at": iso(),
                                "base_revision": plan["revision"],
                                "summary": f"regression: {len(checklist)} checklist cases, {len(automated)} automated",

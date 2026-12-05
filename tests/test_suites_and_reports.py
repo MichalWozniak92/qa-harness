@@ -114,6 +114,26 @@ def test_impact_maps_areas_shared_components_and_contracts(exec_run, deployed, t
     assert graph
 
 
+def test_a_regression_plan_explains_the_tickets_acs_it_leaves_out(deployed):
+    """First project, 2026-12-05: `regression plan --only` left the ticket's other ACs without a case or a reason, so
+    validate testcases refused the plan (gate 14) until uncovered_ac was written by hand."""
+    from scripts import run_folder, validate_testcases
+    (deployed / "requirements").mkdir(exist_ok=True)
+    write_json(deployed / "requirements/QAT-210.json", {"schema_version": 1, "source_key": "QAT-210", "source_type": "jira",
+                                                        "requirements": [{"id": f"QAT-210-AC{n}", "status": "accepted"}
+                                                                         for n in (1, 2, 3)]})
+    for case_id, basis in (("L-bbbb01", "QAT-210-AC1"), ("L-bbbb02", "QAT-210-AC2")):
+        testcase_files.write_case(deployed, {"id": case_id, "suite": "settings", "title": f"Case {case_id}", "priority": "P1",
+                                             "labels": ["regression"], "basis": basis, "platforms": ["android"],
+                                             "steps": ["Open Settings"], "expected": "Settings shows the toggles"})
+    run = run_folder.create_run(deployed, "QAT-210", "regression", platforms=["android"])
+    proposal = regression_plan.propose(run, deployed, only=["L-bbbb01"])
+    state.merge_proposal(run, run / proposal["proposal"], deployed)
+    plan = state.load(run, "plan.json", deployed)
+    assert [u["id"] for u in plan.get("uncovered_ac", [])] == ["QAT-210-AC2", "QAT-210-AC3"]
+    assert not [e for e in validate_testcases.validate(run, deployed)["errors"] if "gate 14" in e]
+
+
 def test_regression_plan_and_release_readiness(deployed, tmp_path):
     from scripts import run_folder
     project_cases(deployed)
