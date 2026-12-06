@@ -161,7 +161,8 @@
       "enum": [
         "all",
         "ios",
-        "android"
+        "android",
+        "web"
       ]
     },
     "text": {

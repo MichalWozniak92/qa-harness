@@ -69,8 +69,10 @@ def render_plan_view(plan: dict, issue: str | None) -> str:
              f"- Estimate: {plan.get('estimate_minutes') or 'not estimated'} min"
              + (f" (time box {plan['time_box_minutes']} min)" if plan.get("time_box_minutes") else "")
              + "; agent execution time on the devices (executors and their checks), not the tester's manual pace", ""]
+    charters = plan.get("charters") or []
     if not plan["cases"]:
-        lines += ["No cases yet: the Planner has not proposed a plan.", ""]
+        lines += ["No scripted cases: the plan explores through its charters only.", ""] if charters else \
+                 ["No cases yet: the Planner has not proposed a plan.", ""]
     else:
         lines += ["| ID | Title | Priority | Technique | Basis | Platforms | Automation | Executor | Status |",
                   "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
@@ -78,6 +80,17 @@ def render_plan_view(plan: dict, issue: str | None) -> str:
             lines.append(f"| {case['id']} | {case['title']} | {case['priority']} | {case['technique']} | {case['basis']} | "
                          f"{', '.join(case['platforms'])} | {case['automation']} | {case['executor']} | {case.get('status') or '-'} |")
         lines.append("")
+    if charters:  # a charter-only plan said "No cases yet" in the step 7 demo while its charter waited for acceptance
+        lines += ["## Exploratory charters", ""]
+        for charter in charters:
+            lines += [f"### {charter['id']}: {charter['area']} ({charter['time_box_minutes']} min"
+                      + (f", {charter['executor']}" if charter.get("executor") else "") + ")", "",
+                      f"- Goal: {charter['goal']}"]
+            lines += [f"- Data: {charter['data']}"] if charter.get("data") else []
+            lines += [f"- Accounts: {', '.join(charter['accounts'])}"] if charter.get("accounts") else []
+            lines += ["- Hypotheses:"] + [f"  {n}. {h['text']}" + (f" (source: {h['source']})" if h.get("source") else "")
+                                          for n, h in enumerate(charter["hypotheses"], 1)]
+            lines.append("")
     lines += ["## Open risks", ""]
     from scripts.verification import cut_case_risk  # one wording for the plan view and run-results.json (rule 21)
     cut = plan.get("cut_cases") or []

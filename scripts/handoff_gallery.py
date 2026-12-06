@@ -301,6 +301,32 @@ def collect_evidence(run_dir: Path, rows: list[dict], accounts: list[dict], extr
     return entries
 
 
+def exploration_sessions(run_dir: Path) -> list[dict]:
+    """The merged charter sessions (exploration/CH-<n>-<platform>.json, build step 7), in file order."""
+    folder = Path(run_dir) / "exploration"
+    sessions = []
+    for path in sorted(folder.glob("CH-*.json")) if folder.is_dir() else []:
+        try:
+            data = read_json(path)
+        except (HarnessError, OSError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("id"), str) and data.get("platform") in PLATFORMS:
+            sessions.append(data)
+    return sessions
+
+
+def exploration_rows(sessions: list[dict]) -> list[dict]:
+    """A session's evidence as a row of the attachment manifest (CH-<n> on its platform): the step 7 demo's comment had
+    no attachment because the manifest listed only case evidence. A file the report cannot show is left out here; the
+    case rows still refuse one."""
+    rows = []
+    for session in sessions:
+        items = [i for i in (session.get("hypotheses") or []) + (session.get("findings") or []) if isinstance(i, dict)]
+        evidence = [str(x) for i in items for x in i.get("evidence") or [] if evidence_kind(str(x)) != "other"]
+        rows.append({"id": session["id"], "platform": session["platform"], "evidence": list(dict.fromkeys(evidence))})
+    return rows
+
+
 def unblock_notes(run_dir: Path) -> dict[tuple[str, str], str]:
     """What unblocks a case, from the executor results (run-results.json does not keep `unblock`)."""
     found: list[tuple[int, str, dict]] = []
@@ -353,13 +379,15 @@ def build_model(run_dir: Path, root: Path = ROOT, rejected: Path | None = None) 
     accounts = account_mask.load(root)
     extra = local_strings(root, run_dir)
     rows = sorted(results["scenarios"], key=_row_order)
+    sessions = exploration_sessions(run_dir)
     language = data.get("artifact_language") or "en"
     return {
         "root": root, "run_dir": run_dir, "results": results, "rows": rows, "risk": risk.get("acceptances") or [],
         "priorities": {c.get("id"): c.get("priority") for c in plan.get("cases") or [] if isinstance(c, dict)},
         "plan": plan, "labels": load_labels(root, data), "executors": executed_by_labels(root, data),
         "rejected": records, "clarifications": clarification.read_text(encoding="utf-8") if clarification else None,
-        "accounts": accounts, "extra": extra, "evidence": collect_evidence(run_dir, rows, accounts, extra),
+        "accounts": accounts, "extra": extra, "evidence": collect_evidence(run_dir, rows + exploration_rows(sessions), accounts, extra),
+        "exploration": sessions,
         "unblock": unblock_notes(run_dir), "inputs": input_hashes(run_dir, records), "version": next_version(run_dir),
         "generated_at": iso(), "lang": language if re.fullmatch(r"[a-z]{2}(-[A-Z]{2})?", language) else "en",
         "parents": {},
@@ -610,7 +638,43 @@ def results_page(model: dict) -> str:
     return (f'<section id="requirement-results"><h2>{e(labels["requirement_results"])}</h2>'
             + ("".join(groups) or empty(labels["none_recorded"])) + "</section>"
             f'<section id="extended-results"><h2>{e(labels["extended_results"])}</h2>'
-            + (result_table(model, extended) if extended else empty(labels["none_recorded"])) + "</section>")
+            + (result_table(model, extended) if extended else empty(labels["none_recorded"])) + "</section>"
+            + exploration_section(model))
+
+
+def exploration_section(model: dict) -> str:
+    """The charter sessions after the case results: hypotheses with their result and evidence, findings (build step 7)."""
+    labels, sessions = model["labels"], model.get("exploration") or []
+    if not sessions:
+        return ""
+    parts = [f'<section id="exploration"><h2>{e(labels["exploration"])}</h2><p class="muted">{e(labels["exploration_note"])}</p>']
+    for session in sessions:
+        base = {"id": session["id"], "platform": session["platform"]}
+        minutes = session.get("minutes")
+        meta = " · ".join(x for x in (platform_name(session["platform"]),
+                                      f'{labels["session_minutes"]} {minutes} {labels["minutes"]}' if minutes is not None else "",
+                                      f'{labels["build"]} {session["build"]}' if session.get("build") else "") if x)
+        hypotheses = [f'<tr><td class="verbatim">{e(h.get("text"))}</td><td>{e(h.get("result"))}</td>'
+                      f'<td class="verbatim">{e(h.get("note") or "—")}</td>'
+                      f'<td>{evidence_cell(model, dict(base, evidence=_shown(model, h)))}</td></tr>'
+                      for h in session.get("hypotheses") or [] if isinstance(h, dict)]
+        findings = [f'<tr><td class="verbatim">{e(f.get("title"))}</td><td class="verbatim">{e(f.get("observed"))}</td>'
+                    f'<td class="verbatim">{e(f.get("expected_source") or "—")}</td><td>{e(f.get("severity") or "—")}</td>'
+                    f'<td>{evidence_cell(model, dict(base, evidence=_shown(model, f)))}</td></tr>'
+                    for f in session.get("findings") or [] if isinstance(f, dict)]
+        parts.append(
+            f'<section class="result-group" id="{e(row_anchor(session["id"], session["platform"]))}">'
+            f'<h3>{e(session["id"])}</h3><p class="muted">{e(meta)}</p>'
+            + (table([labels[k] for k in ("hypothesis", "result", "note", "evidence")], hypotheses) if hypotheses else "")
+            + (table([labels[k] for k in ("finding", "observed", "source", "severity", "evidence")], findings) if findings
+               else f'<p>{e(labels["no_finding"])}</p>')
+            + (f'<p class="verbatim"><strong>{e(labels["notes"])}:</strong> {e(session["notes"])}</p>'
+               if session.get("notes") else "") + "</section>")
+    return "".join(parts) + "</section>"
+
+
+def _shown(model: dict, item: dict) -> list[str]:
+    return [str(x) for x in item.get("evidence") or [] if str(x) in model["evidence"]]
 
 
 def open_page(model: dict) -> str:

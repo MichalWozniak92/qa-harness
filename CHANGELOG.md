@@ -83,6 +83,16 @@ needs the tester's consent (`--allow-major`).
   --note`), else the verdict waits. The post-write hook checks `proposals/design-review-<n>.json` against its own
   schema. Rule 61 in the shell refuses only writes whose target is a state file: reads with `cat ... 2>&1`, `python3 -c`
   with `json.load` or `jq ... > /tmp/...` pass, a heredoc into `cat > file` is a file write, not code.
+- After demo B (web exploration): a charter batch gets limits from its time box (20% over it, 30 tool calls plus 4 per
+  minute, `exec.charter_tool_calls_per_minute`; `exec charter --minutes` for an extended second session). The
+  Playwright configuration sets an action timeout of 15 s and a navigation timeout of 30 s (the pane's MCP browser
+  waited 30 minutes on a covered element) and the panes end a silent MCP call after 5 minutes. App knowledge knows
+  `platform: web`; the charter merge proposes the session's facts and records its minutes. The plan view lists
+  charters; the report shows the exploratory sessions and lists their evidence in the attachment manifest. `web login`
+  and the Figma login end when the last window closes (Chromium keeps running on macOS). The pane may use
+  `browser_find` and add assertions to its own charter test, never change one. `provenance` and `device reserve` name
+  the web session for web; `web release` removes the MCP server's `.playwright-mcp/` output, which `.gitignore` also
+  lists. The herdr socket tests run in the temporary directory and skip when a sandbox refuses a local socket.
 
 ## 0.6.1 (2026-12-05, the pre-commit hook in deployments)
 

@@ -36,9 +36,12 @@ locators only. When the application differs from the expected result, that is a 
 expectation (rule 63).
 
 ## Scope
-1. **Read the order.** Note the batch start time (`date -u +%Y-%m-%dT%H:%M:%SZ`). "Session setup" says whether this is
-   the first batch: then `browser_navigate` to the base URL once and confirm in the snapshot that the page answers
-   (gate 3; the superagent ran the smoke already). A page outside the environment's hosts is refused by the guard.
+1. **Read the order.** Note the batch start time (`date -u +%Y-%m-%dT%H:%M:%SZ`). Every browser tool needs a page set up
+   first: the first browser call is `generator_setup_page` with `seedFile: "seed.spec.ts"` (a call before it fails with
+   "Must setup test"). "Session setup" says whether this is the first batch: then `browser_navigate` to the base URL once
+   and confirm in the snapshot that the page answers (gate 3; the superagent ran the smoke already). A page outside the
+   environment's hosts is refused by the guard. A browser action fails after 15 s (the configuration's action timeout):
+   read the error (an element covered by a banner, a missing element) and fix the step; never wait for it again.
 2. **Every case, in the order's order** (start time first). The case's `web_mode`:
    - **suite**: the project's test exists (`automation_ref`). Run `python3 qa.py web test <run> --case <id>`. PASS: the
      result's evidence is the case's evidence. FAIL: read `failure.kind` and `failure.message` (step 4).
@@ -46,8 +49,8 @@ expectation (rule 63).
      a. `generator_setup_page` with `seedFile: "seed.spec.ts"` and the case's section of the spec as `plan`.
      b. Execute each step with the browser tools, the step text as the intent of each call (`browser_click`,
         `browser_type`, `browser_select_option`, `browser_press_key`, `browser_hover`, `browser_navigate`,
-        `browser_wait_for`); read `browser_snapshot` to find locators: role and accessible name first, then label,
-        placeholder, test id, visible text last.
+        `browser_wait_for`); read `browser_snapshot` (or `browser_find` for one text) to find locators: role and
+        accessible name first, then label, placeholder, test id, visible text last.
      c. Verify the expected result with `browser_verify_text_visible`, `browser_verify_element_visible`,
         `browser_verify_value` or `browser_verify_list_visible`, using the **expected text of the case** (its quoted
         words, numbers, URL), never the text the page shows when it differs.
@@ -83,14 +86,21 @@ expectation (rule 63).
    platform or a named heuristic) becomes a run-only reproducing test: `generator_setup_page`, the steps, a verification
    of the expected behaviour, `generator_write_test` with `fileName: "<run>/automation/playwright/tests/CH-<n>-<short-
    name>.spec.ts"` and first line `// qa-charter: CH-<n>`; then `python3 qa.py web test <run> --charter CH-<n> --test
-   <file name>` gives its evidence (a FAIL in the assertion reproduces the finding). Write `charters[]` in the result:
+   <file name>` gives its evidence (a FAIL in the assertion reproduces the finding). A refuted or confirmed hypothesis
+   needs the same wrapper evidence: a test that walks to the state and asserts what was observed; what only a snapshot
+   showed stays `not_checked`. Screenshots come only from the wrapper (the guard refuses the MCP screenshot tool): it
+   keeps the screenshot at the end of the test and every `await page.screenshot({ path:
+   test.info().outputPath('<state>.png') })` the test takes at a state the charter asks to see. You may add
+   assertions to your own charter test; changing or removing one is refused. The time box is the order's: write the
+   result before it ends, with `minutes` (from your start time) in the session. Write `charters[]` in the result:
    hypotheses with result, note and evidence; findings with title, observed, the source of the expectation, severity,
-   the test and the evidence.
+   the test and the evidence; facts the next session needs in `knowledge[]` (`platform: "web"`).
 
 ## Exclusions
-Only the generator's and healer's tools listed above (plus `browser_navigate_back`, `browser_console_messages`,
-`browser_network_requests`, `test_run`, `test_list`, `test_debug`); the guard refuses page code (`browser_evaluate`,
-`browser_run_code_unsafe`), cookies, storage, single request bodies, coordinates and routes. No device commands, no
+Only the generator's and healer's tools listed above (plus `browser_find`, `browser_navigate_back`,
+`browser_console_messages`, `browser_network_requests`, `test_run`, `test_list`, `test_debug`); the guard refuses page
+code (`browser_evaluate`, `browser_run_code_unsafe`), screenshots outside the wrapper, cookies, storage, single request
+bodies, coordinates and routes. No device commands, no
 `npx playwright` or other runner calls outside `python3 qa.py web test`, no edits outside the run
 folder, no change of an expected value, no skipped tests, no hosts outside the environment, no production (rule 8), no
 reading of `.local/`, no Jira or testomat.io, no message to the tester (prompts in the pane only).

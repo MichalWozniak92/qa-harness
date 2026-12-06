@@ -188,7 +188,7 @@ def cmd_exec(args) -> int:
         _print(f"{batch['id']} {batch['executor']} cleanup {batch['status']} {batch['group']}: next python3 qa.py exec order "
                f"{args.run} {batch['id']}")
     elif op == "charter":
-        _print(exec_queue.queue_charter(run_dir, args.charter, args.platform, ROOT))
+        _print(exec_queue.queue_charter(run_dir, args.charter, args.platform, ROOT, args.minutes))
     elif op == "finalize":
         result = exec_queue.finalize(run_dir, args.batch, args.subtype, args.reason, ROOT)
         _print({"result": f"{len(result['cleanup']['leftovers'])} leftovers" if result.get("kind") == "cleanup"
@@ -599,6 +599,7 @@ def register(sub) -> None:
     o.add_argument("run"); o.add_argument("--platform", required=True, choices=["ios", "android", "web"]); o.add_argument("--note")
     o = ops.add_parser("charter", help="queue an exploratory session of a plan charter (web, build step 7)")
     o.add_argument("run"); o.add_argument("--charter", required=True); o.add_argument("--platform", default="web", choices=["web"])
+    o.add_argument("--minutes", type=float, help="this session's time box (a second session the tester extended), else the charter's")
     o = ops.add_parser("finalize"); o.add_argument("run"); o.add_argument("batch"); o.add_argument("--reason", required=True)
     o.add_argument("--subtype", default="batch_limit")
     o = ops.add_parser("quick-stop"); o.add_argument("run"); o.add_argument("batch")

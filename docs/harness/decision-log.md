@@ -207,6 +207,8 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-12-05 | A design frame that is part of a screen (a card, a sheet) or a whole scrolling page is placed on the app shot by the labels both images show (macOS Vision through the existing `scripts/ocr_vision.swift`, cached in `.cache/ocr/`; the scale most anchors agree with, labels off the fit dropped), else located by pixel correlation of horizontal bands that may hang over the shot's edge; only the overlap is compared and the order says how the frame was placed. A `not_comparable` screen is never a PASS by itself: the tester decides it from its side by side (`figma decide --pair`) | Build step 7 demo A (BB9, BB10) | Build agent | 2027-03-05 | qa-design-compare, qa-ticket design steps | — |
 | 2026-12-05 | The frame library keeps each frame's text (Vision at `library import`, `library index` for an existing library) and `library match --words` ranks frames by the labels the screen shows per the ticket; the tester picks from `design/library-candidates.html` (images never reach a model) | Build step 7 demo A (BB8) | Build agent | 2027-03-05 | qa-ticket design steps | Row of 2026-12-05 on the frame library (matching by name) |
 | 2026-12-05 | Rule 61 in the shell refuses a write whose target is a state file (a redirect, `tee`, `mv`, `cp` into it, `sed -i`, inline code with a write call that names one); reading state files with `cat`, `jq` or `python3 -c` passes, and a heredoc into `cat > file` counts as writing that file, not as running code | Build step 7 demo A (BB12) | Build agent | 2027-03-05 | — (the guard of rule 61) | — |
+| 2026-12-05 | A charter session's limits follow its time box: 20% over it in minutes and 30 tool calls plus 4 per minute of it (`exec.charter_tool_calls_per_minute`); `exec charter --minutes` gives a second session the time box the tester grants | Build step 7 demo B (BB15) | Build agent | 2027-03-05 | qa-ticket execution, qa-exec-web Charter | — |
+| 2026-12-05 | The pane's own charter test may get stricter (an added assertion) but never changes or loses an expected value; a case test keeps rule 63 as it was (no added, changed or removed expected value without the tester). `browser_find` joins the pane's MCP tools as a read-only search of the snapshot; screenshots come only from the wrapper | Build step 7 demo B (BB21) | Build agent, for Michał's review | 2027-03-05 | Rule 63 (charter tests) | — |
 
 ## Step 0: assumption checks (2026-11-26)
 
@@ -540,6 +542,27 @@ export of a whole Figma page.
 | BB12 | Phone execution (not step 7) | `agent-device open` timed out three times in the first batch (BLOCKED, repeated); the loop guard stopped a batch at three identical scrolls while the executor searched the Wi-Fi settings for the proxy; the CoreDevice tunnel stayed `available (paired)` until the tester ran a read-only `devicectl` details call (the superagent may not run `devicectl`) | OPEN | Open items |
 | BB13 | Cost | USD 20.60 in 84 minutes: superagent 10.11 (49%, two sessions), Planner 3.86, phone executor 3.19 (5 sessions), Requirements 2.28, API executor 0.55, Verifier 0.52, figma-compare 0.09 | CONFIRMED | — |
 
+### Demo B: web exploration of the same function (2026-12-05)
+
+A new task run of the same ticket on web only (Chromium, the client's staging storefront as a guest, level lite, 30
+minutes), one exploratory charter of the order summary and collection shown as free, no designs.
+
+| ID | Check | Result | Status | Consequence |
+| --- | --- | --- | --- | --- |
+| BB14 | The task run | 0 cases, charter CH-1 in two sessions: 2 of 5 hypotheses refuted with a passing reproducing test and its screenshot, 3 `not_checked` with the reason; no finding; verdict NOT_RUN (the ticket gives web no expected result: a pending ASSUMPTION, observations only); report and comment draft, nothing published; closed, gate 12 clean | CONFIRMED | — |
+| BB15 | Limits of a charter batch | The run budget's share (180, then 90 minutes) and 30 tool calls: both sessions hit the tool-call limit after about 7 minutes of work, the time box never applied, a second session was needed | CHANGED | Decision row above: 24 minutes and 110 calls for a 20-minute charter, `--minutes` for an extension |
+| BB16 | Browser actions in the pane | Three `browser_click` calls on elements under a cookie banner or a hanging store list never returned; Claude Code moved them to the background after 120 s and aborted them after 1800 s, and the pane stayed busy: the drive merged each session 25 minutes after its result was written. The pane's browser runs the seed with the test timeout off and no action timeout: on a local page a click on a covered button waited over 60 s without one and failed after 4.0 s with `actionTimeout` 4000 | CHANGED | `actionTimeout` 15 s and `navigationTimeout` 30 s in the Playwright configuration, a 5-minute MCP idle limit in the panes' settings |
+| BB17 | Merge of the sessions | The first result was refused: its two app facts had `platform: web`, which the knowledge schemas did not know (the superagent had the pane drop the field); the charter merge proposed no knowledge at all and the view said "? min" | CHANGED | `web` in both schemas and `knowledge list/propose`; the charter merge proposes the facts and records the minutes from the batch start to the result |
+| BB18 | Plan view | A plan with one charter and no cases said "No cases yet: the Planner has not proposed a plan" | CHANGED | The view lists the charters with their hypotheses |
+| BB19 | Report and comment draft | The report had no exploration and its attachment manifest only case evidence: the comment draft went without the session's screenshot | CHANGED | An exploration section in `results.html`; the sessions' evidence is in the manifest under CH-<n> |
+| BB20 | `web login` | Waited the full 1800 s after the tester closed the window: on macOS Chromium keeps running without windows, so the context's close event never came; the profile was saved anyway | CHANGED | The last page closing ends it (checked with headless Chromium: 0.8 s, the session state is still readable); the same for the Figma login |
+| BB21 | The pane's guard | `browser_find` refused twice (it only searches the snapshot), `browser_take_screenshot` twice (as designed, the pane did not know), an assertion the pane added to its own charter test once; one `browser_navigate` before `generator_setup_page` failed ("Must setup test") | CHANGED | Decision row above; the skill says how the wrapper takes a state's screenshot and that setup comes first |
+| BB22 | Provenance and devices for web | `provenance --platform web` sent the superagent to `device reserve --platform web`, which does not exist | CHANGED | Both name the web session instead; the skill says web has no reservation or provenance |
+| BB23 | Files of the pane's MCP server | 4 console logs and 13 page snapshots of the storefront in `.playwright-mcp/` at the project root; the clone ignored the folder in a core commit | CHANGED | The same `.gitignore` lines in the template; `web release` removes the folder |
+| BB24 | The clone's pre-commit hook from the superagent's session | Two herdr tests could not bind a socket in `/tmp` inside Claude Code's sandbox; outside it the suite was green | CHANGED | The tests use the temporary directory and skip when a sandbox refuses a local socket |
+| BB25 | Verification of a charter-only run | `verify order` ended with "Nothing to verify" (exit 2) | CHANGED | The skill skips it for a run with charters only |
+| BB26 | Cost | USD 9.09 in 48 minutes: superagent 4.59 (51%), Requirements 1.78, Planner 1.41, web executor 1.31 (two sessions) | CONFIRMED | — |
+
 ## Open items
 
 One current list since 0.5.8 (2026-12-03): it replaces the tables "Open items after step 0" to "after step 5". An item
@@ -577,6 +600,7 @@ that is done names where; a planned item names its build step.
 | The loop guard counts three identical scroll calls as a loop even while the executor searches a long list (BB12: Wi-Fi settings for the proxy) | Build agent | A later core version |
 | The iPhone reservation fails while CoreDevice shows the phone `available (paired)` without a tunnel; a read-only `devicectl` details call raised it (BB12), the reservation could make that call itself | Build agent | A later core version |
 | The label placement uses one scale and the left labels for the horizontal offset: on a wider app card the right-aligned values shift (BB8); the figma-compare subagent reads it as a card position difference | Build agent | When a project needs it |
+| The drive waits for a pane to settle even after its valid result is written; a background task kept the pane busy for 25 minutes (BB16). The timeouts bound it to minutes now; a settled-result check (the batch's result valid and unchanged for a while) is a candidate if it comes back | Build agent | A later core version |
 
 ### Done or moved
 

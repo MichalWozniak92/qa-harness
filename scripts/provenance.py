@@ -51,6 +51,10 @@ def resolve(run_dir: Path, platform: str, root: Path = ROOT, stated_commit: str 
             stated_by: str | None = None, runner=subprocess.run) -> dict:
     from scripts import state
     run_dir = Path(run_dir)
+    if platform == "web":  # the step 7 demo's superagent went on to `device reserve --platform web`
+        raise HarnessError("Web has no build provenance and no device: the deployed site's version is unknown (the order "
+                           "says so), the web session records the environment and base URL (python3 qa.py web session); "
+                           "name 'deployed version unknown' as a limitation and go on with python3 qa.py web smoke")
     data = profile_mod.load(root)
     run = state.load(run_dir, "run.json", root)
     session = devices.load_session(run_dir, platform, root)

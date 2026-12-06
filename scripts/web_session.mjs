@@ -21,6 +21,17 @@ const stripQuery = (value) => {
   }
 };
 
+// The tester closes the window when done. On macOS Chromium keeps running after its last window is closed, so the
+// context's close event alone never came (step 7 demo: the login waited the full 1800 s): the last page closing ends it.
+function windowClosed(context) {
+  return new Promise((resolve) => {
+    const check = () => { if (context.pages().length === 0) resolve('window'); };
+    context.on('close', () => resolve('context'));
+    context.on('page', (page) => page.on('close', check));
+    for (const page of context.pages()) page.on('close', check);
+  });
+}
+
 async function exportState(context, target) {
   const state = await context.storageState();
   writeFileSync(target, JSON.stringify(state), { mode: 0o600 });
@@ -45,10 +56,14 @@ async function main() {
       const page = context.pages()[0] || (await context.newPage());
       await page.goto(config.url, { waitUntil: 'domcontentloaded', timeout: config.timeout_ms }).catch(() => {});
       // the tester signs in and closes the window; the profile keeps the session
-      await new Promise((resolve) => context.on('close', resolve));
-      const again = await chromium.launchPersistentContext(config.profile_dir, { headless: true });
-      result.state = await exportState(again, config.storage_state);
-      await again.close();
+      if ((await windowClosed(context)) === 'window') {
+        result.state = await exportState(context, config.storage_state);
+        await context.close();
+      } else {
+        const again = await chromium.launchPersistentContext(config.profile_dir, { headless: true });
+        result.state = await exportState(again, config.storage_state);
+        await again.close();
+      }
     } else {
       result.state = await exportState(context, config.storage_state);
       await context.close();

@@ -89,6 +89,15 @@
     "when": "When",
     "link": "Link",
     "none_recorded": "None recorded",
+    "exploration": "Exploratory sessions",
+    "exploration_note": "Charter sessions of the plan: observations with their evidence, not case results; a finding becomes a defect draft only after the tester reproduced it",
+    "hypothesis": "Hypothesis",
+    "result": "Result",
+    "note": "Note",
+    "severity": "Severity",
+    "no_finding": "No finding",
+    "session_minutes": "Session",
+    "notes": "Notes",
     "attachment_manifest": "Attachment manifest",
     "footer_note": "Generated from the run folder without a model. Evidence presence does not prove product behaviour: open the captures before sharing them."
   }

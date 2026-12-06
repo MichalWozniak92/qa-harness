@@ -313,11 +313,22 @@ def load_session(run_dir: Path) -> dict:
     return read_json(path)
 
 
-def release(run_dir: Path) -> dict:
+MCP_OUTPUT = ".playwright-mcp"  # the pane's MCP server writes page snapshots and console logs to its working folder
+
+
+def release(run_dir: Path, root: Path = ROOT) -> dict:
+    """End the run's browser session. The MCP server's page snapshots and console logs of the site under test (a
+    signed-in page may show personal data) go with it; they were never evidence (step 7 demo B: 17 files left in the
+    project root)."""
     data = load_session(run_dir)
     data["released_at"] = iso()
     write_json_atomic(Path(run_dir) / SESSION, data)
-    return {"released": True}
+    output = Path(root) / MCP_OUTPUT
+    removed = 0
+    if output.is_dir() and not output.is_symlink():
+        removed = sum(1 for p in output.rglob("*") if p.is_file())
+        shutil.rmtree(output)
+    return {"released": True, "mcp_output_removed": removed}
 
 
 def smoke(run_dir: Path, root: Path = ROOT, path: str = "/", runner=subprocess.run) -> dict:
@@ -762,7 +773,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         if args.op == "session":
             out = session(run_dir, root, args.env)
         elif args.op == "release":
-            out = release(run_dir)
+            out = release(run_dir, root)
         elif args.op == "smoke":
             out = smoke(run_dir, root, args.path)
         elif args.op == "spec":

@@ -22,6 +22,9 @@ node_modules/
 # Builds, worktrees, caches (roles may read .cache/)
 .cache/
 
+# Playwright MCP browser output (console logs, page snapshots of the site under test) written to the root
+.playwright-mcp/
+
 # Private run folders and the design inbox
 runs/
 design-inbox/

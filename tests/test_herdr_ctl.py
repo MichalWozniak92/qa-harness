@@ -2,7 +2,9 @@
 socket or by polling, batch limits from outside the pane (rule 65), notifications with a plan B."""
 import json
 import os
+import shutil
 import socket
+import tempfile
 import threading
 import time
 
@@ -131,14 +133,30 @@ def test_wait_any_enforces_the_batch_time_limit(ordered, deployed):
     assert any(c[1:3] == ["agent", "send-keys"] and c[-1] == "ctrl+c" for c in fake.calls)
 
 
+def _socket_path(name: str) -> str:
+    """A socket in a fresh folder of the session's temporary directory: the clone's commit hook ran in Claude Code's
+    sandbox, which refused a bind in /tmp itself (step 7 demo B); short enough for macOS's 104-byte socket paths."""
+    base = tempfile.gettempdir()
+    folder = tempfile.mkdtemp(prefix="qh", dir=base if len(base) < 70 else "/tmp")
+    return os.path.join(folder, f"{name}.sock")
+
+
+def _bound(path: str) -> socket.socket:
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        server.bind(path)
+    except PermissionError:  # a sandbox may refuse any local socket; the suite outside it runs the test
+        server.close()
+        shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+        pytest.skip("this sandbox refuses binding a local socket")
+    server.listen(1)
+    return server
+
+
 def test_wait_any_reads_the_event_socket(ordered, deployed, tmp_path):
     fake = FakeHerdr()
-    path = f"/tmp/qa-herdr-{os.getpid()}.sock"
-    if os.path.exists(path):
-        os.unlink(path)
-    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(path)
-    server.listen(1)
+    path = _socket_path("events")
+    server = _bound(path)
 
     def serve():
         conn, _ = server.accept()
@@ -159,18 +177,14 @@ def test_wait_any_reads_the_event_socket(ordered, deployed, tmp_path):
         assert event["event"] == "done" and event["status"] == "done"
     finally:
         server.close()
-        os.unlink(path)
+        shutil.rmtree(os.path.dirname(path), ignore_errors=True)
 
 
 def test_wait_any_ignores_the_idle_event_of_a_merged_batch(ordered, deployed):
     """Step 5 demo: after a merge the pane goes done -> idle; that event must not report the merged batch again."""
     fake = FakeHerdr()
-    path = f"/tmp/qa-herdr-idle-{os.getpid()}.sock"
-    if os.path.exists(path):
-        os.unlink(path)
-    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(path)
-    server.listen(1)
+    path = _socket_path("idle")
+    server = _bound(path)
 
     def serve():
         conn, _ = server.accept()
@@ -191,7 +205,7 @@ def test_wait_any_ignores_the_idle_event_of_a_merged_batch(ordered, deployed):
         assert herdr_ctl.wait_any(ordered, 500, deployed, h, poll=0.1)["event"] == "timeout"
     finally:
         server.close()
-        os.unlink(path)
+        shutil.rmtree(os.path.dirname(path), ignore_errors=True)
 
 
 def test_session_cost_reads_the_pane_transcript(deployed, tmp_path, monkeypatch):

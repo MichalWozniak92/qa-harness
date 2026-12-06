@@ -79,8 +79,10 @@ PLAYWRIGHT_MCP = re.compile(r"^mcp__playwright-test__")
 # The playwright-test MCP server offers 92 tools (1.65.1); the pane uses the generator's and the healer's, without
 # arbitrary page code (browser_evaluate, browser_run_code_unsafe: document.cookie), single request bodies, cookies,
 # storage and storage state (rule 9), coordinates, routes outside the run's record and recordings (build step 7).
+# browser_find searches the same accessibility snapshot as browser_snapshot (read-only, step 7 demo B).
 PLAYWRIGHT_ALLOWED = {
-    "browser_click", "browser_drag", "browser_file_upload", "browser_handle_dialog", "browser_hover", "browser_navigate",
+    "browser_click", "browser_drag", "browser_file_upload", "browser_find", "browser_handle_dialog", "browser_hover",
+    "browser_navigate",
     "browser_navigate_back", "browser_press_key", "browser_select_option", "browser_snapshot", "browser_type",
     "browser_verify_element_visible", "browser_verify_list_visible", "browser_verify_text_visible", "browser_verify_value",
     "browser_wait_for", "browser_close", "browser_console_messages", "browser_generate_locator", "browser_network_requests",
@@ -533,9 +535,14 @@ def _approved(env: dict, case_ids: list[str]) -> bool:
     return bool(case_ids) and all(c in approvals for c in case_ids)
 
 
-def _expected_changed(before: str, after: str) -> bool:
+def _expected_changed(before: str, after: str, additions: bool = False) -> bool:
+    """Whether the expected values (assertion literals) differ. With `additions` (a charter's own reproducing test)
+    only a changed or removed value counts: a new assertion makes the observation stricter, while changing one would
+    turn a refuted hypothesis into a confirmed one (step 7 demo B: an added URL check was refused)."""
+    from collections import Counter
     from scripts.automation_lint import assertion_literals
-    return sorted(v for _, v in assertion_literals(before)) != sorted(v for _, v in assertion_literals(after))
+    old, new = Counter(v for _, v in assertion_literals(before)), Counter(v for _, v in assertion_literals(after))
+    return bool(old - new) if additions else old != new
 
 
 def check_web_design(tool: str, tool_input: dict, root: Path, cwd: str | None, role: str, env: dict) -> Decision | None:
@@ -568,7 +575,8 @@ def check_web_design(tool: str, tool_input: dict, root: Path, cwd: str | None, r
             for e in edits:  # the file as it will be: an edit's snippet alone may cut a matcher in half
                 after = after.replace(e.get("old_string", ""), e.get("new_string", ""),
                                       -1 if (e.get("replace_all") or tool_input.get("replace_all")) else 1)
-            changed = _expected_changed(current, after)
+            from scripts.web import CHARTER_HEADER
+            changed = _expected_changed(current, after, additions=bool(CHARTER_HEADER.search(current)))
             if current and changed and not _approved(env, cases):
                 return deny("This change alters an expected value of an assertion (the literal a matcher checks). The healer "
                             "may change locators, matchers, waits and input data, never what the case expects (rule 63). "

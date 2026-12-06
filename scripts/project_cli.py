@@ -70,10 +70,10 @@ def register(sub) -> None:
     from scripts.app_knowledge import KINDS
     s = sub.add_parser("knowledge", help="App knowledge registry (docs/app-knowledge.json): list, propose, accept, retire")
     ops = s.add_subparsers(dest="op", required=True)
-    o = ops.add_parser("list"); o.add_argument("--area", action="append"); o.add_argument("--platform", choices=["ios", "android"])
+    o = ops.add_parser("list"); o.add_argument("--area", action="append"); o.add_argument("--platform", choices=["ios", "android", "web"])
     o.add_argument("--json", action="store_true")
     o = ops.add_parser("propose"); o.add_argument("--run"); o.add_argument("--area", default="general")
-    o.add_argument("--kind", choices=KINDS, required=True); o.add_argument("--platform", choices=["all", "ios", "android"], default="all")
+    o.add_argument("--kind", choices=KINDS, required=True); o.add_argument("--platform", choices=["all", "ios", "android", "web"], default="all")
     o.add_argument("--text", required=True); o.add_argument("--source", required=True, help="tester, or where the fact comes from")
     o = ops.add_parser("propose-file"); o.add_argument("file"); o.add_argument("--run")
     o.add_argument("--source", required=True)

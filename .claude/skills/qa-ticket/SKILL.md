@@ -209,9 +209,10 @@ For expected results only the requirements registry (rule 58).
      with `wait-any` (event `done` when the script finished), then merge `results/exec-manual-<p>-b<n>.json`.
    - Interruptions: `python3 qa.py stop <run>` is the kill switch (also from a second terminal); after a broken session
      `python3 qa.py resume <run>` lists what to check and clean first, and only then what to repeat (rule 60).
-   - Web (module `web`, build step 7): before the first web batch `python3 qa.py web session <run>` (browser, base URL
-     from the profile, the stored sign-in; never production) and `python3 qa.py web smoke <run>` (gate 3 for web: a FAIL
-     stops the web batches with its reason). A web environment behind a sign-in: the tester signs in once with `python3
+   - Web (module `web`, build step 7): no device reservation and no provenance (the deployed site's version is unknown:
+     name it as a limitation); before the first web batch `python3 qa.py web session <run>` (browser, base URL from the
+     profile, the stored sign-in; never production) and `python3 qa.py web smoke <run>` (gate 3 for web: a FAIL stops
+     the web batches with its reason). A web environment behind a sign-in: the tester signs in once with `python3
      qa.py web login` (a Chromium window with the persistent profile in `.local/`; password and MFA by hand, rule 9).
      Web batches run in the `exec-web` pane like the phones' (same groups and IDs); its order names each case's mode
      (`suite`, `generate`, `explore`). A merged result's `assertion_proposals` go to the tester as separate items: only
@@ -219,8 +220,10 @@ For expected results only the requirements registry (rule 58).
      lets the pane's healer change it; otherwise the case keeps the case's words, rule 63). A web FAIL with
      `failure.kind: assertion` gets a log triage request with its collector summary. Exploration on web (a plan
      charter, or the tester asks for one): `python3 qa.py exec charter <run> --charter CH-<n>` queues it after the
-     groups and the drive runs it in the exec-web pane; its merge writes `exploration.md`; show the findings, each a
-     defect draft only after the tester reproduced it (rule 22).
+     groups and the drive runs it in the exec-web pane within the charter's time box (`--minutes <n>` for a second
+     session the tester extended); its merge writes `exploration.md` and proposes the session's knowledge like a batch;
+     show the findings, each a defect draft only after the tester reproduced it (rule 22). A run with charters only has
+     no rows for `verify order`: skip it, the verdict follows from run-results.json.
    - Design comparison (module `design`, rule 41, gate 22): after the batches that captured the design cases
      (`INCONCLUSIVE/design_review_pending`), `python3 qa.py figma compare <run>`, then `python3 qa.py figma order <run>`
      and start the `figma-compare` subagent in the background with the order (images never enter your context);

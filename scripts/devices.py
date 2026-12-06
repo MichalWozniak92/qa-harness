@@ -56,7 +56,8 @@ def _require_android(platform: str) -> None:
 
 def _require_known(platform: str) -> None:
     if platform not in {"ios", "android"}:
-        raise HarnessError(f"Unknown device platform {platform!r} (ios or android)")
+        raise HarnessError(f"Unknown device platform {platform!r} (ios or android)"
+                           + ("; web runs in a browser session: python3 qa.py web session <run>" if platform == "web" else ""))
 
 
 def target_udid(session: dict, target: str = "phone") -> tuple[str, bool]:

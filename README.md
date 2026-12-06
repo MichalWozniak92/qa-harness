@@ -134,10 +134,15 @@ flowchart TB
   matchers' literals), and `test.fixme`/`skip` are never accepted. Tests of `generate` cases reach
   `automation/playwright/` only through the change list, gate 17 (ESLint, tsc, own checks, three green runs, a
   mutation probe through a Playwright route, assertion values from the case, the reviewer) and `qa.py web promote`.
-  An exploratory session of a plan charter runs on web as its own batch (`qa.py exec charter <run> --charter CH-<n>`):
-  the pane decides every hypothesis with evidence and turns each finding into a run-only reproducing test
-  (`// qa-charter:`); the merge writes `exploration.md`. The pane may use only the generator's and the healer's MCP tools
-  (no page code, cookies, storage, request bodies, coordinates or routes).
+  An exploratory session of a plan charter runs on web as its own batch (`qa.py exec charter <run> --charter CH-<n>`,
+  `--minutes <n>` for a second session you extend): its limits follow the charter's time box (20% over it, 30 tool
+  calls plus 4 per minute, `exec.charter_tool_calls_per_minute`); the pane decides every hypothesis with wrapper
+  evidence and turns each finding into a run-only reproducing test (`// qa-charter:`, which may get stricter but never
+  changes an expected value); the merge writes `exploration.md`, proposes the session's web facts as app knowledge and
+  the report shows the sessions with their evidence in the attachment manifest. The pane may use only the generator's
+  and the healer's MCP tools and `browser_find` (no page code, screenshots outside the wrapper, cookies, storage,
+  request bodies, coordinates or routes); a browser action fails after 15 s (`QA_WEB_ACTION_TIMEOUT_MS`) and a silent
+  MCP call after 5 minutes. `qa.py web release` also removes the MCP server's page snapshots (`.playwright-mcp/`).
   A navigation guard in the fixtures blocks hosts outside the environment (rule 8); a sign-in is done by you in a
   Chromium window with a persistent profile in `.local/` (`qa.py web login`), and the wrapper passes the stored session
   to Playwright (rule 9).
@@ -340,7 +345,7 @@ the decision log follow.
    `.cache/`, `automation/playwright/` in the project); `--browsers` also downloads Playwright's Chromium into
    `~/Library/Caches/ms-playwright` when `doctor` says it is missing (user level, about 250 MB). A web environment behind a
    sign-in: `python3 qa.py web login [--env <name>]` opens Chromium with the persistent profile in `.local/chromium/`;
-   sign in yourself and close the window.
+   sign in yourself and close the window (closing the last window is enough; Chromium may keep running on macOS).
 8. Run `python3 qa.py doctor`. In the template it reports "template mode"; in a deployment it checks the
    profile, tool versions, the remote, project isolation (auto memory, global Claude content, keychain
    namespace) and the enabled modules.

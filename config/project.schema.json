@@ -1253,6 +1253,12 @@
             }
           }
         },
+        "charter_tool_calls_per_minute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Tool calls per minute of a charter session's time box on top of 30 (default 4: a 25-minute charter gets 130)"
+        },
         "account_switch_tool_calls": {
           "type": "integer",
           "minimum": 0,

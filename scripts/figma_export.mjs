@@ -41,6 +41,17 @@ async function exportFrame(page, frame) {
   }
 }
 
+// The tester closes the window when done. On macOS Chromium keeps running after its last window is closed, so the
+// context's close event alone never came (step 7 demo: the login waited the full 1800 s): the last page closing ends it.
+function windowClosed(context) {
+  return new Promise((resolve) => {
+    const check = () => { if (context.pages().length === 0) resolve('window'); };
+    context.on('close', () => resolve('context'));
+    context.on('page', (page) => page.on('close', check));
+    for (const page of context.pages()) page.on('close', check);
+  });
+}
+
 async function main() {
   const headless = config.command !== 'login';
   const context = await chromium.launchPersistentContext(config.profile_dir, {
@@ -49,7 +60,7 @@ async function main() {
   const page = context.pages()[0] || (await context.newPage());
   if (config.command === 'login') {
     await page.goto('https://www.figma.com/login', { waitUntil: 'domcontentloaded' }).catch(() => {});
-    await new Promise((resolve) => context.on('close', resolve));
+    if ((await windowClosed(context)) === 'window') await context.close();
     return { command: 'login', signed_in: 'the tester closed the window' };
   }
   const frames = [];

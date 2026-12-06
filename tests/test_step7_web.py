@@ -516,9 +516,10 @@ def test_the_skill_uses_tools_of_the_installed_playwright_agents():
     skill = (REPO / ".claude/skills/qa-exec-web/SKILL.md").read_text()
     named = set(re.findall(r"`((?:browser|generator|planner|test)_[a-z_]+)`", skill))
     allowed = named - {"browser_evaluate", "browser_run_code_unsafe"}  # named in the skill as refused
-    assert known and allowed and allowed <= known, allowed - known
+    read_only = {"browser_find"}  # searches the snapshot browser_snapshot returns (step 7 demo B)
+    assert known and allowed and allowed <= known | read_only, allowed - known
     assert allowed <= guards.PLAYWRIGHT_ALLOWED, allowed - guards.PLAYWRIGHT_ALLOWED
-    assert guards.PLAYWRIGHT_ALLOWED <= known | {"browser_navigate_back", "browser_close"}
+    assert guards.PLAYWRIGHT_ALLOWED <= known | {"browser_navigate_back", "browser_close"} | read_only
 
 
 # --- exploratory sessions on web (charter batches) ------------------------------------------------
@@ -582,3 +583,132 @@ def test_charter_header_passes_the_generator_guard(web_run, web_root):
     name = str((web_run / "automation/playwright/tests/CH-1-x.spec.ts").relative_to(web_root))
     code = spec_text("L-0eb001").replace("// qa-case: L-0eb001", "// qa-charter: CH-1")
     assert not denied(pane(web_root, web_run, "mcp__playwright-test__generator_write_test", {"fileName": name, "code": code}))
+
+
+# --- step 7 demo B: the web exploration run ---------------------------------------------------------
+
+def charter_result(run_id: str, number: int, **session) -> dict:
+    return {"schema_version": 1, "run_id": run_id, "batch": number, "executor": "exec-web", "platform": "web",
+            "kind": "charter", "device": {"name": "chromium", "os_version": "macOS", "build": "staging"}, "cases": [],
+            "returned": [], "carry_over": [], "usage": {},
+            "charters": [dict({"id": "CH-1", "hypotheses": [{"text": "Collection fee shows Free", "result": "not_checked",
+                                                              "note": "the store list hung"}], "findings": []}, **session)]}
+
+
+def test_a_charter_session_lives_by_its_time_box(web_run, web_root):
+    """Demo B: the charter batches got the run budget's 180 minutes and 30 tool calls; the second session's 15 minutes
+    the tester granted were nowhere."""
+    charter_plan(web_run, web_root)
+    first = exec_queue.queue_charter(web_run, "CH-1", "web", web_root)
+    order = exec_queue.write_order(web_run, first["id"], web_root)
+    assert order["limits"]["minutes"] == 24.0 and order["limits"]["tool_calls"] == 30 + 4 * 20
+    state.update_batch(web_run, first["id"], {"status": "done"}, web_root)
+    with pytest.raises(HarnessError, match="1 to 240"):
+        exec_queue.queue_charter(web_run, "CH-1", "web", web_root, minutes=500)
+    second = exec_queue.queue_charter(web_run, "CH-1", "web", web_root, minutes=15)
+    assert second["minutes"] == 15.0
+    order = exec_queue.write_order(web_run, second["id"], web_root)
+    assert order["limits"]["minutes"] == 18.0 and order["limits"]["tool_calls"] == 90
+    assert "Time box: 15.0 minutes" in (web_run / f"orders/exec-web-b{second['number']}.md").read_text()
+    set_profile(web_root, exec={"charter_tool_calls_per_minute": 6})
+    assert exec_queue._limits(state.load(web_run, "run.json", web_root), json.loads((web_root / "config/project.json").read_text()),
+                              second, [], charter_box=20)["tool_calls"] == 30 + 6 * 15
+
+
+def test_a_charter_merge_proposes_knowledge_and_records_its_minutes(web_run, web_root):
+    """Demo B: the session's web facts were refused by the schema (platform web), then lost by the charter merge; the
+    exploration view said '? min'."""
+    charter_plan(web_run, web_root)
+    batch = exec_queue.queue_charter(web_run, "CH-1", "web", web_root)
+    exec_queue.write_order(web_run, batch["id"], web_root)
+    state.update_batch(web_run, batch["id"], {"status": "running", "started_at": iso()}, web_root)
+    run_id = state.load(web_run, "run.json", web_root)["run_id"]
+    result = charter_result(run_id, batch["number"])
+    result["knowledge"] = [{"kind": "quirk", "platform": "web", "area": "checkout",
+                            "text": "A cookie banner covers the page on the first visit; Allow all dismisses it"}]
+    path = web_run / f"results/exec-web-b{batch['number']}.json"
+    write_json(path, result)
+    merged = state.merge_result(web_run, path, web_root)
+    assert merged["knowledge_proposed"] == ["P-1"]
+    from scripts import app_knowledge
+    assert app_knowledge.pending(web_root, web_run)[0]["platform"] == "web"
+    session = json.loads((web_run / "exploration/CH-1-web.json").read_text())
+    assert isinstance(session["minutes"], float) and "? min" not in (web_run / "exploration.md").read_text()
+
+
+def test_the_plan_view_shows_charters(web_run, web_root):
+    plan = dict(web_plan(), run_id="r", status="proposed", cases=[], charters=[
+        {"id": "CH-1", "goal": "Explore the order summary", "area": "checkout", "time_box_minutes": 25, "executor": "agent",
+         "data": "guest", "hypotheses": [{"text": "Collection shows Free", "source": "QAT-7-AC1"}]}])
+    view = run_folder.render_plan_view(plan, "QAT-7")
+    assert "No cases yet" not in view and "No scripted cases" in view
+    assert "### CH-1: checkout (25 min, agent)" in view and "1. Collection shows Free (source: QAT-7-AC1)" in view
+    assert "No cases yet" in run_folder.render_plan_view(dict(plan, charters=[]), "QAT-7")
+
+
+def test_the_report_shows_the_exploration_and_lists_its_evidence(web_run, web_root):
+    """Demo B: the comment draft had no attachment because the report's manifest listed only case evidence."""
+    charter_plan(web_run, web_root)
+    batch = exec_queue.queue_charter(web_run, "CH-1", "web", web_root)
+    exec_queue.write_order(web_run, batch["id"], web_root)
+    run_id = state.load(web_run, "run.json", web_root)["run_id"]
+    test = write_run_test(web_run, "L-0eb001", spec_text("L-0eb001").replace("// qa-case: L-0eb001", "// qa-charter: CH-1"),
+                          name="CH-1-fee.spec.ts")
+    shot = web.run_test(web_run, "CH-1", web_root, runner=FakePlaywright(["pass"]), test_name=test.name)
+    result = charter_result(run_id, batch["number"], minutes=7, notes="store list hung")
+    result["charters"][0]["hypotheses"] = [{"text": "Collection fee shows Free", "result": "refuted",
+                                            "evidence": [shot["junit"], *shot["screenshots"], "artifacts/CH-1/web/x.zip"]}]
+    (web_run / "artifacts/CH-1/web").mkdir(parents=True, exist_ok=True)
+    (web_run / "artifacts/CH-1/web/x.zip").write_bytes(b"zip")
+    path = web_run / f"results/exec-web-b{batch['number']}.json"
+    write_json(path, result)
+    state.merge_result(web_run, path, web_root)
+    from scripts import handoff_gallery
+    report = handoff_gallery.generate(web_run, web_root)
+    page = (report / "results.html").read_text()
+    assert 'id="exploration"' in page and "Collection fee shows Free" in page and "store list hung" in page
+    manifest = json.loads((report / handoff_gallery.MANIFEST).read_text())
+    listed = {a["localPath"]: a for a in manifest["attachments"]}
+    assert shot["junit"] in listed and listed[shot["junit"]]["scenario"] == ["CH-1"]
+    assert "artifacts/CH-1/web/x.zip" not in listed  # a format the report cannot show is left out for a session
+
+
+def test_demo_b_guard_fixes(web_run, web_root):
+    assert not denied(pane(web_root, web_run, "mcp__playwright-test__browser_find", {"text": "Pick up in store"}))
+    assert denied(pane(web_root, web_run, "mcp__playwright-test__browser_take_screenshot", {}), "not one of the generator's")
+    charter = write_run_test(web_run, "L-0eb001", spec_text("L-0eb001").replace("// qa-case: L-0eb001", "// qa-charter: CH-1"),
+                             name="CH-1-fee.spec.ts")
+    added = {"file_path": str(charter), "old_string": "    await page.goto('/cart');\n",
+             "new_string": "    await page.goto('/cart');\n    await expect(page).toHaveURL(/cart/);\n"}
+    assert not denied(pane(web_root, web_run, "Edit", added))  # a charter test may get stricter
+    changed = {"file_path": str(charter), "old_string": "toHaveText('Free')", "new_string": "toHaveText('£2.00')"}
+    assert denied(pane(web_root, web_run, "Edit", changed), "expected value")
+    removed = {"file_path": str(charter), "old_string": "    await expect(page.getByTestId('fee')).toHaveText('Free');\n",
+               "new_string": ""}
+    assert denied(pane(web_root, web_run, "Edit", removed), "expected value")
+    case = write_run_test(web_run, "L-0eb002")
+    assert denied(pane(web_root, web_run, "Edit", dict(added, file_path=str(case))), "expected value")  # a case keeps its oracle
+
+
+def test_web_release_removes_the_mcp_output_and_web_has_no_provenance(web_run, web_root):
+    output = web_root / web.MCP_OUTPUT
+    output.mkdir()
+    (output / "page-1.yml").write_text("- heading 'Cart'")
+    assert web.release(web_run, web_root) == {"released": True, "mcp_output_removed": 1}
+    assert not output.exists()
+    from scripts import devices, provenance
+    with pytest.raises(HarnessError, match="no build provenance and no device"):
+        provenance.resolve(web_run, "web", web_root)
+    with pytest.raises(HarnessError, match="web session"):
+        devices._require_known("web")
+
+
+def test_demo_b_configuration_fixes():
+    config = (REPO / "templates/playwright/playwright.config.ts").read_text()
+    assert "actionTimeout: Number(env.QA_WEB_ACTION_TIMEOUT_MS || 15000)" in config and "navigationTimeout" in config
+    project = json.loads((REPO / ".claude/settings.json").read_text())["env"]
+    pane_env = json.loads((REPO / "config/claude/pane-settings.json").read_text())["env"]
+    assert project.items() <= pane_env.items() and pane_env["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"] == "300000"
+    for helper in ("scripts/web_session.mjs", "scripts/figma_export.mjs"):
+        assert "context.pages().length === 0" in (REPO / helper).read_text(), helper
+    assert ".playwright-mcp/" in (REPO / ".gitignore").read_text().splitlines()

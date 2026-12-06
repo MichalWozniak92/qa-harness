@@ -27,6 +27,7 @@ ORDER_SECTIONS = ["Device", "Batch", "Carry over", "Outputs", "Permissions", "Li
 RESULT_KNOWLEDGE = 5  # app_knowledge.RESULT_LIMIT
 FINISHED = {"done", "cancelled"}
 CLEANUP_LIMITS = {"minutes": 15.0, "tool_calls": 60}
+CHARTER_CALLS_PER_MINUTE = 4
 ACCOUNT_SWITCH_CALLS = 30  # one sign-in with a mailbox code, and the switch back in cleanup (step 4 demo: 70 calls ran out)
 PERMISSIONS = ("- Only the reserved device of this order; agent-device and `python3 qa.py` commands; no other device, no Jira, "
                "testomat.io or Postman; no app reset or reinstall unless a Fresh install line below allows it; a sign-out "
@@ -212,9 +213,11 @@ def queue_cleanup(run_dir: Path, platform: str, root: Path = ROOT, note: str | N
     return batch
 
 
-def queue_charter(run_dir: Path, charter_id: str, platform: str = "web", root: Path = ROOT) -> dict:
+def queue_charter(run_dir: Path, charter_id: str, platform: str = "web", root: Path = ROOT,
+                  minutes: float | None = None) -> dict:
     """An exploratory session of a plan charter as its own batch after every group (build step 7): on web the exec-web
-    pane explores with Playwright's tools and turns each finding into a run-only test as its evidence."""
+    pane explores with Playwright's tools and turns each finding into a run-only test as its evidence. `minutes` is the
+    session's own time box (the tester's extension for a second session), else the charter's."""
     run_dir = Path(run_dir)
     run, plan = _plan_and_run(run_dir, root)
     if platform != "web":
@@ -231,6 +234,10 @@ def queue_charter(run_dir: Path, charter_id: str, platform: str = "web", root: P
     batch = {"id": f"{platform}-b{number}", "platform": platform, "number": number, "executor": f"exec-{platform}",
              "kind": "charter", "charter": charter_id, "group": f"g{group}", "cases": [], "status": "pending", "order": None,
              "result": None, "started_at": None, "finished_at": None, "attempts": 0}
+    if minutes:
+        if not 1 <= minutes <= 240:
+            raise HarnessError("A charter session's time box is 1 to 240 minutes")
+        batch["minutes"] = float(minutes)
     _state().set_batches(run_dir, batches + [batch], root)
     return batch
 
@@ -318,9 +325,12 @@ def cleanup_items(run_dir: Path, run: dict, session: dict, platform: str, root: 
 
 # --- orders --------------------------------------------------------------------------------------
 
-def _limits(run: dict, data: dict, batch: dict, cases: list[dict], current_account: str | None = None) -> dict:
-    """Batch limits (rule 65). A cleanup-only batch has its own (`exec.cleanup_limits`); an agent batch gets extra tool
-    calls for every case account other than the one the device shows (`exec.account_switch_tool_calls`)."""
+def _limits(run: dict, data: dict, batch: dict, cases: list[dict], current_account: str | None = None,
+            charter_box: float | None = None) -> dict:
+    """Batch limits (rule 65). A cleanup-only batch has its own (`exec.cleanup_limits`); a charter session its time box
+    (`exec charter --minutes`, else the charter's) with 20% over it and tool calls per minute of it
+    (`exec.charter_tool_calls_per_minute`); an agent batch gets extra tool calls for every case account other than the
+    one the device shows (`exec.account_switch_tool_calls`)."""
     agent_batches = max(1, sum(1 for b in run.get("batches", []) if b["executor"] != "exec-manual"))
     budget = run["budget"]["limits"]
     estimate = sum(c.get("estimate_minutes") or 0 for c in cases)
@@ -331,6 +341,16 @@ def _limits(run: dict, data: dict, batch: dict, cases: list[dict], current_accou
     if batch.get("kind") == "cleanup":
         limits = dict(CLEANUP_LIMITS, cost_usd=cost, **thresholds)
         limits.update(settings.get("cleanup_limits") or {})
+        return limits
+    if batch.get("kind") == "charter":
+        # an exploratory session lives by its time box: the run budget's share (180 min) and 30 tool calls stopped
+        # the step 7 demo's sessions after 7 minutes of work while their clock never fired
+        box = float(batch.get("minutes") or charter_box or 30)
+        per_minute = int(settings.get("charter_tool_calls_per_minute", CHARTER_CALLS_PER_MINUTE))
+        limits = {"minutes": round(box * 1.2, 1), "tool_calls": 30 + per_minute * int(round(box)), "cost_usd": cost,
+                  **thresholds}
+        for key, value in (data.get("batch_limits") or {}).items():
+            limits[key] = value
         return limits
     limits = {
         "minutes": max(10.0, round((budget.get("minutes") or 60) / agent_batches, 1), round(estimate * 1.5, 1)),
@@ -576,7 +596,8 @@ def write_web_order(run_dir: Path, batch: dict, run: dict, plan: dict, data: dic
         "executor": batch["executor"], "platform": "web", "device_session": web.SESSION, "result_path": result_name(batch),
         "agent_device_session": None, "app_id": session["base_url"],
         "build": (session.get("build") or {}).get("version_name") or "deployed version unknown",
-        "cases": cases, "limits": _limits(run, data, batch, cases), "carry_over": carry_over,
+        "cases": cases, "limits": _limits(run, data, batch, cases, charter_box=(charter or {}).get("time_box_minutes")),
+        "carry_over": carry_over,
         "session_setup": bool(first), "setup_targets": ["browser"] if first else [],
         "cleanup": bool(web_batches) and web_batches[-1]["id"] == batch["id"], "proxy": None, "accounts": [],
         "notes": notes, "simulator": None, "previous_result": (previous_result(run, batch) or {}).get("result"),
@@ -585,8 +606,8 @@ def write_web_order(run_dir: Path, batch: dict, run: dict, plan: dict, data: dic
                     "name": session["browser"]["name"], "version": session["browser"].get("version"),
                     "viewport": session["viewport"], "stored_session": session["storage_state"]["present"],
                     "spec": spec["spec"], "seed": spec["seed"]}}
-    if charter:
-        order.update(kind="charter", charter=charter)
+    if charter:  # a second session the tester extended has its own time box (exec charter --minutes)
+        order.update(kind="charter", charter=dict(charter, time_box_minutes=batch.get("minutes") or charter["time_box_minutes"]))
     from scripts import app_knowledge
     areas = app_knowledge.areas_for_suites(sorted({cases_by_id[c["id"]].get("suite", "") for c in cases}), root)
     knowledge = app_knowledge.entries_for(root, areas, "web", app_knowledge.ORDER_LIMIT)

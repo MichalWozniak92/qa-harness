@@ -43,6 +43,10 @@ export default defineConfig({
     storageState: env.QA_WEB_STORAGE_STATE || undefined,
     viewport: viewport(env.QA_WEB_VIEWPORT),
     locale: env.QA_WEB_LOCALE || 'en-GB',
+    // The pane's MCP browser runs the seed with the test timeout off: without an action timeout a click on an element
+    // under a cookie banner waited 30 minutes in the step 7 demo (and kept the pane busy after its result was written).
+    actionTimeout: Number(env.QA_WEB_ACTION_TIMEOUT_MS || 15000),
+    navigationTimeout: Number(env.QA_WEB_NAVIGATION_TIMEOUT_MS || 30000),
     trace: 'on',
     screenshot: 'on',
     video: 'off',

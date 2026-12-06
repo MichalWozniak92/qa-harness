@@ -712,6 +712,12 @@
           "charter": {
             "type": "string",
             "pattern": "^CH-[0-9]+$"
+          },
+          "minutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 240,
+            "description": "A charter session's own time box (qa.py exec charter --minutes: the tester extended a second session), else the charter's"
           }
         }
       }

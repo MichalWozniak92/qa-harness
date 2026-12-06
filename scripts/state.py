@@ -617,19 +617,27 @@ def _merge_charter(run_dir: Path, run: dict, source: Path, result: dict, root: P
         raise HarnessError("Evidence files missing: " + ", ".join(missing[:5]))
     folder = Path(run_dir) / "exploration"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # the session's own minutes, else from the batch start to the result file: the batch's end waited 25 minutes for a
+    # hung browser call in the step 7 demo after the result was written
+    started = batch.get("started_at")
+    worked = round(max(0.0, (source.stat().st_mtime - parse_iso(started).timestamp()) / 60), 1) if started else None
     for session in sessions:
         write_json_atomic(folder / f"{session['id']}-{result['platform']}.json",
-                          dict(session, platform=result["platform"], batch=batch["id"], build=result["device"]["build"]))
+                          dict(session, platform=result["platform"], batch=batch["id"], build=result["device"]["build"],
+                               **({"minutes": worked} if session.get("minutes") is None and worked is not None else {})))
     _render_exploration(run_dir)
     findings = sum(len(s["findings"]) for s in sessions)
     note = f"charter {batch['charter']}: {findings} findings"
     batch.update(status="done", finished_at=iso(), note=note)
     _record_merge(run, source, "exploration.md", run_dir, note)
     save(run_dir, "run.json", run, root)
+    from scripts import app_knowledge
+    proposed = app_knowledge.from_result(root, run_dir, result, {})  # accepted by the tester at closure, as for cases
     return {"merged": 0, "kind": "charter", "charter": batch["charter"], "findings": findings,
             "hypotheses": {h["result"]: sum(1 for s in sessions for x in s["hypotheses"] if x["result"] == h["result"])
                            for s in sessions for h in s["hypotheses"]},
-            "returned": [], "carry_over": result["carry_over"], "ledger_rows": 0, "downgraded_no_evidence": []}
+            "returned": [], "carry_over": result["carry_over"], "ledger_rows": 0, "downgraded_no_evidence": [],
+            "knowledge_proposed": [p["id"] for p in proposed]}
 
 
 def _render_exploration(run_dir: Path) -> None:
@@ -637,7 +645,8 @@ def _render_exploration(run_dir: Path) -> None:
              "the tester reproduces each before a defect draft (rule 22).", ""]
     for path in sorted((Path(run_dir) / "exploration").glob("CH-*.json")):
         data = read_json(path)
-        lines += [f"## {data['id']} on {data['platform']} ({data.get('minutes', '?')} min, build {data.get('build')})", ""]
+        minutes = data.get("minutes")
+        lines += [f"## {data['id']} on {data['platform']} ({'?' if minutes is None else minutes} min, build {data.get('build')})", ""]
         lines += [f"- Hypothesis: {h['text']}: **{h['result']}**" + (f" ({h['note']})" if h.get("note") else "")
                   + (f"; evidence {', '.join(h['evidence'])}" if h.get("evidence") else "") for h in data["hypotheses"]]
         lines += [f"- Finding ({f.get('severity', 'unrated')}): {f['title']}: {f['observed']}"
