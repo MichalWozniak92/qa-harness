@@ -9,7 +9,7 @@
       {"id": "execute", "name": "Execution: automation first, then agent, then tester batch", "owner": "superagent"},
       {"id": "verify_report", "name": "Verification and report", "owner": "verifier"},
       {"id": "maintain", "name": "Maintenance: change list, regression delta, candidates (gate 19)", "owner": "superagent"},
-      {"id": "close", "name": "Closure: cleanup, panes closed, /rename and /clear proposed", "owner": "superagent"}
+      {"id": "close", "name": "Closure: cleanup, panes closed, /clear proposed (/rename optional)", "owner": "superagent"}
     ],
     "discovery": [
       {"id": "stage", "name": "Project stage", "owner": "superagent"},

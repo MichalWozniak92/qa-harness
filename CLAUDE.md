@@ -15,7 +15,7 @@ bans live in hooks and deny rules. This file holds only rules every session need
 2. Rules: `config/qa-workflow-rules.md` is the single source of rules. Precedence: the tester's current
    instruction, then project rules, then the profile, then skill defaults (rule 1).
 3. No task starts without `config/project.json` with `modules`. One ticket, one session; a second ticket
-   needs `/rename` and `/clear` first (rule 34).
+   needs `/clear` first; `/rename` before it is optional (rule 34).
 4. No evidence, no PASS. Use only the status dictionary in `config/statuses.json` (rule 2).
 5. State files (`run.json`, `plan.json`, `run-results.json`, `created-records.jsonl`, `risk-acceptance.json`,
    `requirements/*.json`) change only through `python3 qa.py state ...`. Roles write `proposals/`,
