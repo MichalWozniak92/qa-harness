@@ -209,6 +209,7 @@ Keep entries short and factual. Do not copy account identifiers, tokens, persona
 | 2026-12-05 | Rule 61 in the shell refuses a write whose target is a state file (a redirect, `tee`, `mv`, `cp` into it, `sed -i`, inline code with a write call that names one); reading state files with `cat`, `jq` or `python3 -c` passes, and a heredoc into `cat > file` counts as writing that file, not as running code | Build step 7 demo A (BB12) | Build agent | 2027-03-05 | — (the guard of rule 61) | — |
 | 2026-12-05 | A charter session's limits follow its time box: 20% over it in minutes and 30 tool calls plus 4 per minute of it (`exec.charter_tool_calls_per_minute`); `exec charter --minutes` gives a second session the time box the tester grants | Build step 7 demo B (BB15) | Build agent | 2027-03-05 | qa-ticket execution, qa-exec-web Charter | — |
 | 2026-12-05 | The pane's own charter test may get stricter (an added assertion) but never changes or loses an expected value; a case test keeps rule 63 as it was (no added, changed or removed expected value without the tester). `browser_find` joins the pane's MCP tools as a read-only search of the snapshot; screenshots come only from the wrapper | Build step 7 demo B (BB21) | Build agent, for Michał's review | 2027-03-05 | Rule 63 (charter tests) | — |
+| 2026-12-06 | 0.7.0 accepted by the tester, with the decision rows of demo B (charter limits, charter tests that may get stricter, `browser_find`); `build/step-7` fast-forwarded into `main`; the first project's clone upgraded from the local `main` through its temporary `build` remote, removed afterwards. A test of the session called `web release` without the test's root and removed the real `.playwright-mcp/` folder during the clone's upgrade checks; fixed with this row | Tester | Michał | — | — | — |
 
 ## Step 0: assumption checks (2026-11-26)
 
@@ -601,6 +602,7 @@ that is done names where; a planned item names its build step.
 | The iPhone reservation fails while CoreDevice shows the phone `available (paired)` without a tunnel; a read-only `devicectl` details call raised it (BB12), the reservation could make that call itself | Build agent | A later core version |
 | The label placement uses one scale and the left labels for the horizontal offset: on a wider app card the right-aligned values shift (BB8); the figma-compare subagent reads it as a card position difference | Build agent | When a project needs it |
 | The drive waits for a pane to settle even after its valid result is written; a background task kept the pane busy for 25 minutes (BB16). The timeouts bound it to minutes now; a settled-result check (the batch's result valid and unchanged for a while) is a candidate if it comes back | Build agent | A later core version |
+| `qa.py upgrade` does not refresh the managed web project files (`automation/playwright/playwright.config.ts` and the fixtures): after the 0.7.0 fixes `doctor` warned and `web setup` copied them; the upgrade could run the scaffold when the web module is on | Build agent | A later core version |
 
 ### Done or moved
 

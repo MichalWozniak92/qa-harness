@@ -183,7 +183,7 @@ def test_session_and_smoke(web_run, web_root, monkeypatch):
     monkeypatch.setattr(web, "_helper", lambda root, config, runner=None, timeout=120: {
         "status": 200, "final_url": BASE, "title": "Shop", "body_text_length": 10})
     assert web.smoke(web_run, web_root)["result"] == "PASS"
-    assert web.release(web_run)["released"]
+    assert web.release(web_run, web_root)["released"]  # the default root is the real harness root
     from scripts import run_control
     assert not any("web browser session" in p for p in run_control.cleanup_check(web_run, web_root))
 
