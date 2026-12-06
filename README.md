@@ -249,8 +249,8 @@ flowchart TB
 | --- | --- | --- | --- |
 | claude-code | 2.1.333 | core | `claude --version` |
 | herdr | 0.9.5 | core | brew install herdr && herdr integration install claude |
-| agent-device | 0.21.43 | mobile-ios, mobile-android | npm i -g --prefix "$HOME/.local" agent-device@0.21.43 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM) |
-| maestro | 2.12.1 | mobile-ios, mobile-android, automation | MAESTRO_VERSION=2.12.1 bash <(curl -fsSL https://get.maestro.mobile.dev) |
+| agent-device | 0.21.44 | mobile-ios, mobile-android | npm i -g --prefix "$HOME/.local" agent-device@0.21.44 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM) |
+| maestro | 2.13.0 | mobile-ios, mobile-android, automation | MAESTRO_VERSION=2.13.0 bash <(curl -fsSL https://get.maestro.mobile.dev) |
 | xcode | 27.2 (27B52) | mobile-ios | `xcodebuild -version` |
 | xcode-command-line-tools | 27.2.0.0.1792721180 | mobile-ios | `pkgutil --pkg-info=com.apple.pkg.CLTools_Executables` |
 | macos | 27.0.1 | core | `sw_vers -productVersion` |
@@ -268,8 +268,8 @@ flowchart TB
 | jq | 1.8.2 | core | brew install jq |
 | proxyman | 26.6.1 | proxy | `defaults read /Applications/Proxyman.app/Contents/Info.plist CFBundleShortVersionString` |
 | check-tests | 0.22.2 | core | `npx check-tests@0.22.2 --version` |
-| testomatio-reporter | 2.25.0 | automation | `npm view @testomatio/reporter@2.25.0 version` |
-| testomatio-mcp | 3.3.0 | core | `npm view @testomatio/mcp@3.3.0 version` |
+| testomatio-reporter | 2.26.0 | automation | `npm view @testomatio/reporter@2.26.0 version` |
+| testomatio-mcp | 3.4.0 | core | `npm view @testomatio/mcp@3.4.0 version` |
 | playwright | 1.65.1 | web | python3 qa.py web setup (npm ci from package.json) |
 | playwright-chromium | 1255 | web | python3 qa.py web setup --browsers (downloads into the user's browser cache, no admin rights) |
 | eslint | 10.16.0 | web | python3 qa.py web setup (npm ci from package.json) |

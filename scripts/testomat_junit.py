@@ -26,8 +26,8 @@ from pathlib import Path
 from scripts import automation_index, testomat
 from scripts.common import ROOT, HarnessError, iso, read_json, write_json_atomic
 
-REPORTER = "@testomatio/reporter@2.25.0"
-# Reporter 2.25.0 prints "Report ID: <id>" and ".../report/<id>"; older ones printed ".../runs/<id>". The ID is the run's.
+REPORTER = "@testomatio/reporter@2.26.0"
+# Reporter 2.25.0 and 2.26.0 print "Report ID: <id>" and ".../report/<id>"; older ones printed ".../runs/<id>". The ID is the run's.
 RUN_URL = re.compile(r"(?:/runs?/|/report/|Report ID:\s*)([0-9a-f]{8})\b")
 
 
