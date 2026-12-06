@@ -338,6 +338,16 @@ def test_a_pass_verdict_allows_pass_claims_and_jira_wiki_headings(deployed):
         .replace("iOS: PASS - L-0a0001 verified", "iOS: BLOCKED - L-0a0001")
     assert not has(hc.check_comment(blocked, comment_results("BLOCKED"), manifest, [], deployed, "markdown", (), []),
                    "but the verdict is BLOCKED")  # 'pass' inside an attachment file name is not a claim
+    risky = comment_results("FAIL")
+    risky["open_risks"] = ["Members may never see the mission completed"]
+    verbatim = blocked.replace("QA result: BLOCKED", "QA result: FAIL").replace("iOS: BLOCKED", "iOS: FAIL") \
+        .replace("Open risks\nNone recorded", "Open risks\n- Members may never see the mission completed")
+    assert verbatim != blocked
+    assert not has(hc.check_comment(verbatim, risky, manifest, [], deployed, "markdown", (), []),
+                   "but the verdict is FAIL")  # a claim word inside a verbatim open risk (rule 21) is not a claim
+    added = verbatim.replace("mission completed", "mission completed\n- Everything else passed")
+    assert has(hc.check_comment(added, risky, manifest, [], deployed, "markdown", (), []),
+               "says passed but the verdict is FAIL")  # other text in Open risks is still scanned
     rejected = [{"title": "short", "fingerprint": "f00dfeed01"}]
     assert has(hc.check_comment(markdown + "\nf00dfeed01\n", comment_results(), {}, rejected, deployed, "markdown", (), []),
                "names the rejected finding 'short'")

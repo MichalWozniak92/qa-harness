@@ -349,7 +349,15 @@ def check_comment(text: str, results: dict, manifest: dict, rejected: list[dict]
     if verdict.get("status") != "PASS":
         outcome = expected[0] if expected else None  # the first section states the outcome: no PASS there
         # File names and code spans are not claims: attachments keep their exact names (template), e.g. "x-ios-pass.png"
-        words = {m.group(0) for heading, part in sections for m in CLAIM.finditer(FILE_TOKEN.sub(" ", part))
+        # Open risks copied word for word (rule 21) are not claims either: their words are the risk's, not the run's
+        # verdict ("...see the mission completed"); any other text in that section is still scanned.
+        def claim_text(heading: str | None, part: str) -> str:
+            if heading == COMMENT_OPEN_RISKS:
+                for item in risks:
+                    part = part.replace(item, " ")
+            return FILE_TOKEN.sub(" ", part)
+
+        words = {m.group(0) for heading, part in sections for m in CLAIM.finditer(claim_text(heading, part))
                  if m.group(0) != "PASS" or heading in (None, outcome)}
         if words:
             problems.append(f"says {', '.join(sorted(words))} but the verdict is {verdict.get('status') or 'not computed'}: "
