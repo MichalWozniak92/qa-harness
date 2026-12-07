@@ -88,6 +88,13 @@ def test_denials_name_both_consent_commands(deployed):
         assert denied(decision, "state consent") and denied(decision, "qa.py consent add")
 
 
+def test_explore_run_folders_are_run_folders(deployed):
+    state_file = str(deployed / "runs/explore/20261207T120000Z-ab12/run.json")
+    shot = str(deployed / "runs/explore/20261207T120000Z-ab12/screenshots/F-1-x.png")
+    assert denied(call(deployed, "Write", {"file_path": state_file, "content": "{}"}), "state file")
+    assert denied(call(deployed, "Read", {"file_path": shot}), "never views screenshots")
+
+
 def test_consent_file_is_state_and_consent_add_is_a_tester_decision(deployed):
     path = str(deployed / "ledger/consents.jsonl")
     assert denied(call(deployed, "Write", {"file_path": path, "content": "{}"}), "state file")

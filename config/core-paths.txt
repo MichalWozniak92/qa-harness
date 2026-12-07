@@ -79,3 +79,4 @@ evals/rubrics/calibration.json
 reports/
 design-inbox/
 design-library/
+exploration-inbox/

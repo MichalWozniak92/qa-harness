@@ -242,7 +242,8 @@ def is_state_file(relpath: str | None) -> bool:
     if relpath is None:
         return False
     parts = relpath.split("/")
-    if parts[-1] in STATE_NAMES and len(parts) >= 3 and (parts[-3].startswith("task-") or parts[-3] == "discovery"):
+    if parts[-1] in STATE_NAMES and len(parts) >= 3 and (parts[-3].startswith("task-")
+                                                         or parts[-3] in {"discovery", "explore"}):
         return True
     return any(p.match(relpath) for p in PROJECT_STATE)
 
@@ -274,7 +275,7 @@ def _consent_commands(action: str) -> str:
 
 def _in_run_folder(relpath: str) -> bool:
     parts = relpath.split("/")
-    return any(p.startswith("task-") or p == "discovery" for p in parts[:-1])
+    return any(p.startswith("task-") or p in {"discovery", "explore"} for p in parts[:-1])
 
 
 def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None, role: str = "superagent",
