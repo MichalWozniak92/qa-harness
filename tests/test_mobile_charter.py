@@ -41,3 +41,13 @@ def test_a_charter_with_accounts_names_and_locks_them(chartered_with, deployed):
     assert order["accounts"] == ["customer A"]
     locks = state.load(run, "run.json", deployed).get("locks") or []
     assert any(lock.get("resource") == "account:customer A" for lock in locks)
+
+
+def test_exec_charter_command_takes_a_phone():
+    import argparse
+    from scripts import exec_cli
+    parser = argparse.ArgumentParser()
+    exec_cli.register(parser.add_subparsers(dest="command"))
+    args = parser.parse_args(["exec", "charter", "run", "--charter", "CH-1", "--platform", "ios"])
+    assert args.platform == "ios"
+    assert parser.parse_args(["exec", "charter", "run", "--charter", "CH-1"]).platform == "web"
