@@ -4,6 +4,17 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.7.1 (2026-12-07, session-scoped consent without a run)
+
+- `python3 qa.py consent add | list` (`scripts/session_consent.py`): the tester's consent to a subagent outside the role
+  table (`subagent:<type>`) or to a new agent definition (`agent-definition:<name>`) recorded without a run in
+  `ledger/consents.jsonl`, bound to the Claude session (`CLAUDE_CODE_SESSION_ID`), 12 hours by default and at most 24.
+- The guard (`guards.consented`) accepts such a consent only for the superagent, in the same session and before it
+  expires; run consents are unchanged. Its refusals name both ways (`state consent <run>` and `consent add`).
+- `ledger/consents.jsonl` is guarded project state (no direct writes, rule 61) and `consent add` a tester decision the
+  guard refuses to panes and subagents (hard rule 15).
+- Rule 43, gate 24, hard rule 15 in `CLAUDE.md`, `README.md` and the decision log describe the session consent.
+
 ## 0.7.0 (2026-12-05, build step 7: the web module and the comparison with Figma)
 
 - Web module: Playwright 1.65.1, ESLint 10.16.0, typescript-eslint 8.74.0, eslint-plugin-playwright 2.12.2, TypeScript

@@ -327,7 +327,7 @@
       "number": 24,
       "name": "New subagent",
       "when": "Before writing in .claude/agents/ or starting a subagent outside the registry",
-      "condition": "Tester consent in run.json for goal, model, tools and files.",
+      "condition": "Tester consent in run.json, or a session consent in ledger/consents.jsonl for this Claude session, for goal, model, tools and files.",
       "owner": "superagent, hook",
       "automation": "yes",
       "modules": [

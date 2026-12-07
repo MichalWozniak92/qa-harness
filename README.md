@@ -80,6 +80,9 @@ flowchart TB
   (`.claude/agents/`, created in the build step that builds each procedure), herdr panes (device and
   browser executors, full sessions with their own context, cleared before every batch) and `claude -p`
   jobs without tools (enrichment, judge, daily summary). A role outside the table needs the tester's consent.
+  Without a run (harness work, a design review), consent to a subagent outside the role table or to a new agent
+  definition is recorded for the current Claude session: `python3 qa.py consent add --action subagent:<type>
+  --scope "<goal>" --by <you>` (12 hours by default, at most 24; `python3 qa.py consent list` shows the active ones).
 - **Models:** Opus for conversation, requirements, planning and hard analysis; Sonnet for executors,
   verification and automation; Haiku for reports, log triage, retests, enrichment and the daily summary.
   The model is fixed at session start; skills never switch it.
