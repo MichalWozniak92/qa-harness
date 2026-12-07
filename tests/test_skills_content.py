@@ -13,11 +13,12 @@ from scripts.jsonschema_lite import validate
 ROLES = read_json(REPO / "config/roles.json")
 SECTIONS = ROLES["prompt_template_sections"]
 SKILLS = ["qa-requirements-review", "qa-static-analysis", "qa-test-design", "qa-test-data", "qa-bug-report",
-          "qa-log-triage", "qa-consult", "qa-verify", "qa-report", "qa-publish-tests", "qa-daily"]
-# procedures, not roles: qa-test-data; the superagent's own skills qa-publish-tests and qa-daily
-ROLE_SKILLS = [s for s in SKILLS if s not in {"qa-test-data", "qa-publish-tests", "qa-daily"}]
+          "qa-log-triage", "qa-consult", "qa-verify", "qa-report", "qa-publish-tests", "qa-daily", "qa-explore"]
+# procedures, not roles: qa-test-data; the superagent's own skills qa-publish-tests, qa-daily and qa-explore
+ROLE_SKILLS = [s for s in SKILLS if s not in {"qa-test-data", "qa-publish-tests", "qa-daily", "qa-explore"}]
 QA_COMMANDS = {"state", "stats", "validate", "design", "testdata", "new-id", "deps", "checks", "logs", "image", "verify",
-               "testomat", "maintenance", "daily", "handoff-check", "defect", "retest", "app-repo", "knowledge"}
+               "testomat", "maintenance", "daily", "handoff-check", "defect", "retest", "app-repo", "knowledge",
+               "start", "explore", "provenance"}
 NEGATION = re.compile(r"\b(never|not|no|deny|denied|without|forbidden|refused)\b", re.I)
 SKILL_DIR = REPO / ".claude/skills"
 

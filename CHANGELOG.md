@@ -4,6 +4,20 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.8.0 (2026-12-07, exploration phase 1: explore runs and the tester's intake)
+
+- Run kind and mode `explore` (`config/run-steps.json`, `config/run.schema.json` with an optional `trigger`):
+  `python3 qa.py start --mode explore` needs no issue key, creates `runs/explore/<run_id>/`, uses the profile's run
+  budget and allows one attended explore run at a time unless `--parallel`.
+- The guards treat `runs/explore/` like the other run folders (state files, images for the superagent).
+- Finding IDs `F-<n>` in evidence names and `artifacts/<item>/`; `python3 qa.py image frames --finding F-<n>`.
+- `python3 qa.py explore import | answer | list` (`scripts/explore_intake.py`): `exploration-inbox/<title>/` becomes
+  `findings/F-<n>.json` with files under evidence names, masked test account identifiers, refused file types and the
+  questions left open; imported folders move to `exploration-inbox/imported/<run_id>/` (a project path, ignored by git).
+- `python3 qa.py defect link <run> --finding F-<n> --key <KEY> --by <name>` for a filed finding.
+- The superagent's procedure `qa-explore`; `qa-bug-report` takes a finding as its source; `CLAUDE.md`, `README.md`
+  and the decision log describe explore runs; the design is in `docs/harness/specs/`.
+
 ## 0.7.1 (2026-12-07, session-scoped consent without a run)
 
 - `python3 qa.py consent add | list` (`scripts/session_consent.py`): the tester's consent to a subagent outside the role

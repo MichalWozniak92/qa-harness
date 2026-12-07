@@ -49,7 +49,9 @@ bans live in hooks and deny rules. This file holds only rules every session need
 
 `qa.py start <KEY>` creates `<artifact_root>/task-<KEY>/<run_id>/` (mode 0700). It is the contract
 between roles: orders, results, proposals, requests, evidence and state. Resume from `run.json`, never
-from memory of the conversation.
+from memory of the conversation. An exploration without a ticket is an explore run:
+`python3 qa.py start --mode explore` creates `<artifact_root>/explore/<run_id>/`; it counts as the session's one
+ticket and follows `/qa-explore`.
 
 ## When compacting
 

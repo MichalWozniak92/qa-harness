@@ -620,6 +620,20 @@ the Chromium window, an expected value a web executor proposes to change, a fres
 list and conflicts held back at publication, the Regression plan check in testomat.io, every write to Jira, testomat.io
 or Postman.
 
+### Explore runs (exploration phase 1)
+
+An exploration that belongs to no ticket runs as an explore run: `python3 qa.py start --mode explore` creates
+`runs/explore/<run_id>/` (no issue key, one attended explore run at a time) and the superagent follows `/qa-explore`.
+You explore on your own and leave one folder per finding in `exploration-inbox/` (ignored by git), named with the
+finding's title, with screenshots (`.png`, `.jpg`), recordings (`.mp4`, `.mov`), logs and an optional `note.txt`
+whose lines `platform:`, `build:`, `frequency:`, `steps:` and `expected:` answer those questions. `python3 qa.py
+explore import <run>` copies the files under evidence names with finding IDs `F-<n>`, masks test account identifiers,
+writes `findings/F-<n>.json` with the questions left open and moves the folder to `exploration-inbox/imported/<run_id>/`;
+`python3 qa.py explore answer <run> --finding F-<n> --field <field> --text "<answer>"` records your answers and
+`python3 qa.py explore list <run>` shows them. The Reporter writes `defect-handoff/bug-draft-F-<n>.md`; after you file
+it, `python3 qa.py defect link <run> --finding F-<n> --key <KEY> --by <you>`. Agent sessions on the phones and nightly
+runs come in later phases (`docs/harness/specs/2026-12-07-exploration-mode-design.md`).
+
 ## Configuration
 
 `config/project.json` holds only the values that differ from `config/project.defaults.json` (schema:

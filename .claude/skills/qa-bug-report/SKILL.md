@@ -1,7 +1,7 @@
 ---
 name: qa-bug-report
 description: Defect drafts in the tester's schema for copying to Jira, with a sourced expected result, evidence references, user impact and a validator. Used by the Reporter after a FAIL that passed failure interpretation.
-argument-hint: "<run folder> <case ID> [<platform>]"
+argument-hint: "<run folder> <case ID or finding ID> [<platform>]"
 ---
 
 # qa-bug-report: defect draft
@@ -17,17 +17,22 @@ never write to Jira, never talk to the tester and never decide priority or relea
 The superagent orders a draft after the Verifier proposed `FAIL` with the four points of failure
 interpretation (gate 9). Before the draft, the superagent may run `python3 qa.py stats possible_duplicates
 --param text="<symptom>"` and give you the result; you list it under Related, the tester decides. Load
-`references/draft-template.md` before writing.
+`references/draft-template.md` before writing. In an explore run the order names a tester's finding `F-<n>`
+instead (exploration phase 1): the tester found and saw it, so there is no Verifier step; its recording frames come
+from `python3 qa.py image frames <run> --finding F-<n> --platform <p> --recording <path>`.
 
 ## Goal
 
-`defect-handoff/bug-draft.md` (with several defects, one file each: `defect-handoff/bug-draft-<case ID>.md`)
+`defect-handoff/bug-draft.md` (with several defects, one file each: `defect-handoff/bug-draft-<case ID>.md`, for a
+finding `defect-handoff/bug-draft-F-<n>.md`)
 that passes `python3 qa.py validate bug <file> --run <run>`, plus `dev-notes.md` when there is a hypothesis
 about code.
 
 ## Sources
 
 - `run-results.json` (status, classification, data mode, evidence) and `plan.json` (case, basis, expected).
+- For a finding: `findings/F-<n>.json` (title, note, platform, files, the tester's answers on steps, frequency,
+  build and expected behaviour) and the files it lists.
 - The registry `requirements/<KEY>.json` or the pending proposal: the expected result's source (rule 58).
 - `artifacts/<case>/<platform>/collector-summary.json`, `logs/triage.md`, screenshots, recordings, logs in the run.
 - `build-provenance.json`, `device-session-<platform>.json` or `browser-session-web.json`: environment.
@@ -36,8 +41,9 @@ about code.
 ## Source hierarchy
 
 Expected result: registry requirement, then specification section, then Figma frame; for an Extended
-finding a named heuristic. Actual result and frequency: evidence files only. Environment: provenance and
-device session files. Never code, never the conversation, never your own reproduction story.
+finding a named heuristic. Actual result and frequency: evidence files only; for a tester's finding the evidence
+files, then the tester's statements in `findings/F-<n>.json`. Environment: provenance and device session files,
+then a `build` answer of the finding. Never code, never the conversation, never your own reproduction story.
 
 ## Scope
 
