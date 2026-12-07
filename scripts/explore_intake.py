@@ -240,12 +240,13 @@ def promote(run_dir: Path, candidate: str, reproduced_by: str, root: Path = ROOT
         raise HarnessError(f"{candidate} is already {done['id']}")
     source = session["findings"][k - 1]
     files = [rel for rel in source.get("evidence") or [] if (run_dir / rel).is_file()]
+    masked_out = {d["file"]: d["reason"] for d in session.get("deleted") or []}  # recordings the merge could not mask
     answers = {key: value for key, value in (("steps", " > ".join(source.get("steps") or [])),
                                              ("frequency", source.get("attempts"))) if value}
     finding = {"id": f"F-{_next_number(run_dir)}", "title": source["title"], "note": source["observed"],
                "platform": platform if platform in (run.get("platforms") or []) else None, "files": files, "refused": [],
-               "deleted": [{"file": rel, "reason": "missing at promotion"} for rel in source.get("evidence") or []
-                           if rel not in files],
+               "deleted": [{"file": rel, "reason": masked_out.get(rel, "missing at promotion")}
+                           for rel in source.get("evidence") or [] if rel not in files],
                "found_by": "agent", "candidate": candidate, "reproduced_by": reproduced_by.strip(), "reproduced_at": iso(),
                "expected_source": source.get("expected_source"), "source_folder": None, "imported_at": iso(),
                "questions": [], "answers": answers}

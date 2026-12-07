@@ -1,7 +1,7 @@
 """Exploration P2: the explore budget, explore scope (variant, smoke preset) and the variant gate."""
 import pytest
 
-from conftest import charter_plan_payload, propose_plan, set_profile
+from conftest import charter_plan_payload, phone_charter, propose_plan, set_profile
 from scripts import explore_intake, profile, run_folder, state
 from scripts.common import HarnessError, read_json
 
@@ -41,7 +41,7 @@ def test_scope_records_the_variant_and_the_smoke_preset(explore_run, deployed):
 
 
 def test_scope_refuses_c_without_consent_and_changes_after_acceptance(explore_run, deployed):
-    with pytest.raises(HarnessError, match="state consent .* --action explore-variant-c"):
+    with pytest.raises(HarnessError, match="state consent .* --action explore-variant-c --scope .* --by"):
         explore_intake.scope(explore_run, "C", "Tester", root=deployed)
     state.add_consent(explore_run, "explore-variant-c", "variant C for this run", "Tester", root=deployed)
     assert explore_intake.scope(explore_run, "C", "Tester", root=deployed)["variant"] == "C"
@@ -61,3 +61,30 @@ def test_accept_plan_in_an_explore_run_needs_the_scope_first(explore_run, deploy
 def test_scope_refuses_a_task_run(run_dir, deployed):
     with pytest.raises(HarnessError, match="explore run"):
         explore_intake.scope(run_dir, "A", "Tester", root=deployed)
+
+
+def test_accept_plan_checks_critical_paths_and_allowed_actions(explore_run, deployed):
+    set_profile(deployed, critical_paths=[{"path": "Purchase", "failure_impact": "x", "weight": "high"}])
+    explore_intake.scope(explore_run, "B", "Tester", root=deployed)
+    propose_plan(explore_run, charter_plan_payload([phone_charter(critical_path="Purchse")]), deployed)
+    with pytest.raises(HarnessError, match="Purchse.*Purchase"):
+        state.accept_plan(explore_run, "Tester", deployed)
+    propose_plan(explore_run, charter_plan_payload([phone_charter(allowed_actions=["flying a drone"])]), deployed)
+    with pytest.raises(HarnessError, match="flying a drone"):
+        state.accept_plan(explore_run, "Tester", deployed)
+    propose_plan(explore_run, charter_plan_payload([phone_charter(critical_path="Purchase",
+                                                                  allowed_actions=["completing a payment"])]), deployed)
+    assert state.accept_plan(explore_run, "Tester", deployed)["status"] == "accepted"
+
+
+def test_variant_c_refuses_allowed_actions(explore_run, deployed):
+    state.add_consent(explore_run, "explore-variant-c", "variant C for this run", "Tester", root=deployed)
+    explore_intake.scope(explore_run, "C", "Tester", root=deployed)
+    propose_plan(explore_run, charter_plan_payload([phone_charter(allowed_actions=["completing a payment"])]), deployed)
+    with pytest.raises(HarnessError, match="variant C"):
+        state.accept_plan(explore_run, "Tester", deployed)
+
+
+def test_a_charter_time_box_is_at_most_240_minutes(explore_run, deployed):
+    with pytest.raises(HarnessError):
+        propose_plan(explore_run, charter_plan_payload([phone_charter(time_box_minutes=241)]), deployed)

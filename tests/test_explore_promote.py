@@ -57,3 +57,17 @@ def test_explore_promote_command(merged_charter, deployed, monkeypatch, capsys):
     monkeypatch.setattr(run_folder, "resolve_run", lambda root, ref: merged_charter)
     assert explore_intake.main(["promote", str(merged_charter), "--candidate", "CH-1-ios-1", "--reproduced-by", "Tester"]) == 0
     assert '"id": "F-1"' in capsys.readouterr().out
+
+
+
+def test_promote_names_the_masking_reason_of_a_deleted_recording(ordered_charter, deployed, monkeypatch):
+    from scripts import account_mask
+    from test_explore_log import deleting_masker
+    write_json(deployed / "config/test-accounts.local.json", {"accounts": [{"alias": "B", "identifier": "qa+b@example.com"}]})
+    monkeypatch.setattr(account_mask, "check_tools", lambda *a, **k: None)
+    monkeypatch.setattr(account_mask, "mask_recording", deleting_masker([]))
+    path = write_json(ordered_charter / "results/exec-ios-b1.json", phone_charter_result(ordered_charter, [phone_finding()]))
+    state.merge_result(ordered_charter, path, deployed)
+    f = explore_intake.promote(ordered_charter, "CH-1-ios-1", "Tester", deployed)
+    shot, video, _ = phone_evidence(ordered_charter)
+    assert f["files"] == [shot] and f["deleted"] == [{"file": video, "reason": "could not be masked (ffmpeg)"}]

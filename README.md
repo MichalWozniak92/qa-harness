@@ -635,7 +635,7 @@ it, `python3 qa.py defect link <run> --finding F-<n> --key <KEY> --by <you>`.
 
 The agent explores too (phase 2): at the start you choose the variant with `python3 qa.py explore scope <run>
 --variant A|B|C --by <you>` (A: you describe the charter, B: the Planner proposes charters from the exploration log and
-you accept them, C: the agent chooses, after your consent `state consent <run> --action explore-variant-c`), optionally
+you accept them, C: the agent chooses, after your consent `state consent <run> --action explore-variant-c --scope "..." --by <you>`), optionally
 `--preset smoke --base <rev>` for a smoke after a change (`python3 qa.py impact`). Each charter runs on the iPhone or the
 Android phone as its own batch (`python3 qa.py exec charter <run> --charter CH-<n> --platform <p>`, then `exec drive`)
 within its time box plus 20% and a tool-call limit (`exec.mobile_charter_tool_calls_per_minute`, default 3); the

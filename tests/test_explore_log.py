@@ -1,9 +1,10 @@
 """Exploration P2: mobile charter results and the exploration log (design 7.3 and 7.6)."""
 import json
+from pathlib import Path
 
 import pytest
 
-from conftest import phone_charter_result, phone_finding, write_json
+from conftest import phone_charter_result, phone_evidence, phone_finding, write_json
 from scripts import state
 from scripts.common import HarnessError
 
@@ -100,3 +101,33 @@ def test_explore_coverage_prints_the_summary(deployed, monkeypatch, capsys):
     explore_log.append(deployed, _row("basket", "2026-12-05T00:00:00Z"))
     assert explore_intake.main(["coverage"]) == 0
     assert "basket" in capsys.readouterr().out
+
+
+
+# --- masking of charter recordings (final review C1) ----------------------------------------------------
+
+def deleting_masker(calls):
+    def fake(path, accounts, runner=None, fps=2):
+        calls.append(Path(path).name)
+        Path(path).unlink()
+        return {"path": str(path), "status": "deleted", "reason": "could not be masked (ffmpeg)"}
+    return fake
+
+
+def test_charter_recordings_are_masked_at_merge(ordered_charter, deployed, monkeypatch):
+    from scripts import account_mask
+    write_json(deployed / "config/test-accounts.local.json", {"accounts": [{"alias": "B", "identifier": "qa+b@example.com"}]})
+    calls = []
+    monkeypatch.setattr(account_mask, "check_tools", lambda *a, **k: None)
+    monkeypatch.setattr(account_mask, "mask_recording", deleting_masker(calls))
+    _merge(ordered_charter, phone_charter_result(ordered_charter, [phone_finding()]), deployed)
+    video = phone_evidence(ordered_charter)[1]
+    assert calls == [Path(video).name]
+    stored = json.loads((ordered_charter / "exploration/CH-1-ios.json").read_text())
+    assert stored["deleted"] == [{"file": video, "reason": "could not be masked (ffmpeg)"}]
+
+
+def test_charter_merge_without_accounts_opens_no_recording(ordered_charter, deployed, monkeypatch):
+    from scripts import account_mask
+    monkeypatch.setattr(account_mask, "mask_recording", lambda *a, **k: pytest.fail("no test accounts: nothing to mask"))
+    _merge(ordered_charter, phone_charter_result(ordered_charter, [phone_finding()]), deployed)

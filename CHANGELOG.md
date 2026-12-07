@@ -22,6 +22,7 @@ needs the tester's consent (`--allow-major`).
   `python3 qa.py explore coverage` summarises it per area and per critical path.
 - `python3 qa.py explore promote <run> --candidate <id> --reproduced-by <tester>`: a reproduced candidate becomes a
   finding `F-<n>` (`found_by: agent`) for the phase 1 Reporter path.
+- The merge masks every recording a phone charter cites (the case collector does it for cases; a recording that cannot be masked is deleted and listed, and `promote` names the reason) and frees the charter's account locks. Plan acceptance checks each charter's `critical_path` against the profile and its `allowed_actions` against `explore.forbidden_actions`, and refuses `allowed_actions` in variant C; a charter's time box is at most 240 minutes.
 - The guard protects `ledger/exploration.jsonl` like the other ledgers.
 - Procedures: `qa-exec-mobile` step Charter, `qa-explore` agent sessions, `qa-test-design` reference
   `exploration-charters.md` (fields, variants, rotation, smoke preset).

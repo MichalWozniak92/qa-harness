@@ -497,7 +497,8 @@
           },
           "time_box_minutes": {
             "type": "integer",
-            "minimum": 5
+            "minimum": 5,
+            "maximum": 240
           },
           "executor": {
             "enum": [

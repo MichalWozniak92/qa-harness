@@ -56,13 +56,16 @@ Agent sessions (phase 2):
 
 3. Variant: `python3 qa.py explore scope <run> --variant A|B|C --by <tester>`, with `--preset smoke --base <rev>` for
    a smoke after a change (then `python3 qa.py impact <run> --base <rev>` writes `impact.json`). C is the tester's
-   decision for this run: first `python3 qa.py state consent <run> --action explore-variant-c` after the tester said so.
+   decision for this run: first `python3 qa.py state consent <run> --action explore-variant-c --scope "variant C for
+   this run" --by <tester>` after the tester said so.
 4. Charters: order the Planner with `orders/planner-<n>.md` (charters only, no cases; the Planner follows
    `qa-test-design` and its exploration charters reference). A: the tester's area, goal and time in their own words; B and C: the output of
    `python3 qa.py explore coverage`, `impact.json` with the smoke preset, the critical paths and recent findings, each
    charter with its `rationale`. Merge with `python3 qa.py state merge <run> proposals/plan-<n>.json`, then
-   `python3 qa.py budget <run>`. A and B: show the charters (goal, area, minutes, hypotheses, why); the tester accepts
-   or edits, then `python3 qa.py state accept-plan <run> --by <tester>`. C: accept under the recorded consent and say so.
+   `python3 qa.py budget <run>`. A and B: show the charters (goal, area, minutes, hypotheses, why, critical path and
+   any `allowed_actions`, which lift a forbidden action); the tester accepts or edits, then
+   `python3 qa.py state accept-plan <run> --by <tester>`. C: accept under the recorded consent and say so (no
+   `allowed_actions` in C; acceptance refuses them and a critical path the profile does not name).
 5. Sessions: per charter `python3 qa.py exec charter <run> --charter CH-<n> --platform <p>`, then
    `python3 qa.py exec drive <run>` as a background command; act on its stops as `qa-ticket` does (budget: stop and
    ask, rule 44; blocked pane, no result, merge refused). Each merge writes `exploration.md` and one row of the

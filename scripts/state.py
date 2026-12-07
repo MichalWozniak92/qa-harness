@@ -149,7 +149,7 @@ def set_explore_scope(run_dir: Path, scope: dict, root: Path = ROOT) -> dict:
                                "explore run for another variant")
         if scope["variant"] == "C" and not has_consent(run, VARIANT_C_CONSENT):
             raise HarnessError("Variant C is the tester's decision for this run: record it first with python3 qa.py state "
-                               f"consent <run> --action {VARIANT_C_CONSENT}")
+                               f"consent <run> --action {VARIANT_C_CONSENT} --scope \"variant C for this run\" --by <tester>")
         run["explore"] = dict(scope, at=iso())
         save(run_dir, "run.json", run, root)
         return run["explore"]
@@ -344,6 +344,34 @@ def _plan_view(run_dir: Path, plan: dict, run: dict) -> None:
         write_text_atomic(Path(run_dir) / f"task-{run['issue']}-test-plan.md", render_plan_view(plan, run["issue"]))
 
 
+def _check_charters(plan: dict, run: dict, root: Path) -> None:
+    """Exploration P2 at plan acceptance: a charter's critical_path names one of the profile's critical paths (the
+    coverage ages paths by it), and its allowed_actions lift only listed forbidden actions and only where the tester
+    reviews the list (never in variant C)."""
+    from scripts import profile as profile_mod
+    charters = plan.get("charters") or []
+    if not charters:
+        return
+    data = profile_mod.load(root)
+    paths = [p["path"] for p in data.get("critical_paths") or []]
+    forbidden = list((data.get("explore") or {}).get("forbidden_actions") or [])
+    variant = (run.get("explore") or {}).get("variant")
+    problems = []
+    for charter in charters:
+        if charter.get("critical_path") and charter["critical_path"] not in paths:
+            problems.append(f"{charter['id']}: critical_path {charter['critical_path']!r} is not a critical path of the "
+                            f"profile; use one of: {'; '.join(paths) or 'none (the profile lists no critical paths)'}")
+        allowed = charter.get("allowed_actions") or []
+        unknown = [a for a in allowed if a not in forbidden]
+        if unknown:
+            problems.append(f"{charter['id']}: allowed_actions {', '.join(unknown)} are not forbidden actions of the "
+                            "profile (explore.forbidden_actions)")
+        if allowed and variant == "C":
+            problems.append(f"{charter['id']}: allowed_actions need the tester's review of the charter: not in variant C")
+    if problems:
+        raise HarnessError("The plan's charters cannot be accepted:\n  " + "\n  ".join(problems))
+
+
 def accept_plan(run_dir: Path, accepted_by: str, root: Path = ROOT) -> dict:
     """Gate 4: the tester accepts the proposed plan. Settings make this command ask for confirmation."""
     with locked(run_dir):
@@ -355,6 +383,7 @@ def accept_plan(run_dir: Path, accepted_by: str, root: Path = ROOT) -> dict:
             if not run.get("explore"):
                 raise HarnessError("Choose the variant first: python3 qa.py explore scope <run> --variant A|B|C --by <tester>")
             plan["variant"] = run["explore"]["variant"]
+        _check_charters(plan, run, root)
         from scripts.validate_testcases import expected_changes
         accepted_at = iso()
         # rule 63: an updated case whose expected result changes without a registry change of the run is the tester's
@@ -654,18 +683,24 @@ def _merge_charter(run_dir: Path, run: dict, source: Path, result: dict, root: P
     # hung browser call in the step 7 demo after the result was written
     started = batch.get("started_at")
     worked = round(max(0.0, (source.stat().st_mtime - parse_iso(started).timestamp()) / 60), 1) if started else None
+    deleted = _mask_charter_recordings(run_dir, sessions, root) if platform in {"ios", "android"} else {}
     stored = []
     for session in sessions:
         ids = explore_log.candidate_ids(session["id"], platform, session["findings"])
+        cited = {e for item in session["hypotheses"] + session["findings"] for e in item.get("evidence") or []}
         entry = dict(session, platform=platform, batch=batch["id"], build=result["device"]["build"],
                      findings=[dict(f, candidate=cid) for f, cid in zip(session["findings"], ids)],
-                     **({"minutes": worked} if session.get("minutes") is None and worked is not None else {}))
+                     **({"minutes": worked} if session.get("minutes") is None and worked is not None else {}),
+                     **({"deleted": [{"file": f, "reason": deleted[f]} for f in sorted(cited & set(deleted))]}
+                        if cited & set(deleted) else {}))
         write_json_atomic(folder / f"{session['id']}-{platform}.json", entry)
         stored.append(entry)
     _render_exploration(run_dir)
     findings = sum(len(s["findings"]) for s in sessions)
     note = f"charter {batch['charter']}: {findings} findings"
     batch.update(status="done", finished_at=iso(), note=note)
+    # the charter's accounts were locked by its order (rule 39); free them as a case batch's merge does
+    run["locks"] = [l for l in run.get("locks", []) if not (l["kind"] == "account" and l["holder"] == result["executor"])]
     _record_merge(run, source, "exploration.md", run_dir, note)
     save(run_dir, "run.json", run, root)
     charters = {c["id"]: c for c in load(run_dir, "plan.json", root).get("charters") or []}
@@ -678,6 +713,26 @@ def _merge_charter(run_dir: Path, run: dict, source: Path, result: dict, root: P
                            for s in sessions for h in s["hypotheses"]},
             "returned": [], "carry_over": result["carry_over"], "ledger_rows": 0, "downgraded_no_evidence": [],
             "knowledge_proposed": [p["id"] for p in proposed]}
+
+
+def _mask_charter_recordings(run_dir: Path, sessions: list[dict], root: Path) -> dict[str, str]:
+    """A phone charter skips the case collector, which masks a case's recordings: mask every recording the sessions cite
+    here, before anything is written (decision 2026-12-02; final review of exploration P2). Screenshots and trees are
+    masked when they are taken. Returns {path: reason} for recordings that could not be masked and were deleted; with
+    no test accounts nothing is opened; when ffmpeg or OCR cannot run at all the merge is refused before any change."""
+    from scripts import account_mask
+    accounts = account_mask.load(root)
+    videos = sorted({e for s in sessions for item in s["hypotheses"] + s["findings"] for e in item.get("evidence") or []
+                     if Path(e).suffix.lower() in account_mask.VIDEO_SUFFIXES})
+    if not accounts or not videos:
+        return {}
+    account_mask.check_tools(video=True)
+    deleted = {}
+    for rel in videos:
+        report = account_mask.mask_recording(Path(run_dir) / rel, accounts)
+        if report["status"] == "deleted":
+            deleted[rel] = report.get("reason") or "could not be masked"
+    return deleted
 
 
 def _render_exploration(run_dir: Path) -> None:
