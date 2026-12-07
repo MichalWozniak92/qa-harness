@@ -21,3 +21,10 @@ def test_case_ids_keep_working_and_findings_are_never_case_evidence():
     assert evidence_names.stem("L-1a2b3c", RUN_ID, "web", "home") == f"L-1a2b3c-{RUN_ID}-web-home"
     name = f"F-3-{RUN_ID}-ios-cart.png"
     assert evidence_names.case_of(name) is None and not evidence_names.belongs(name, "L-1a2b3c", "ios")
+
+
+def test_charter_ids_name_evidence():
+    assert evidence_names.stem("CH-2", RUN_ID, "ios", "basket") == f"CH-2-{RUN_ID}-ios-basket"
+    assert evidence_names.case_of(f"CH-2-{RUN_ID}-ios-basket.png") is None
+    with pytest.raises(HarnessError):
+        evidence_names.stem("CH-0", RUN_ID, "ios", "basket")

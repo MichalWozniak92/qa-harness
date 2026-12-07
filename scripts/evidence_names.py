@@ -23,7 +23,8 @@ from scripts.common import ROOT, HarnessError
 PLATFORMS = ("ios", "android", "web", "api")
 CASE = re.compile(r"L-[0-9a-f]{6,12}")
 FINDING = re.compile(r"F-[1-9][0-9]*")  # an exploration finding of an explore run (exploration P1)
-ITEM = re.compile(rf"{CASE.pattern}|{FINDING.pattern}")  # what evidence names and artifacts/<item>/ may start with
+CHARTER = re.compile(r"CH-[1-9][0-9]*")  # an exploratory session of a plan charter on a phone (exploration P2)
+ITEM = re.compile(rf"{CASE.pattern}|{FINDING.pattern}|{CHARTER.pattern}")  # what evidence names and artifacts/<item>/ may start with
 RUN = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}"
 PATH_FIELDS = {"path", "file"}
 PART = r"[^/\s'\"()<>\[\]{},;:|]+"
@@ -43,7 +44,8 @@ DRIVE_LIKE = re.compile(r"(?<![A-Za-z])([A-Za-z]):(?=[\"\x00-\x1f])")
 
 def stem(case_id: str, run_id: str, platform: str, label: str) -> str:
     if not ITEM.fullmatch(case_id or ""):
-        raise HarnessError("Evidence names start with the local case ID L-<hex> or a finding ID F-<n> (brief section 7)")
+        raise HarnessError("Evidence names start with the local case ID L-<hex>, a finding ID F-<n> or a charter ID CH-<n> "
+                           "(brief section 7)")
     if platform not in PLATFORMS:
         raise HarnessError(f"Unknown platform {platform!r} for an evidence name")
     label = re.sub(r"[^A-Za-z0-9._-]+", "-", label or "").strip("-") or "evidence"
