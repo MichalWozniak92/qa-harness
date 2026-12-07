@@ -37,7 +37,11 @@ def cmd_verify(args) -> int:
 def cmd_defect(args) -> int:
     from scripts import defect_link
     run_dir = _run(args.run)
-    if args.op == "link":
+    if args.op == "link" and args.finding:
+        _print(defect_link.link_finding(run_dir, args.finding, args.key, args.by, ROOT))
+    elif args.op == "link":
+        if not args.platform:
+            raise HarnessError("defect link --case needs --platform")
         _print(defect_link.link(run_dir, args.case, args.platform, args.key, args.by, ROOT))
     else:
         _print(defect_link.render(defect_link.suggest(run_dir, ROOT, sync=not args.no_sync)))
@@ -88,8 +92,10 @@ def register(sub) -> None:
     s.set_defaults(handler=cmd_verify)
     s = sub.add_parser("defect", help="Link a filed Jira defect to the run (link) or list matches after a sync (suggest)")
     ops = s.add_subparsers(dest="op", required=True)
-    o = ops.add_parser("link"); o.add_argument("run"); o.add_argument("--case", required=True)
-    o.add_argument("--platform", required=True); o.add_argument("--key", required=True); o.add_argument("--by", required=True)
+    o = ops.add_parser("link"); o.add_argument("run")
+    which = o.add_mutually_exclusive_group(required=True)
+    which.add_argument("--case"); which.add_argument("--finding", help="An explore run's finding F-<n>")
+    o.add_argument("--platform", help="With --case"); o.add_argument("--key", required=True); o.add_argument("--by", required=True)
     o = ops.add_parser("suggest"); o.add_argument("run"); o.add_argument("--no-sync", action="store_true")
     s.set_defaults(handler=cmd_defect)
     s = sub.add_parser("retest", help="Retest mode: start <parent> --case L-x:<p> | queue (tester's defects ready for QA)")

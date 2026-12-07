@@ -8,6 +8,7 @@ created after the draft was written, whose title matches the draft (FTS5); the t
 Nothing is written to Jira.
 
 Usage: python3 qa.py defect link <run> --case L-x --platform <p> --key KEY-1 --by <name>
+       python3 qa.py defect link <run> --finding F-n --key KEY-1 --by <name>   (an explore run's finding)
        python3 qa.py defect suggest <run>
 """
 from __future__ import annotations
@@ -52,6 +53,27 @@ def link(run_dir: Path, case_id: str, platform: str, key: str, by: str, root: Pa
             rows = 1
     return {"key": key, "case": case_id, "platform": platform, "manifest_entries": _manifest_update(run_dir, case_id, key),
             "defect_links_rows": rows}
+
+
+def link_finding(run_dir: Path, finding_id: str, key: str, by: str, root: Path = ROOT) -> dict:
+    """An explore run's finding (exploration P1): the key goes into findings/F-<n>.json and the defect_links table."""
+    run_dir = Path(run_dir).resolve()
+    path = run_dir / "findings" / f"{finding_id}.json"
+    if not re.fullmatch(r"F-[1-9][0-9]*", finding_id or "") or not path.is_file():
+        raise HarnessError(f"No finding {finding_id} in this run (qa.py explore list)")
+    finding = read_json(path)
+    finding.update(jira_key=key, linked_by=by, linked_at=iso())
+    write_json_atomic(path, finding)
+    db = qa_db.db_path(root)
+    rows = 0
+    if db.is_file():
+        with contextlib.closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("INSERT OR REPLACE INTO defect_links (jira_key, case_id, run_id, platform, build, linked_at, evidence_path) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?)", (key, finding_id, read_json(run_dir / "run.json")["run_id"],
+                                                         finding.get("platform"), None, finding["linked_at"],
+                                                         next(iter(finding.get("files") or []), None)))
+            rows = 1
+    return {"key": key, "finding": finding_id, "defect_links_rows": rows}
 
 
 def drafts(run_dir: Path) -> list[dict]:
