@@ -284,6 +284,8 @@ PASSTHROUGH = {
               "review | decide | verdict | gate", "scripts.design_review"),
     "web": ("Web module (build step 7): setup | login | state | session | release | smoke | spec | test | validate | probe | "
             "promote", "scripts.web"),
+    "consent": ("Tester consent for a subagent or agent definition without a run, bound to this Claude session: add | list "
+                "(rule 43, gate 24)", "scripts.session_consent"),
 }
 DESIGN = {"boundaries": "scripts.test_design.boundaries", "pairwise": "scripts.test_design.pairwise",
           "decision-table": "scripts.test_design.decision_table", "computed": "scripts.test_design.computed",
