@@ -250,7 +250,12 @@ def main(argv: list[str]) -> int:
     o = ops.add_parser("scope", help="The variant the tester chose at session start, and the smoke preset (exploration P2)")
     o.add_argument("run"); o.add_argument("--variant", required=True, choices=VARIANTS); o.add_argument("--by", required=True)
     o.add_argument("--preset", choices=PRESETS); o.add_argument("--base", help="Revision the smoke preset measures the change against")
+    ops.add_parser("coverage", help="The exploration log per area and the age of each critical path (exploration P2)")
     args = parser.parse_args(argv)
+    if args.op == "coverage":
+        from scripts import explore_log, profile as profile_mod
+        print(explore_log.render(explore_log.coverage(ROOT, profile_mod.load(ROOT))))
+        return 0
     run_dir = run_folder.resolve_run(ROOT, args.run)
     if args.op == "scope":
         print(json.dumps(scope(run_dir, args.variant, args.by, args.preset, args.base, ROOT), ensure_ascii=False, indent=2))
