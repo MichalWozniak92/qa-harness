@@ -628,7 +628,7 @@ You explore on your own and leave one folder per finding in `exploration-inbox/`
 finding's title, with screenshots (`.png`, `.jpg`), recordings (`.mp4`, `.mov`), logs and an optional `note.txt`
 whose lines `platform:`, `build:`, `frequency:`, `steps:` and `expected:` answer those questions. `python3 qa.py
 explore import <run>` copies the files under evidence names with finding IDs `F-<n>`, masks test account identifiers,
-writes `findings/F-<n>.json` with the questions left open and moves the folder to `exploration-inbox/imported/<run_id>/`;
+writes `findings/F-<n>.json` with the questions left open and moves the folder to `exploration-inbox/imported/<run_id>/<F-n> <title>/`;
 `python3 qa.py explore answer <run> --finding F-<n> --field <field> --text "<answer>"` records your answers and
 `python3 qa.py explore list <run>` shows them. The Reporter writes `defect-handoff/bug-draft-F-<n>.md`; after you file
 it, `python3 qa.py defect link <run> --finding F-<n> --key <KEY> --by <you>`. Agent sessions on the phones and nightly

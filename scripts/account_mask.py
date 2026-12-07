@@ -42,8 +42,9 @@ SWIFT = "/usr/bin/swift"
 OCR_SCRIPT = Path(__file__).resolve().with_name("ocr_vision.swift")
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 VIDEO_SUFFIXES = {".mp4", ".mov"}
-OCR_IMAGE_DIRS = ("artifacts", "prepped")  # besides screenshots/ without a tree: Maestro's screenshots, prepped copies
-RECORDING_DIRS = ("recordings", "artifacts")
+OCR_IMAGE_DIRS = ("artifacts", "prepped", "findings")  # besides screenshots/ without a tree: Maestro's screenshots,
+# prepped copies, an explore run's attachments waiting in findings/F-<n>/ for the platform answer
+RECORDING_DIRS = ("recordings", "artifacts", "findings")
 OCR_TIMEOUT = 180  # seconds per swift call before its images: the first call on the build Mac compiled for ~40 s
 OCR_SECONDS_PER_IMAGE = 2  # measured: ~0.15 s for a phone screenshot with 30 lines
 OCR_BATCH = 200  # images per swift call
@@ -711,9 +712,9 @@ def _evidence(run_dir: Path, folders, suffixes) -> list[Path]:
 
 def mask_run(run_dir: Path, root: Path = ROOT, runner=subprocess.run) -> dict:
     """One pass over a run folder: screenshots masked from the tree of the same stem (before the trees themselves),
-    screenshots without a readable tree, images under artifacts/ (Maestro's screenshots) and prepped/ checked by OCR,
-    recordings (recordings/, artifacts/) masked frame by frame, every text file, and run-results.json through the state
-    lock. plan.json and run.json are left as they are (state the tester accepted). A file that cannot be checked or
+    screenshots without a readable tree, images under artifacts/ (Maestro's screenshots), prepped/ and findings/ (an
+    explore run's waiting attachments) checked by OCR, recordings (recordings/, artifacts/, findings/) masked frame by
+    frame, every text file, and run-results.json through the state lock. plan.json and run.json are left as they are (state the tester accepted). A file that cannot be checked or
     masked is deleted and listed under "deleted" with the reason; when OCR or ffmpeg cannot run at all, HarnessError is
     raised before any file changes. With no test accounts no image or recording is opened."""
     from scripts import state

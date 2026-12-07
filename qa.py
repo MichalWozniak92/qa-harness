@@ -40,7 +40,8 @@ def cmd_start(args) -> int:
     run_dir = run_folder.create_run(ROOT, args.issue, args.mode, args.environment, args.platform, args.parent, args.parallel,
                                     args.refresh)
     print(run_dir)
-    print("Run folder created (0700). The superagent continues with the /qa-ticket procedure; nothing was executed.")
+    procedure = "/qa-explore" if args.mode == "explore" else "/qa-ticket"
+    print(f"Run folder created (0700). The superagent continues with the {procedure} procedure; nothing was executed.")
     return 0
 
 
@@ -376,7 +377,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--environment")
     s.add_argument("--platform", action="append")
     s.add_argument("--parent", help="Parent run ID for a retest")
-    s.add_argument("--parallel", action="store_true", help="Allow a second active run of the same issue")
+    s.add_argument("--parallel", action="store_true", help="Allow a second active run of the same issue, or a second attended explore run")
     s.add_argument("--refresh", action="store_true",
                    help="Discovery run of /qa-init --refresh: the steps a refresh never uses start as skipped")
     s.set_defaults(handler=cmd_start)

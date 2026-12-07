@@ -225,6 +225,14 @@ def test_executors_never_read_the_registry_file(deployed):
     assert guards.pre_tool_use({"tool_name": "Read", "tool_input": {"file_path": path}}, deployed, {}) is None
 
 
+def test_written_explore_run_files_with_an_identifier_are_refused(explore_run, deployed):
+    _accounts(deployed)
+    draft = explore_run / "dev-notes.md"
+    draft.write_text(f"Signed in as {IDENTIFIER}")
+    errors = validate_written.validate(draft, deployed)
+    assert any("test account B" in e for e in errors) and not any(IDENTIFIER in e for e in errors)
+
+
 def test_written_run_files_with_an_identifier_are_refused(exec_run, deployed):
     _accounts(deployed)
     note = exec_run / "results/exec-android-b1.json"

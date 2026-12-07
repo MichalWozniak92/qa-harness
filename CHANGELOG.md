@@ -9,14 +9,22 @@ needs the tester's consent (`--allow-major`).
 - Run kind and mode `explore` (`config/run-steps.json`, `config/run.schema.json` with an optional `trigger`):
   `python3 qa.py start --mode explore` needs no issue key, creates `runs/explore/<run_id>/`, uses the profile's run
   budget and allows one attended explore run at a time unless `--parallel`.
-- The guards treat `runs/explore/` like the other run folders (state files, images for the superagent).
+- The guards treat `runs/explore/` like the other run folders (state files, images for the superagent) and refuse
+  every read of an image or recording in `exploration-inbox/` (the unmasked originals).
 - Finding IDs `F-<n>` in evidence names and `artifacts/<item>/`; `python3 qa.py image frames --finding F-<n>`.
 - `python3 qa.py explore import | answer | list` (`scripts/explore_intake.py`): `exploration-inbox/<title>/` becomes
   `findings/F-<n>.json` with files under evidence names, masked test account identifiers, refused file types and the
-  questions left open; imported folders move to `exploration-inbox/imported/<run_id>/` (a project path, ignored by git).
-- `python3 qa.py defect link <run> --finding F-<n> --key <KEY> --by <name>` for a filed finding.
+  questions left open; imported folders move to `exploration-inbox/imported/<run_id>/<F-n> <title>/` (a project path,
+  ignored by git). Attachments waiting for the platform answer in `findings/F-<n>/` are masked at import
+  (`account_mask.mask_run` covers `findings/`); the title, note and answers are written with identifiers and one-time
+  codes masked, and `validate_written` checks role-written files in explore runs too.
+- `python3 qa.py defect link <run> --finding F-<n> --key <KEY> --by <name>` for a filed finding (a Jira key and the
+  finding's platform required); the retest queue proposes a retest from the finding for such a defect.
 - The superagent's procedure `qa-explore`; `qa-bug-report` takes a finding as its source; `CLAUDE.md`, `README.md`
-  and the decision log describe explore runs; the design is in `docs/harness/specs/`.
+  and the decision log describe explore runs; the design is in `docs/harness/specs/`. `qa-report` writes only defect
+  drafts for an explore run.
+- Known limits: the daily summary, impact and automation candidates still read only `task-*` runs, so explore findings
+  do not show there yet (phase 2).
 
 ## 0.7.1 (2026-12-07, session-scoped consent without a run)
 

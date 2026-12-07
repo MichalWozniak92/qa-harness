@@ -41,17 +41,21 @@ A finding's actual result comes from its evidence and the tester's statements, n
 ## Scope
 
 1. Start: `python3 qa.py start --mode explore` (no issue key; one attended explore run at a time). Step `scope`:
-   platforms and what the tester explores.
-2. Step `prepare`: with the phone connected, `python3 qa.py provenance <run>` records the installed build.
+   platforms and what the tester explores. Close every step when it is over with
+   `python3 qa.py state step <run> <step> --status done` (scope, prepare, explore, triage, close).
+2. Step `prepare`, per platform with the phone connected: `python3 qa.py device reserve <run> --platform <p>`, then
+   `python3 qa.py provenance <run> --platform <p>` (the installed build; without CI ask the tester and pass `--build`),
+   then at once `python3 qa.py device release <run> --platform <p>`: a reserved phone blocks every ticket run.
 3. Step `explore`: when the tester says the inbox is ready, `python3 qa.py explore import <run>`. Report per finding
    what was copied, what was refused (unsupported file types) and what masking deleted, in Polish.
 4. Ask the open questions of each finding (`python3 qa.py explore list <run>`), one short list per finding, and record
    every answer with `python3 qa.py explore answer <run> --finding F-<n> --field <field> --text "<answer>"`. A
-   platform answer moves waiting files to evidence names and masks them.
+   platform answer moves the waiting files (masked at import) to evidence names.
 5. Step `triage`: before each draft `python3 qa.py stats possible_duplicates --param text="<title>"` when the project
    database exists; show the matches, the tester decides.
-6. Order the Reporter with `orders/reporter-<n>.md` naming the findings (`F-<n>`), the duplicates and the run folder;
-   the Reporter follows `qa-bug-report` with the finding as its source, extracts recording frames with
+6. Order the Reporter with `orders/reporter-<n>.md` naming the findings (`F-<n>`) that have no open `platform` or
+   `attachments` question, the duplicates and the run folder, and saying: explore run, defect drafts only, no comment
+   draft, no verdict. The Reporter follows `qa-bug-report` with the finding as its source, extracts recording frames with
    `python3 qa.py image frames <run> --finding F-<n> --platform <p> --recording <path>` and writes the drafts.
 7. Check every draft with `python3 qa.py validate bug <draft> --run <run>`; a failing draft goes back to the Reporter.
 8. The tester files each defect in Jira by hand, then gives the key:

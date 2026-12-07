@@ -416,6 +416,14 @@ def test_mask_run_checks_every_kind_of_evidence(exec_run, deployed):
     assert not [p for p in exec_run.rglob(".*") if p.name != ".state.lock"]  # no frames or temporary files left
 
 
+def test_mask_run_checks_files_waiting_in_findings(exec_run, deployed):
+    waiting = _png(exec_run / "findings/F-1/basket.png")
+    _registry(deployed)
+    fake = FakeTools(lines={"basket.png": [_line(f"Signed in as {IDENTIFIER}", (2, 2, 40, 8))]})
+    summary = account_mask.mask_run(exec_run, deployed, fake)
+    assert summary["images_masked"] == ["findings/F-1/basket.png"] and _pixel(waiting, 2, 2) == b"\x00" * 3
+
+
 def test_mask_run_without_accounts_or_tools_changes_nothing(exec_run, deployed):
     files, _ = _run_evidence(exec_run)
     before = {k: p.read_bytes() for k, p in files.items()}

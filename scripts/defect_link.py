@@ -61,18 +61,24 @@ def link_finding(run_dir: Path, finding_id: str, key: str, by: str, root: Path =
     path = run_dir / "findings" / f"{finding_id}.json"
     if not re.fullmatch(r"F-[1-9][0-9]*", finding_id or "") or not path.is_file():
         raise HarnessError(f"No finding {finding_id} in this run (qa.py explore list)")
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*-[1-9][0-9]*", key or ""):
+        raise HarnessError(f"{key!r} is not a Jira key")
     finding = read_json(path)
-    finding.update(jira_key=key, linked_by=by, linked_at=iso())
-    write_json_atomic(path, finding)
+    if not finding.get("platform"):
+        raise HarnessError(f"{finding_id} has no platform yet: answer it first (qa.py explore answer <run> --finding "
+                           f"{finding_id} --field platform --text <platform>)")
+    linked_at = iso()
     db = qa_db.db_path(root)
     rows = 0
-    if db.is_file():
+    if db.is_file():  # the table first: a failed insert leaves the finding unlinked rather than half linked
         with contextlib.closing(sqlite3.connect(db)) as conn, conn:
             conn.execute("INSERT OR REPLACE INTO defect_links (jira_key, case_id, run_id, platform, build, linked_at, evidence_path) "
                          "VALUES (?, ?, ?, ?, ?, ?, ?)", (key, finding_id, read_json(run_dir / "run.json")["run_id"],
-                                                         finding.get("platform"), None, finding["linked_at"],
+                                                         finding["platform"], None, linked_at,
                                                          next(iter(finding.get("files") or []), None)))
             rows = 1
+    finding.update(jira_key=key, linked_by=by, linked_at=linked_at)
+    write_json_atomic(path, finding)
     return {"key": key, "finding": finding_id, "defect_links_rows": rows}
 
 

@@ -18,7 +18,7 @@ SKILLS = ["qa-requirements-review", "qa-static-analysis", "qa-test-design", "qa-
 ROLE_SKILLS = [s for s in SKILLS if s not in {"qa-test-data", "qa-publish-tests", "qa-daily", "qa-explore"}]
 QA_COMMANDS = {"state", "stats", "validate", "design", "testdata", "new-id", "deps", "checks", "logs", "image", "verify",
                "testomat", "maintenance", "daily", "handoff-check", "defect", "retest", "app-repo", "knowledge",
-               "start", "explore", "provenance"}
+               "start", "explore", "provenance", "device"}
 NEGATION = re.compile(r"\b(never|not|no|deny|denied|without|forbidden|refused)\b", re.I)
 SKILL_DIR = REPO / ".claude/skills"
 
@@ -163,3 +163,12 @@ def test_bug_draft_template_passes_the_validator(tmp_path):
         (run / path).parent.mkdir(parents=True, exist_ok=True)
         (run / path).write_text(content)
     assert validate_bug_report.validate_text(draft, run) == []
+
+
+def test_explore_procedure_runs_as_written_and_the_reporter_knows_explore_runs():
+    explore = (REPO / ".claude/skills/qa-explore/SKILL.md").read_text()
+    for command in ("device reserve <run> --platform", "provenance <run> --platform", "device release <run> --platform",
+                    "state step <run> <step> --status done"):
+        assert command in explore, command
+    report = (REPO / ".claude/skills/qa-report/SKILL.md").read_text()
+    assert "explore run" in report and "no comment draft" in report

@@ -1,10 +1,12 @@
 """qa.py explore: the tester's own exploration findings in an explore run (exploration P1, design 7.2).
 
 The tester leaves one folder per finding in exploration-inbox/ (the folder name is the title; attachments and an
-optional note.txt inside). `import` copies the attachments into the run under evidence names with a finding ID F-<n>,
-masks test account identifiers (account_mask.mask_run), writes findings/F-<n>.json with the questions the files and
-the note leave open, and moves the folder to exploration-inbox/imported/<run_id>/. `answer` records the tester's
-answer to one question; `list` shows the findings. The Reporter writes the defect draft from findings/F-<n>.json and
+optional note.txt inside). `import` copies the attachments into the run under evidence names with a finding ID F-<n>
+(or into findings/F-<n>/ while the platform is unknown), masks test account identifiers in all of them
+(account_mask.mask_run), writes findings/F-<n>.json with the questions the files and the note leave open (identifiers
+and one-time codes masked in the title, note and answers too), and moves the folder to
+exploration-inbox/imported/<run_id>/<F-n> <title>/. `answer` records the tester's answer to one question; `list` shows
+the findings. The Reporter writes the defect draft from findings/F-<n>.json and
 the evidence (qa-bug-report); the tester found and saw the defect, so rule 22 is met for these findings.
 
 Usage: python3 qa.py explore import <run> | answer <run> --finding F-n --field <field> --text "<answer>" | list <run>
@@ -117,9 +119,14 @@ def _default_mask(run_dir: Path, root: Path) -> dict:
     return account_mask.mask_run(run_dir, root)
 
 
-def _write(run_dir: Path, finding: dict) -> None:
+def _write(run_dir: Path, finding: dict, root: Path) -> dict:
+    """Writes the finding with test account identifiers and one-time codes masked (the tester's title, note and answers
+    are text a model reads); returns what was written."""
+    from scripts import account_mask
+    masked, _ = account_mask.mask_json(finding, account_mask.load(root))
     (run_dir / "findings").mkdir(exist_ok=True, mode=0o700)
-    write_json_atomic(run_dir / "findings" / f"{finding['id']}.json", finding)
+    write_json_atomic(run_dir / "findings" / f"{finding['id']}.json", masked)
+    return masked
 
 
 def import_inbox(run_dir: Path, root: Path = ROOT, mask=None) -> list[dict]:
@@ -156,16 +163,18 @@ def import_inbox(run_dir: Path, root: Path = ROOT, mask=None) -> list[dict]:
         created.append((finding, folder))
         number += 1
     _apply_deletions([f for f, _ in created], (mask or _default_mask)(run_dir, root))
+    written = []
     for finding, folder in created:
-        destination = root / INBOX / IMPORTED / run["run_id"] / folder.name
+        # the finding ID keeps two folders with the same title apart
+        destination = root / INBOX / IMPORTED / run["run_id"] / f"{finding['id']} {folder.name}"
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(folder), str(destination))
         finding["source_folder"] = destination.relative_to(root).as_posix()
         finding["questions"] = _questions(finding, run_dir)
-        _write(run_dir, finding)
-    ids = [f["id"] for f, _ in created]
+        written.append(_write(run_dir, finding, root))
+    ids = [f["id"] for f in written]
     state.set_step(run_dir, "explore", "in_progress", note=f"imported {ids[0]}..{ids[-1]} from {INBOX}/", root=root)
-    return [f for f, _ in created]
+    return written
 
 
 def findings(run_dir: Path) -> list[dict]:
@@ -173,8 +182,8 @@ def findings(run_dir: Path) -> list[dict]:
     return [read_json(p) for _, p in sorted(paths)]
 
 
-def answer(run_dir: Path, finding_id: str, field: str, text: str, root: Path = ROOT, mask=None) -> dict:
-    """Record the tester's answer; a platform answer moves waiting files to evidence names and masks them."""
+def answer(run_dir: Path, finding_id: str, field: str, text: str, root: Path = ROOT) -> dict:
+    """Record the tester's answer; a platform answer moves waiting files (masked at import) to evidence names."""
     run_dir, root = Path(run_dir), Path(root)
     run = _explore_run(run_dir, root)
     path = run_dir / "findings" / f"{finding_id}.json"
@@ -198,13 +207,11 @@ def answer(run_dir: Path, finding_id: str, field: str, text: str, root: Path = R
                 target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 shutil.move(str(source), str(target))
                 finding["files"][finding["files"].index(rel)] = target.relative_to(run_dir).as_posix()
-            _apply_deletions([finding], (mask or _default_mask)(run_dir, root))
         finding["platform"] = platform
     else:
         finding["answers"][field] = text.strip()
     finding["questions"] = _questions(finding, run_dir)
-    _write(run_dir, finding)
-    return finding
+    return _write(run_dir, finding, root)
 
 
 def main(argv: list[str]) -> int:

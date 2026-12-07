@@ -52,7 +52,7 @@ def _account_identifiers(path: Path, relpath: str, root: Path) -> list[str]:
     """A file a role writes in a run folder never holds a test account identifier or a one-time code (decision
     2026-12-02)."""
     from scripts import account_mask
-    if not any(p.startswith("task-") or p == "discovery" for p in relpath.split("/")[:-1]) \
+    if not any(p.startswith("task-") or p in {"discovery", "explore"} for p in relpath.split("/")[:-1]) \
             or path.suffix.lower() not in account_mask.TEXT_SUFFIXES:
         return []
     try:

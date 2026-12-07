@@ -85,11 +85,17 @@ def tester_account(path: Path, data: dict, jira=None) -> tuple[str, str]:
 def _basis(conn: sqlite3.Connection, key: str) -> dict:
     links = conn.execute("SELECT run_id, case_id, platform, build, evidence_path, linked_at FROM defect_links "
                          "WHERE jira_key = ? ORDER BY linked_at DESC LIMIT ?", (key, MAX_LINKS)).fetchall()
-    if links:
-        runs = [{"run": r[0], "case": r[1], "platform": r[2], "build": r[3], "evidence": r[4], "linked_at": r[5]} for r in links]
-        first = runs[0]
+    runs = [{"run": r[0], "case": r[1], "platform": r[2], "build": r[3], "evidence": r[4], "linked_at": r[5]} for r in links]
+    cases = [r for r in runs if not r["case"].startswith("F-")]
+    if cases:
+        first = cases[0]
         return {"kind": "linked_run", "links": runs,
                 "proposal": f"retest {first['case']} on {first['platform']} with the plan and evidence of run {first['run']}"}
+    if runs:  # only an explore run's finding: no plan case to rerun, its steps and evidence are the basis
+        first = runs[0]
+        return {"kind": "finding", "links": runs,
+                "proposal": f"retest on {first['platform']} from the steps and evidence of explore run {first['run']} "
+                            f"(findings/{first['case']}.json; not a plan case)"}
     enriched = conn.execute("SELECT summary, repro_steps, area FROM enrichment WHERE key = ?", (key,)).fetchone()
     description = conn.execute("SELECT description_md FROM jira_issues WHERE key = ?", (key,)).fetchone()
     excerpt = " ".join(((description or [None])[0] or "").split())[:EXCERPT_CHARS]

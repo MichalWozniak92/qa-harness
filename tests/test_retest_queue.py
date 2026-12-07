@@ -181,3 +181,14 @@ def test_cli_prints_the_queue_or_the_error(deployed, capsys):
     assert retest_queue.main(["--no-sync"], root=deployed) == 0
     out = capsys.readouterr().out
     assert "retest_queue: 1 issues" in out and "(STALE)" in out and "ACME-12" in out
+
+
+def test_a_finding_link_proposes_a_retest_from_the_finding(deployed, data, db):
+    with contextlib.closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("INSERT INTO defect_links(jira_key, case_id, run_id, platform, build, linked_at, evidence_path) "
+                     "VALUES ('ACME-3','F-1','20261207T120000Z-ab12','ios',NULL,'2026-12-07T12:00:00Z',"
+                     "'screenshots/F-1-20261207T120000Z-ab12-ios-cart.png')")
+    basis = retest_queue.with_basis(db, [{"key": "ACME-3"}])[0]["basis"]
+    assert basis["kind"] == "finding" and "findings/F-1.json" in basis["proposal"]
+    assert not basis["proposal"].startswith("retest F-1 on")
+    assert retest_queue.with_basis(db, [{"key": "ACME-12"}])[0]["basis"]["kind"] == "linked_run"

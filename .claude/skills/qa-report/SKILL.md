@@ -18,6 +18,10 @@ Verification is over: every row of `run-results.json` has a final status from th
 `python3 qa.py handoff-check <run> --generate`, the change list by `python3 qa.py maintenance changes <run>`: you do
 not write either. The superagent gives you the possible duplicates of each failure from the database.
 
+An explore run (kind `explore`; the order names findings `F-<n>`) has no verdict and no `run-results.json` rows:
+write only the defect drafts, through `qa-bug-report` with each finding as its source (Scope 3); no comment draft,
+no business summary.
+
 ## Goal
 
 `tracker-handoff/comment.md` (the Jira comment draft) and, for every final FAIL the order names, a defect draft in
