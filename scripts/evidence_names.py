@@ -22,6 +22,8 @@ from scripts.common import ROOT, HarnessError
 
 PLATFORMS = ("ios", "android", "web", "api")
 CASE = re.compile(r"L-[0-9a-f]{6,12}")
+FINDING = re.compile(r"F-[1-9][0-9]*")  # an exploration finding of an explore run (exploration P1)
+ITEM = re.compile(rf"{CASE.pattern}|{FINDING.pattern}")  # what evidence names and artifacts/<item>/ may start with
 RUN = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}"
 PATH_FIELDS = {"path", "file"}
 PART = r"[^/\s'\"()<>\[\]{},;:|]+"
@@ -40,8 +42,8 @@ DRIVE_LIKE = re.compile(r"(?<![A-Za-z])([A-Za-z]):(?=[\"\x00-\x1f])")
 
 
 def stem(case_id: str, run_id: str, platform: str, label: str) -> str:
-    if not CASE.fullmatch(case_id or ""):
-        raise HarnessError("Evidence names start with the local case ID L-<hex> (brief section 7)")
+    if not ITEM.fullmatch(case_id or ""):
+        raise HarnessError("Evidence names start with the local case ID L-<hex> or a finding ID F-<n> (brief section 7)")
     if platform not in PLATFORMS:
         raise HarnessError(f"Unknown platform {platform!r} for an evidence name")
     label = re.sub(r"[^A-Za-z0-9._-]+", "-", label or "").strip("-") or "evidence"
@@ -74,8 +76,8 @@ def belongs(name: str, case_id: str, platform: str) -> bool:
 
 
 def artifacts_dir(run_dir: Path, case_id: str, platform: str) -> Path:
-    if not CASE.fullmatch(case_id or "") or platform not in PLATFORMS:
-        raise HarnessError("artifacts/<case>/<platform>/ needs a local case ID and a known platform")
+    if not ITEM.fullmatch(case_id or "") or platform not in PLATFORMS:
+        raise HarnessError("artifacts/<case>/<platform>/ needs a local case ID or a finding ID and a known platform")
     return Path(run_dir) / "artifacts" / case_id / platform
 
 

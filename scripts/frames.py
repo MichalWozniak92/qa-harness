@@ -6,9 +6,11 @@ then `python3 qa.py image frames <run> --case L-x --platform p --recording recor
 frames per second next to the case's artifacts and the macOS Vision OCR reads them (no model). `frames-ocr.json` keeps
 each frame's offset and texts; the evidence script (gate 27) accepts an asserted text found in a frame of a recording
 captured in the case window, and says so in its notes. With automation, a Maestro assertion (`extendedWaitUntil`) waits
-for the message instead.
+for the message instead. In an explore run the same frames show the Reporter the steps of a tester's recording
+(`--finding F-<n>` instead of `--case`, exploration P1).
 
-Usage: python3 qa.py image frames <run> --case L-x --platform ios|android --recording <path in the run> [--fps 4]
+Usage: python3 qa.py image frames <run> --case L-x|--finding F-n --platform ios|android --recording <path in the run>
+       [--fps 4]
 """
 from __future__ import annotations
 

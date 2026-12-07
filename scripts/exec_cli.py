@@ -442,9 +442,12 @@ def cmd_image(args) -> int:
     run_dir = _run(args.run)
     if args.op == "frames":  # a message shown briefly: recording frames read by OCR (frames.py, gate 27)
         from scripts import frames
-        if not (args.case and args.platform and args.recording):
-            raise HarnessError("image frames needs --case, --platform and --recording")
-        _print(frames.extract(run_dir, args.case, args.platform, args.recording, args.fps))
+        item = getattr(args, "finding", None)
+        if bool(args.case) == bool(item):
+            raise HarnessError("image frames takes --case or --finding (one of them), with --platform and --recording")
+        if not (args.platform and args.recording):
+            raise HarnessError("image frames needs --platform and --recording")
+        _print(frames.extract(run_dir, args.case or item, args.platform, args.recording, args.fps))
         return 0
     if not args.file:
         raise HarnessError("image prep needs a file")
@@ -682,6 +685,7 @@ def register(sub) -> None:
                                      "image frames <run> --case L-x --platform p --recording <file>: OCR of recording frames")
     s.add_argument("op", choices=["prep", "frames"]); s.add_argument("run"); s.add_argument("file", nargs="?")
     s.add_argument("--crop"); s.add_argument("--max", type=int, default=1280)
-    s.add_argument("--case"); s.add_argument("--platform", choices=["ios", "android"]); s.add_argument("--recording")
+    s.add_argument("--case"); s.add_argument("--finding", help="An exploration finding F-<n> instead of --case")
+    s.add_argument("--platform", choices=["ios", "android"]); s.add_argument("--recording")
     s.add_argument("--fps", type=float, default=4.0)
     s.set_defaults(handler=cmd_image)
