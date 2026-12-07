@@ -21,7 +21,7 @@ READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
 AGENT_TOOLS = {"Agent", "Task"}
 STATE_NAMES = {"run.json", "plan.json", "run-results.json", "created-records.jsonl", "risk-acceptance.json",
                "knowledge-proposals.json"}
-PROJECT_STATE = [re.compile(r"^requirements/[^/]+\.json$"), re.compile(r"^ledger/executions\.jsonl$"),
+PROJECT_STATE = [re.compile(r"^requirements/[^/]+\.json$"), re.compile(r"^ledger/(executions|consents)\.jsonl$"),
                  re.compile(r"^docs/app-knowledge\.(json|md)$")]
 PROTECTED_PATHS = (".claude/settings.json", ".claude/settings.local.json", ".claude/hooks/", "scripts/guards.py",
                    "scripts/keychain.py", "scripts/secrets_exec.py", "config/roles.json", "config/core-paths.txt", ".githooks/")
@@ -57,7 +57,8 @@ AGENT_DEVICE = re.compile(r"(^|[\s;&|(`])agent-device(\s|$)")
 AGENT_DEVICE_DENY = re.compile(r"\bagent-device\s+(install|install-from-source|reinstall|uninstall|settings|proxy|mcp|connect|"
                                r"disconnect|auth|plugins|push|shutdown|boot|metro|telephony|daemon\s+stop|trigger-app-event)\b")
 TESTER_CONFIRMS = re.compile(r"^python3 qa\.py (state (consent|accept-plan|accept-risk|accept-requirements|promote|status|"
-                             r"resolve-request|reopen-plan|budget-limits|tester-note)|init|upgrade|postman sync|stop|device proxy (set|restore)|"
+                             r"resolve-request|reopen-plan|budget-limits|tester-note)|init|upgrade|consent add|postman sync|stop|"
+                             r"device proxy (set|restore)|"
                              r"testomat (publish|delete-sandbox|retire|junit)|maintenance candidate|"
                              r"automation (decide|approve-assertions)|figma (decide|verdict)|web (login|promote))\b")
 # The automation module (build step 6): the automation agent's pane runs its own target's flows and the lint only; the
@@ -142,8 +143,12 @@ def active_runs(root: Path) -> list[dict]:
     return runs
 
 
-def consented(root: Path, action: str) -> bool:
-    return any(c.get("action") == action for run in active_runs(root) for c in run.get("consents", []))
+def consented(root: Path, action: str, session_id: str | None = None, role: str = "superagent") -> bool:
+    """A consent recorded in an active run, or for the superagent a session consent of this Claude session (rule 43)."""
+    if any(c.get("action") == action for run in active_runs(root) for c in run.get("consents", [])):
+        return True
+    from scripts import session_consent
+    return role == "superagent" and session_consent.has(root, action, session_id)
 
 
 # --- paths ---------------------------------------------------------------------------------------
@@ -204,9 +209,9 @@ INLINE_WRITE = re.compile(r"write_text|write_bytes|\.write\(|json\.dump\(|\bopen
 # Code the command runs itself; a heredoc into `cat > file` only writes a script file (its target is checked as a redirect).
 INLINE_CODE = re.compile(r"\b(python3?|node|ruby|perl|php|deno|bun)\b(\s+-[A-Za-z]*\s)*\s*(-[ce]\b|-(\s|$)|<<)")
 STATE_NAME = re.compile(r"(^|/)(" + "|".join(re.escape(n) for n in sorted(STATE_NAMES)) + r")$|(^|/)requirements/[^/]+\.json$|"
-                        r"(^|/)ledger/executions\.jsonl$|(^|/)docs/app-knowledge\.(json|md)$")
+                        r"(^|/)ledger/(executions|consents)\.jsonl$|(^|/)docs/app-knowledge\.(json|md)$")
 STATE_MENTION = re.compile(r"(^|[/\s'\"])(" + "|".join(re.escape(n) for n in sorted(STATE_NAMES)) + r")\b|"
-                           r"(^|[\s'\"/])(requirements/[^\s'\"]+\.json|ledger/executions\.jsonl|docs/app-knowledge\.(json|md))")
+                           r"(^|[\s'\"/])(requirements/[^\s'\"]+\.json|ledger/(executions|consents)\.jsonl|docs/app-knowledge\.(json|md))")
 
 
 def _names_state(token: str) -> bool:
@@ -244,7 +249,7 @@ def is_state_file(relpath: str | None) -> bool:
 
 # --- checks --------------------------------------------------------------------------------------
 
-def check_agent(tool_input: dict, root: Path) -> Decision | None:
+def check_agent(tool_input: dict, root: Path, session_id: str | None = None, role: str = "superagent") -> Decision | None:
     kind = tool_input.get("subagent_type")
     if not kind or kind == "fork":
         return deny("Forks and untyped Agent calls are disabled: they copy the conversation (rule 54). "
@@ -255,11 +260,16 @@ def check_agent(tool_input: dict, root: Path) -> Decision | None:
     registered = registry.is_file() and re.search(rf"\|\s*`?{re.escape(kind)}`?\s*\|", registry.read_text(encoding="utf-8"))
     if defined and (roles.get(kind, {}).get("kind") == "subagent" or registered):
         return None
-    if consented(root, f"subagent:{kind}"):
+    if consented(root, f"subagent:{kind}", session_id, role):
         return None
     why = "a built-in agent" if kind in BUILTIN_AGENTS else "not in the role table or docs/agents-registry.md"
     return deny(f"Subagent {kind!r} is {why}. Ask the tester first (goal, model, tools, files, savings); "
-                f"after consent record it with qa.py state consent --action subagent:{kind} (rule 43, gate 24).")
+                f"after consent record it with {_consent_commands(f'subagent:{kind}')} (rule 43, gate 24).")
+
+
+def _consent_commands(action: str) -> str:
+    return (f"qa.py state consent <run> --action {action} inside a run, or qa.py consent add --action {action} "
+            "--scope \"<goal>\" --by <tester> without one")
 
 
 def _in_run_folder(relpath: str) -> bool:
@@ -267,7 +277,8 @@ def _in_run_folder(relpath: str) -> bool:
     return any(p.startswith("task-") or p == "discovery" for p in parts[:-1])
 
 
-def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None, role: str = "superagent") -> Decision | None:
+def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None, role: str = "superagent",
+                session_id: str | None = None) -> Decision | None:
     if reads_accounts(role) and tool in READ_TOOLS and any(
             isinstance(v, str) and "test-accounts" in v for v in tool_input.values()):
         return deny(ACCOUNTS_REASON)
@@ -289,12 +300,13 @@ def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None, role: 
             continue
         if is_state_file(relpath):
             return deny(f"{relpath} is a state file: change it only with python3 qa.py state, app knowledge with python3 qa.py "
-                        "knowledge (rule 61). Write a proposal in proposals/ or a result in results/ instead.")
+                        "knowledge, session consents with python3 qa.py consent add (rule 61). Write a proposal in "
+                        "proposals/ or a result in results/ instead.")
         if relpath.startswith(".claude/agents/"):
             name = Path(relpath).stem
-            if not consented(root, f"agent-definition:{name}"):
+            if not consented(root, f"agent-definition:{name}", session_id, role):
                 return deny("Writing in .claude/agents/ needs the tester's consent recorded with "
-                            f"qa.py state consent --action agent-definition:{name} (rule 43, gate 24).")
+                            f"{_consent_commands(f'agent-definition:{name}')} (rule 43, gate 24).")
         if relpath.startswith(".claude/skills/") and active_runs(root):
             return deny("Skills do not change during a task; propose the change on a branch with golden-ticket results "
                         "after the task (rules 33 and 48).")
@@ -672,10 +684,10 @@ def pre_tool_use(payload: dict, root: Path = ROOT, env: dict | None = None) -> D
     tool_input = payload.get("tool_input") or {}
     role = role_of(payload, env)
     if tool in AGENT_TOOLS:
-        decision = check_agent(tool_input, root)
+        decision = check_agent(tool_input, root, payload.get("session_id"), role)
         if decision:
             return decision
-    decision = check_paths(tool, tool_input, root, payload.get("cwd"), role)
+    decision = check_paths(tool, tool_input, root, payload.get("cwd"), role, payload.get("session_id"))
     if decision:
         return decision
     decision = check_automation(tool, tool_input, root, payload.get("cwd"), role)

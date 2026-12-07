@@ -4,8 +4,10 @@ import sys
 
 import pytest
 
+from datetime import datetime, timedelta, timezone
+
 from conftest import REPO
-from scripts import guards, state
+from scripts import guards, session_consent, state
 
 
 def call(root, tool, tool_input, env=None, **extra):
@@ -49,6 +51,52 @@ def test_writes_in_agents_dir_need_consent(deployed, run_dir):
     state.add_consent(run_dir, "agent-definition:project-x", "new role", "Tester", root=deployed)
     assert call(deployed, "Write", {"file_path": target, "content": "x"}) is None
     assert denied(call(deployed, "Bash", {"command": "echo x > .claude/agents/project-y.md"}), "rule 43")
+
+
+def test_session_consent_lets_a_builtin_subagent_start_in_that_session_only(deployed):
+    assert denied(call(deployed, "Agent", {"subagent_type": "Plan"}), "built-in")
+    session_consent.add(deployed, "subagent:Plan", "builder check", "Tester", "s1")
+    assert call(deployed, "Agent", {"subagent_type": "Plan"}) is None
+    assert denied(call(deployed, "Agent", {"subagent_type": "Plan"}, session_id="s2"), "built-in")
+    assert denied(call(deployed, "Agent", {"subagent_type": "Plan"}, session_id=None), "built-in")
+    assert denied(call(deployed, "Agent", {"subagent_type": "Explore"}), "built-in")  # another action
+
+
+def test_session_consent_does_not_reach_subagents_or_panes(deployed):
+    session_consent.add(deployed, "subagent:Plan", "builder check", "Tester", "s1")
+    assert denied(call(deployed, "Agent", {"subagent_type": "Plan"}, agent_type="general-purpose"), "built-in")
+    assert denied(call(deployed, "Agent", {"subagent_type": "Plan"}, env={"QA_ROLE": "exec-ios"}), "built-in")
+
+
+def test_expired_session_consent_is_refused(deployed):
+    past = datetime.now(timezone.utc) - timedelta(hours=13)
+    session_consent.add(deployed, "subagent:Plan", "builder check", "Tester", "s1", now=past)
+    assert denied(call(deployed, "Agent", {"subagent_type": "Plan"}), "built-in")
+
+
+def test_session_consent_for_an_agent_definition_write(deployed):
+    target = str(deployed / ".claude/agents/project-x.md")
+    session_consent.add(deployed, "agent-definition:project-x", "new role", "Tester", "s1")
+    assert call(deployed, "Write", {"file_path": target, "content": "x"}) is None
+    assert denied(call(deployed, "Write", {"file_path": target, "content": "x"}, session_id="s2"),
+                  "agent-definition:project-x")
+
+
+def test_denials_name_both_consent_commands(deployed):
+    for decision in (call(deployed, "Agent", {"subagent_type": "Plan"}),
+                     call(deployed, "Write", {"file_path": str(deployed / ".claude/agents/project-z.md"), "content": "x"})):
+        assert denied(decision, "state consent") and denied(decision, "qa.py consent add")
+
+
+def test_consent_file_is_state_and_consent_add_is_a_tester_decision(deployed):
+    path = str(deployed / "ledger/consents.jsonl")
+    assert denied(call(deployed, "Write", {"file_path": path, "content": "{}"}), "state file")
+    assert denied(call(deployed, "Edit", {"file_path": path, "old_string": "a", "new_string": "b"}), "state file")
+    assert denied(call(deployed, "Bash", {"command": "echo '{}' >> ledger/consents.jsonl"}))
+    command = 'python3 qa.py consent add --action subagent:Plan --scope "builder check" --by Tester'
+    assert call(deployed, "Bash", {"command": command}) is None
+    assert denied(call(deployed, "Bash", {"command": command}, env={"QA_ROLE": "exec-ios"}))
+    assert denied(call(deployed, "Bash", {"command": command}, agent_type="planner"))
 
 
 # --- sensitive paths and state files ---
