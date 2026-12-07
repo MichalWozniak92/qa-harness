@@ -214,6 +214,45 @@ def answer(run_dir: Path, finding_id: str, field: str, text: str, root: Path = R
     return _write(run_dir, finding, root)
 
 
+CANDIDATE = re.compile(r"(CH-[1-9][0-9]*)-(ios|android|web)-([1-9][0-9]*)")
+
+
+def promote(run_dir: Path, candidate: str, reproduced_by: str, root: Path = ROOT) -> dict:
+    """An agent's finding the tester reproduced (rule 22) becomes findings/F-<n>.json (exploration P2, design 7.3), so
+    the phase 1 path writes its defect draft: the agent's steps and attempts answer those questions, its evidence that
+    still exists is the finding's files, the rest is listed under deleted."""
+    run_dir, root = Path(run_dir), Path(root)
+    run = _explore_run(run_dir, root)
+    match = CANDIDATE.fullmatch(candidate or "")
+    if not match:
+        raise HarnessError("A candidate is CH-<n>-<platform>-<k> as exploration.md lists it")
+    if not (reproduced_by or "").strip():
+        raise HarnessError("--reproduced-by names the tester who reproduced the finding (rule 22)")
+    charter_id, platform, k = match.group(1), match.group(2), int(match.group(3))
+    session_file = run_dir / "exploration" / f"{charter_id}-{platform}.json"
+    if not session_file.is_file():
+        raise HarnessError(f"No session of {charter_id} on {platform} in this run (exploration.md)")
+    session = read_json(session_file)
+    if k > len(session["findings"]):
+        raise HarnessError(f"{candidate}: the session of {charter_id} on {platform} has {len(session['findings'])} findings")
+    done = next((f for f in findings(run_dir) if f.get("candidate") == candidate), None)
+    if done:
+        raise HarnessError(f"{candidate} is already {done['id']}")
+    source = session["findings"][k - 1]
+    files = [rel for rel in source.get("evidence") or [] if (run_dir / rel).is_file()]
+    answers = {key: value for key, value in (("steps", " > ".join(source.get("steps") or [])),
+                                             ("frequency", source.get("attempts"))) if value}
+    finding = {"id": f"F-{_next_number(run_dir)}", "title": source["title"], "note": source["observed"],
+               "platform": platform if platform in (run.get("platforms") or []) else None, "files": files, "refused": [],
+               "deleted": [{"file": rel, "reason": "missing at promotion"} for rel in source.get("evidence") or []
+                           if rel not in files],
+               "found_by": "agent", "candidate": candidate, "reproduced_by": reproduced_by.strip(), "reproduced_at": iso(),
+               "expected_source": source.get("expected_source"), "source_folder": None, "imported_at": iso(),
+               "questions": [], "answers": answers}
+    finding["questions"] = _questions(finding, run_dir)
+    return _write(run_dir, finding, root)
+
+
 VARIANTS = ("A", "B", "C")
 PRESETS = ("smoke",)
 
@@ -251,13 +290,17 @@ def main(argv: list[str]) -> int:
     o.add_argument("run"); o.add_argument("--variant", required=True, choices=VARIANTS); o.add_argument("--by", required=True)
     o.add_argument("--preset", choices=PRESETS); o.add_argument("--base", help="Revision the smoke preset measures the change against")
     ops.add_parser("coverage", help="The exploration log per area and the age of each critical path (exploration P2)")
+    o = ops.add_parser("promote", help="A candidate the tester reproduced becomes a finding F-<n> (exploration P2)")
+    o.add_argument("run"); o.add_argument("--candidate", required=True); o.add_argument("--reproduced-by", required=True)
     args = parser.parse_args(argv)
     if args.op == "coverage":
         from scripts import explore_log, profile as profile_mod
         print(explore_log.render(explore_log.coverage(ROOT, profile_mod.load(ROOT))))
         return 0
     run_dir = run_folder.resolve_run(ROOT, args.run)
-    if args.op == "scope":
+    if args.op == "promote":
+        print(json.dumps(promote(run_dir, args.candidate, args.reproduced_by, ROOT), ensure_ascii=False, indent=2))
+    elif args.op == "scope":
         print(json.dumps(scope(run_dir, args.variant, args.by, args.preset, args.base, ROOT), ensure_ascii=False, indent=2))
     elif args.op == "import":
         created = import_inbox(run_dir, ROOT)
