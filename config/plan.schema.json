@@ -679,6 +679,14 @@
           }
         }
       }
+    },
+    "variant": {
+      "enum": [
+        "A",
+        "B",
+        "C"
+      ],
+      "description": "An explore run's variant when the plan was accepted (exploration P2)"
     }
   }
 }

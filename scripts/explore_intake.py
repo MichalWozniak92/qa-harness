@@ -214,6 +214,30 @@ def answer(run_dir: Path, finding_id: str, field: str, text: str, root: Path = R
     return _write(run_dir, finding, root)
 
 
+VARIANTS = ("A", "B", "C")
+PRESETS = ("smoke",)
+
+
+def scope(run_dir: Path, variant: str, by: str, preset: str | None = None, base: str | None = None,
+          root: Path = ROOT) -> dict:
+    """The variant the tester chose at session start (exploration P2, design 7.4) and the smoke preset with its base
+    revision (7.7); stored through the state lock."""
+    from scripts import state
+    if variant not in VARIANTS:
+        raise HarnessError("The variant is A, B or C (A: the tester writes the charter, B: the harness proposes, C: the "
+                           "agent chooses)")
+    if preset is not None and preset not in PRESETS:
+        raise HarnessError("The only preset is smoke")
+    if preset and not base:
+        raise HarnessError("The smoke preset needs --base <rev>: the revision the change is measured against")
+    if base and not preset:
+        raise HarnessError("--base belongs to --preset smoke")
+    if not (by or "").strip():
+        raise HarnessError("--by names the tester who chose the variant")
+    return state.set_explore_scope(Path(run_dir), {"variant": variant, "preset": preset, "base": base, "by": by.strip()},
+                                   Path(root))
+
+
 def main(argv: list[str]) -> int:
     from scripts import run_folder
     parser = argparse.ArgumentParser(prog="qa.py explore", description=__doc__.splitlines()[0])
@@ -223,9 +247,14 @@ def main(argv: list[str]) -> int:
     o.add_argument("run"); o.add_argument("--finding", required=True)
     o.add_argument("--field", required=True, choices=ANSWER_FIELDS); o.add_argument("--text", required=True)
     ops.add_parser("list", help="The run's findings with their open questions").add_argument("run")
+    o = ops.add_parser("scope", help="The variant the tester chose at session start, and the smoke preset (exploration P2)")
+    o.add_argument("run"); o.add_argument("--variant", required=True, choices=VARIANTS); o.add_argument("--by", required=True)
+    o.add_argument("--preset", choices=PRESETS); o.add_argument("--base", help="Revision the smoke preset measures the change against")
     args = parser.parse_args(argv)
     run_dir = run_folder.resolve_run(ROOT, args.run)
-    if args.op == "import":
+    if args.op == "scope":
+        print(json.dumps(scope(run_dir, args.variant, args.by, args.preset, args.base, ROOT), ensure_ascii=False, indent=2))
+    elif args.op == "import":
         created = import_inbox(run_dir, ROOT)
         print(json.dumps(created, ensure_ascii=False, indent=2) if created else f"Nothing to import: {INBOX}/ has no folder")
     elif args.op == "answer":

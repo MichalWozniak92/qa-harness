@@ -166,6 +166,8 @@ def create_run(root: Path = ROOT, issue: str | None = None, mode: str = "lite", 
             (run_dir / folder).mkdir(parents=True, mode=0o700, exist_ok=True)
         now = iso()
         limits = dict(data["run_budget"])
+        if kind == "explore" and (data.get("explore") or {}).get("budget"):  # exploration P2: the attended explore budget
+            limits = dict(data["explore"]["budget"])
         if mode == "full":
             limits = {"tokens": int(limits["tokens"] * FULL_BUDGET_FACTOR),
                       "cost_usd": round(float(limits["cost_usd"]) * FULL_BUDGET_FACTOR, 2),

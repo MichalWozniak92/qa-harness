@@ -133,6 +133,28 @@ def has_consent(run: dict, action: str) -> bool:
     return any(c["action"] == action for c in run.get("consents", []))
 
 
+VARIANT_C_CONSENT = "explore-variant-c"
+
+
+def set_explore_scope(run_dir: Path, scope: dict, root: Path = ROOT) -> dict:
+    """An explore run's scope (exploration P2, design 7.4): the variant the tester chose at session start and the smoke
+    preset. Variant C (the agent chooses, no list acceptance) needs the tester's recorded consent; the scope is fixed
+    once the plan is accepted."""
+    with locked(run_dir):
+        run = _run(run_dir, root)
+        if run.get("kind") != "explore":
+            raise HarnessError("The scope with a variant belongs to an explore run (python3 qa.py start --mode explore)")
+        if load(run_dir, "plan.json", root)["status"] == "accepted":
+            raise HarnessError("The plan is accepted: the variant and the preset are fixed for this run; start a new "
+                               "explore run for another variant")
+        if scope["variant"] == "C" and not has_consent(run, VARIANT_C_CONSENT):
+            raise HarnessError("Variant C is the tester's decision for this run: record it first with python3 qa.py state "
+                               f"consent <run> --action {VARIANT_C_CONSENT}")
+        run["explore"] = dict(scope, at=iso())
+        save(run_dir, "run.json", run, root)
+        return run["explore"]
+
+
 def external_write(run_dir: Path, key: str, system: str | None = None, action: str | None = None,
                    target: str | None = None, status: str = "planned", result: str | None = None,
                    root: Path = ROOT) -> dict:
@@ -329,6 +351,10 @@ def accept_plan(run_dir: Path, accepted_by: str, root: Path = ROOT) -> dict:
         plan = load(run_dir, "plan.json", root)
         if plan["status"] != "proposed":
             raise HarnessError(f"Only a proposed plan can be accepted; plan status is {plan['status']}")
+        if run.get("kind") == "explore":  # exploration P2: the variant decides who accepts the charters
+            if not run.get("explore"):
+                raise HarnessError("Choose the variant first: python3 qa.py explore scope <run> --variant A|B|C --by <tester>")
+            plan["variant"] = run["explore"]["variant"]
         from scripts.validate_testcases import expected_changes
         accepted_at = iso()
         # rule 63: an updated case whose expected result changes without a registry change of the run is the tester's

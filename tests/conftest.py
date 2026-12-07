@@ -129,6 +129,24 @@ def explore_run_with_finding(explore_run, deployed) -> Path:
     return explore_run
 
 
+def charter_plan_payload(charters: list[dict] | None = None) -> dict:
+    """A plan of an explore run: charters only, no cases (exploration P2)."""
+    charters = charters or [{"id": "CH-1", "goal": "Find where the basket total goes wrong", "area": "basket",
+                             "time_box_minutes": 30, "executor": "agent",
+                             "hypotheses": [{"text": "Removing an item updates the total", "source": "heuristic: CRUD"}]}]
+    return {"level": "lite", "time_box_minutes": sum(c["time_box_minutes"] for c in charters), "risks": [],
+            "cases": [], "cut_cases": [], "charters": charters}
+
+
+def propose_plan(run: Path, payload: dict, root: Path) -> dict:
+    """Write a Planner proposal and merge it (the plan is then proposed, not accepted)."""
+    from scripts import state
+    from scripts.common import iso
+    write_json(run / "proposals/plan-1.json", {"schema_version": 1, "kind": "plan", "role": "planner", "created_at": iso(),
+                                               "payload": payload, "summary": "plan"})
+    return state.merge_proposal(run, run / "proposals/plan-1.json", root)
+
+
 def sample_plan_payload(case_id: str = "L-1a2b3c", platforms=("ios", "android")) -> dict:
     return {
         "level": "lite",

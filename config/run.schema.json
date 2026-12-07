@@ -848,6 +848,44 @@
           }
         }
       }
+    },
+    "explore": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "variant",
+        "by",
+        "at"
+      ],
+      "description": "An explore run's scope (exploration P2): the variant the tester chose, the smoke preset and its base",
+      "properties": {
+        "variant": {
+          "enum": [
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        "preset": {
+          "enum": [
+            "smoke",
+            null
+          ]
+        },
+        "base": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string"
+        }
+      }
     }
   }
 }

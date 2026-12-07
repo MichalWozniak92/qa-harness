@@ -942,6 +942,51 @@
         }
       }
     },
+    "explore": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Explore runs (exploration P2): the attended explore budget (null: run_budget), the actions an agent charter on a phone stops before (a charter's allowed_actions lifts one for that charter) and the maximum age of a critical path in the exploration log before it counts as stale",
+      "properties": {
+        "budget": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "tokens",
+            "cost_usd",
+            "minutes"
+          ],
+          "properties": {
+            "tokens": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "cost_usd": {
+              "type": "number",
+              "minimum": 0.01
+            },
+            "minutes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "forbidden_actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "critical_path_max_age_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        }
+      }
+    },
     "batch_limits": {
       "type": "object",
       "additionalProperties": false,
@@ -1258,6 +1303,12 @@
           "minimum": 1,
           "maximum": 20,
           "description": "Tool calls per minute of a charter session's time box on top of 30 (default 4: a 25-minute charter gets 130)"
+        },
+        "mobile_charter_tool_calls_per_minute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Tool calls per minute of a charter session's time box on a phone, on top of 30 (default 3: agent-device calls are slower than the browser's; a 30-minute charter gets 120)"
         },
         "account_switch_tool_calls": {
           "type": "integer",
