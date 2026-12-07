@@ -20,6 +20,7 @@ RUN_DIRS = [
 ]
 STATE_FILES = ["run.json", "plan.json", "run-results.json", "created-records.jsonl", "risk-acceptance.json"]
 TASK_MODES = {"lite", "full", "retest", "regression", "automation"}
+EXPLORE_DIR = "explore"  # ticketless explore runs live in <artifact_root>/explore/<run_id>/ (exploration P1)
 FULL_BUDGET_FACTOR = 1.5  # decision 2026-11-29: run_budget is the lite budget; full adds a second Requirements look
 
 
@@ -120,10 +121,14 @@ def create_run(root: Path = ROOT, issue: str | None = None, mode: str = "lite", 
     if kind != "discovery":
         if not data["ai_policy"].get("confirmed"):
             raise HarnessError("The client's AI and data policy is not confirmed in the profile; finish /qa-init first (rule 25)")
-        if issue is None:
+        if kind == "explore":
+            if issue is not None:
+                raise HarnessError("An explore run has no issue key: start it with qa.py start --mode explore")
+        elif issue is None:
             raise HarnessError(f"Mode {mode} needs an issue key")
-        issue = profile_mod.issue_key(issue, data)
-    if mode in TASK_MODES and any(value is None for value in data["run_budget"].values()):
+        else:
+            issue = profile_mod.issue_key(issue, data)
+    if (mode in TASK_MODES or kind == "explore") and any(value is None for value in data["run_budget"].values()):
         raise HarnessError("run_budget (tokens, cost_usd, minutes) is not set in the profile (rule 44)")
     if mode == "retest" and not parent_run_id:
         raise HarnessError("A retest needs --parent <run_id> of the run that found the defect")
@@ -137,11 +142,19 @@ def create_run(root: Path = ROOT, issue: str | None = None, mode: str = "lite", 
         for run in active_runs(root, data):
             if json.loads((run / "run.json").read_text(encoding="utf-8")).get("issue") == issue:
                 raise HarnessError(f"{issue} already has an active run at {run}; resume it or stop it with qa.py state status")
+    if kind == "explore" and not allow_parallel:
+        for run in active_runs(root, data):
+            other = json.loads((run / "run.json").read_text(encoding="utf-8"))
+            if other.get("kind") == "explore" and other.get("trigger", "attended") == "attended":
+                raise HarnessError(f"An attended explore run is already active at {run}; resume it, close it with "
+                                   "qa.py state status, or pass --parallel")
 
     run_id = new_run_id()
     base = artifact_root(root, data)
     if kind == "discovery":
         run_dir = base / "discovery" / run_id
+    elif kind == "explore":
+        run_dir = base / EXPLORE_DIR / run_id
     elif mode == "retest":
         run_dir = base / f"task-{issue}" / f"retest_{parent_run_id}_{run_id}"
     else:
@@ -167,6 +180,8 @@ def create_run(root: Path = ROOT, issue: str | None = None, mode: str = "lite", 
                        "exceeded": []},
             "first_failure": None, "external_writes": [], "locks": [], "failed_fixes": 0, "sessions": [], "merges": [],
         }
+        if kind == "explore":
+            run["trigger"] = "attended"
         plan = {"schema_version": 1, "revision": 1, "run_id": run_id, "issue": issue,
                 "level": "full" if mode == "full" else "lite", "status": "empty", "accepted_by": None, "accepted_at": None,
                 "time_box_minutes": None, "estimate_minutes": None, "estimate_basis": "", "risks": [], "cases": [], "cut_cases": []}

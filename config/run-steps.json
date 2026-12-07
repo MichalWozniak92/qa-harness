@@ -29,6 +29,13 @@
     "static": [
       {"id": "scope", "name": "Scope: documents, code or diff", "owner": "superagent"},
       {"id": "static_analysis", "name": "Static analysis findings with references", "owner": "static-analysis"}
+    ],
+    "explore": [
+      {"id": "scope", "name": "Scope: platforms, variant, budget, trigger", "owner": "superagent"},
+      {"id": "prepare", "name": "Preparation: provenance, devices, environment check", "owner": "superagent"},
+      {"id": "explore", "name": "Exploration: tester intake and agent sessions", "owner": "superagent"},
+      {"id": "triage", "name": "Triage: reproduction of agent findings, defect drafts", "owner": "superagent"},
+      {"id": "close", "name": "Closure: cleanup, knowledge, exploration log", "owner": "superagent"}
     ]
   },
   "refresh_skipped": ["stage", "data_policy", "integrations"],
@@ -40,6 +47,7 @@
     "automation": "task",
     "review": "review",
     "static": "static",
-    "discovery": "discovery"
+    "discovery": "discovery",
+    "explore": "explore"
   }
 }
