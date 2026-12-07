@@ -4,6 +4,28 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.7.3 (2026-12-07, exploration phase 2: agent sessions on phones)
+
+- `python3 qa.py explore scope <run> --variant A|B|C --by <tester> [--preset smoke --base <rev>]`: the variant chosen
+  at session start; C needs the tester's consent `explore-variant-c`; the scope is fixed once the plan is accepted, and
+  an explore run's plan is accepted only after it. The profile gains `explore` (`budget`, default `run_budget`;
+  `forbidden_actions`; `critical_path_max_age_days`, default 14) and `exec.mobile_charter_tool_calls_per_minute`
+  (default 3).
+- Charter batches on the iPhone and the Android phone (`exec charter --platform ios|android`): the order carries the
+  charter, its time box plus 20%, the tool-call limit, the forbidden actions (minus a charter's `allowed_actions`), the
+  charter's accounts and a cleanup; plan charters gain `critical_path`, `heuristics`, `allowed_actions`, `rationale`.
+- `python3 qa.py device shot|tree|record --charter CH-<n>`: evidence named `CH-<n>-<run_id>-<platform>-<label>`.
+- A phone charter result needs each finding's `steps` and `attempts` (`2 of 2`); sessions report `screens`,
+  `entry_points`, `accounts`, `data_variants`, `heuristics`. Findings get candidate IDs `CH-<n>-<platform>-<k>` in
+  `exploration.md`.
+- `ledger/exploration.jsonl`: one row per charter session (also web charters in task runs), written by the merge;
+  `python3 qa.py explore coverage` summarises it per area and per critical path.
+- `python3 qa.py explore promote <run> --candidate <id> --reproduced-by <tester>`: a reproduced candidate becomes a
+  finding `F-<n>` (`found_by: agent`) for the phase 1 Reporter path.
+- The guard protects `ledger/exploration.jsonl` like the other ledgers.
+- Procedures: `qa-exec-mobile` step Charter, `qa-explore` agent sessions, `qa-test-design` reference
+  `exploration-charters.md` (fields, variants, rotation, smoke preset).
+
 ## 0.7.2 (2026-12-07, exploration phase 1: explore runs and the tester's intake)
 
 - Run kind and mode `explore` (`config/run-steps.json`, `config/run.schema.json` with an optional `trigger`):

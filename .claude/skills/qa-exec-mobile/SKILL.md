@@ -155,6 +155,21 @@ expectation (rule 63).
    works, a quirk of the build or device; each with `case`, `kind` and `text`, never identifiers, codes or an expected
    result; the tester accepts them at closure) and `usage` (minutes, about how many tool calls). Reply with one
    line (output format).
+7. **Charter** (an order with `kind: charter` and no cases: it replaces step 3; steps 1, 2, 4, 5 and 6 stay): explore
+   the charter's goal and area through agent-device within its time box, one hypothesis at a time. A hypothesis is
+   `confirmed` or `refuted` only with evidence (`python3 qa.py device shot <run> --platform <p> --charter CH-<n> --label
+   <state>`, and `device tree` the same way), else `not_checked` with why. Stop before every action the order lists
+   under **Forbidden actions** and record the hypothesis that needed it as `not_checked` ("forbidden action: ...");
+   never do one to finish a hypothesis. For each finding (a behaviour that contradicts a requirement, the design, the
+   app's other platform or a named heuristic): write down the exact steps from the start screen, take a screenshot of
+   the wrong state, then replay the steps once from the start inside `python3 qa.py device record <run> --platform <p>
+   --charter CH-<n> start` ... `stop` and count the attempts that showed it (`2 of 2`, `1 of 2`); add the source of the
+   expectation and a severity proposal (high, medium or low). Vary entry points, data and accounts within what the
+   charter allows, and note the screens and entry points you reached, the accounts (aliases), the data variants and the
+   heuristics. Write the result before the time box ends: `kind: charter`, empty `cases`, `charters[]` with this charter
+   only (hypotheses; findings with `steps`, `attempts`, `expected_source`, `severity` and `evidence`; the session's
+   `minutes`, `screens`, `entry_points`, `accounts`, `data_variants` and `heuristics`). A finding is a candidate: the
+   tester reproduces it before any defect draft (rule 22). Cleanup (step 5) restores everything the session changed.
 
 ## Exclusions
 No Jira, testomat.io or Postman. No other device than the order's. No app reinstall, reset or data clearing except

@@ -620,7 +620,7 @@ the Chromium window, an expected value a web executor proposes to change, a fres
 list and conflicts held back at publication, the Regression plan check in testomat.io, every write to Jira, testomat.io
 or Postman.
 
-### Explore runs (exploration phase 1)
+### Explore runs (exploration phases 1 and 2)
 
 An exploration that belongs to no ticket runs as an explore run: `python3 qa.py start --mode explore` creates
 `runs/explore/<run_id>/` (no issue key, one attended explore run at a time) and the superagent follows `/qa-explore`.
@@ -631,8 +631,22 @@ explore import <run>` copies the files under evidence names with finding IDs `F-
 writes `findings/F-<n>.json` with the questions left open and moves the folder to `exploration-inbox/imported/<run_id>/<F-n> <title>/`;
 `python3 qa.py explore answer <run> --finding F-<n> --field <field> --text "<answer>"` records your answers and
 `python3 qa.py explore list <run>` shows them. The Reporter writes `defect-handoff/bug-draft-F-<n>.md`; after you file
-it, `python3 qa.py defect link <run> --finding F-<n> --key <KEY> --by <you>`. Agent sessions on the phones and nightly
-runs come in later phases (`docs/harness/specs/2026-12-07-exploration-mode-design.md`).
+it, `python3 qa.py defect link <run> --finding F-<n> --key <KEY> --by <you>`.
+
+The agent explores too (phase 2): at the start you choose the variant with `python3 qa.py explore scope <run>
+--variant A|B|C --by <you>` (A: you describe the charter, B: the Planner proposes charters from the exploration log and
+you accept them, C: the agent chooses, after your consent `state consent <run> --action explore-variant-c`), optionally
+`--preset smoke --base <rev>` for a smoke after a change (`python3 qa.py impact`). Each charter runs on the iPhone or the
+Android phone as its own batch (`python3 qa.py exec charter <run> --charter CH-<n> --platform <p>`, then `exec drive`)
+within its time box plus 20% and a tool-call limit (`exec.mobile_charter_tool_calls_per_minute`, default 3); the
+executor stops before the profile's forbidden actions (`explore.forbidden_actions`: a payment, deleting an account,
+changing an account's email or sign-in, a support chat message, consent for a real person) and restores what it changed.
+Every finding on a phone carries its exact steps and attempts (`2 of 2`) and appears as a candidate `CH-<n>-<p>-<k>` in
+`exploration.md`; after you reproduce one, `python3 qa.py explore promote <run> --candidate <id> --reproduced-by <you>`
+makes it a finding `F-<n>` and the same Reporter path follows. Every charter session adds a row to
+`ledger/exploration.jsonl`; `python3 qa.py explore coverage` shows the areas least recently explored and the age of each
+critical path, which the Planner uses to rotate. The explore budget is `explore.budget` (default `run_budget`). Nightly
+runs come in phase 3 (`docs/harness/specs/2026-12-07-exploration-mode-design.md`).
 
 ## Configuration
 

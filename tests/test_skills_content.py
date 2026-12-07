@@ -18,7 +18,7 @@ SKILLS = ["qa-requirements-review", "qa-static-analysis", "qa-test-design", "qa-
 ROLE_SKILLS = [s for s in SKILLS if s not in {"qa-test-data", "qa-publish-tests", "qa-daily", "qa-explore"}]
 QA_COMMANDS = {"state", "stats", "validate", "design", "testdata", "new-id", "deps", "checks", "logs", "image", "verify",
                "testomat", "maintenance", "daily", "handoff-check", "defect", "retest", "app-repo", "knowledge",
-               "start", "explore", "provenance", "device"}
+               "start", "explore", "provenance", "device", "exec", "impact", "budget"}
 NEGATION = re.compile(r"\b(never|not|no|deny|denied|without|forbidden|refused)\b", re.I)
 SKILL_DIR = REPO / ".claude/skills"
 
@@ -172,3 +172,16 @@ def test_explore_procedure_runs_as_written_and_the_reporter_knows_explore_runs()
         assert command in explore, command
     report = (REPO / ".claude/skills/qa-report/SKILL.md").read_text()
     assert "explore run" in report and "no comment draft" in report
+
+
+def test_exploration_p2_procedures_name_their_commands():
+    explore = skill_text("qa-explore")
+    for text in ("explore scope <run> --variant", "--action explore-variant-c", "exec charter <run>",
+                 "explore promote <run> --candidate", "explore coverage", "impact <run> --base"):
+        assert text in explore, text
+    mobile = (REPO / ".claude/skills/qa-exec-mobile/SKILL.md").read_text(encoding="utf-8")
+    assert "**Charter**" in mobile and "--charter CH-<n>" in mobile and "attempts" in mobile
+    assert "Forbidden actions" in mobile
+    design = (REPO / ".claude/skills/qa-test-design/references/exploration-charters.md").read_text(encoding="utf-8")
+    for text in ("rotation", "critical_path", "smoke", "variant C", "rationale"):
+        assert text in design, text

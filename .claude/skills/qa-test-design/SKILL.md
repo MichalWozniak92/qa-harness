@@ -74,7 +74,7 @@ screen). Code, the running app and earlier results never set an expected result 
    removed; rule 31); `transient: true` when the expected result is a message shown only briefly; executor `agent` by default, `tester` only for actions the agent cannot do (biometrics,
    physical cards, MFA, judging sound or haptics); estimate in agent execution minutes (executor steps and checks on the device, not the tester's manual pace) and plan within the time box from the start; batches of at most 10 cases with a
    shared start state; `depends_on` only for real order constraints.
-5. Exploratory charters for new or weakly described areas, each hypothesis with a source.
+5. Exploratory charters for new or weakly described areas, each hypothesis with a source; in an explore run (charters only, variants, smoke, rotation) follow `references/exploration-charters.md`.
 6. Fit: `python3 qa.py design timebox --plan <draft.json> --time-box <N> --limit <N>`; keep its order,
    move every cut case to `cut_cases` with its remaining risk, which goes to "Open risks" (rules 21, 56).
 7. IDs: `python3 qa.py new-id --suite <suite> --title "<title>"` for each new case (`L-<hex>`).
