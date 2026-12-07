@@ -4,7 +4,7 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
-## 0.8.0 (2026-12-07, exploration phase 1: explore runs and the tester's intake)
+## 0.7.2 (2026-12-07, exploration phase 1: explore runs and the tester's intake)
 
 - Run kind and mode `explore` (`config/run-steps.json`, `config/run.schema.json` with an optional `trigger`):
   `python3 qa.py start --mode explore` needs no issue key, creates `runs/explore/<run_id>/`, uses the profile's run

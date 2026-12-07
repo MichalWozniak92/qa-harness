@@ -19,7 +19,7 @@ Task 6 copies it into the template from the deployment draft, with project names
 ## Global Constraints
 
 - Work in the template repository on a feature branch `feat/exploration-p1`; deployments get it through
-  `python3 qa.py upgrade`. Version `0.8.0`.
+  `python3 qa.py upgrade`. Version `0.7.2` (a fix within build step 7; 0.8.0 belongs to build step 8).
 - Changes to `scripts/guards.py` go through a patch the tester reviews, applies and commits (the deployment session's
   deny rule and guard block edits of it). Other commits follow the tester's 0.7.1 decision: `--no-verify` only after
   the pre-commit test command shows no failure outside the known sandbox-bound ones; confirm it again at execution.
@@ -432,7 +432,7 @@ Expected: all PASS (skip `tests/test_retest.py` from the command if the file doe
   - Copy the design from the deployment into `docs/harness/specs/` with project names replaced by "the app".
   - `docs/harness/decision-log.md`: a row for the explore run kind and the tester intake (source: the design, owner
     the tester, review in three months).
-  - `VERSION` `0.8.0`; `CHANGELOG.md` section `## 0.8.0 (<date>, exploration phase 1)` with one bullet per task.
+  - `VERSION` `0.7.2`; `CHANGELOG.md` section `## 0.7.2 (<date>, exploration phase 1)` with one bullet per task.
 
 - [ ] **Step 2: Run the whole suite**
 
