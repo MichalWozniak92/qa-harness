@@ -533,6 +533,32 @@
                 }
               }
             }
+          },
+          "critical_path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The profile's critical path this charter sweeps, by name (exploration P2: coverage age)"
+          },
+          "heuristics": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Named test heuristics the session applies"
+          },
+          "allowed_actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Forbidden actions (explore.forbidden_actions) the tester allows for this charter"
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why the Planner chose this charter (variants B and C)"
           }
         }
       }

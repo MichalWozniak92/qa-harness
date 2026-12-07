@@ -541,7 +541,7 @@ def test_charter_batch_order_and_merge(web_run, web_root):
     charter_plan(web_run, web_root)
     with pytest.raises(HarnessError, match="not a charter"):
         exec_queue.queue_charter(web_run, "CH-9", "web", web_root)
-    with pytest.raises(HarnessError, match="run on web"):
+    with pytest.raises(HarnessError, match="not a platform of this run"):
         exec_queue.queue_charter(web_run, "CH-1", "android", web_root)
     batch = exec_queue.queue_charter(web_run, "CH-1", "web", web_root)
     with pytest.raises(HarnessError, match="already queued"):

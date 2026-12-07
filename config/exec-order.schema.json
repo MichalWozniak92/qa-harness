@@ -591,6 +591,14 @@
     "charter": {
       "type": "object",
       "description": "The plan charter of an exploratory session (build step 7)"
+    },
+    "forbidden_actions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "A phone charter: the actions the executor stops before (profile explore.forbidden_actions minus the charter allowed_actions; exploration P2)"
     }
   },
   "allOf": [

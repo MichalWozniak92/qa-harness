@@ -28,6 +28,7 @@ RESULT_KNOWLEDGE = 5  # app_knowledge.RESULT_LIMIT
 FINISHED = {"done", "cancelled"}
 CLEANUP_LIMITS = {"minutes": 15.0, "tool_calls": 60}
 CHARTER_CALLS_PER_MINUTE = 4
+MOBILE_CHARTER_CALLS_PER_MINUTE = 3  # slower calls on a phone than in the browser (exploration P2)
 ACCOUNT_SWITCH_CALLS = 30  # one sign-in with a mailbox code, and the switch back in cleanup (step 4 demo: 70 calls ran out)
 PERMISSIONS = ("- Only the reserved device of this order; agent-device and `python3 qa.py` commands; no other device, no Jira, "
                "testomat.io or Postman; no app reset or reinstall unless a Fresh install line below allows it; a sign-out "
@@ -220,8 +221,6 @@ def queue_charter(run_dir: Path, charter_id: str, platform: str = "web", root: P
     session's own time box (the tester's extension for a second session), else the charter's."""
     run_dir = Path(run_dir)
     run, plan = _plan_and_run(run_dir, root)
-    if platform != "web":
-        raise HarnessError("Charter batches run on web in core 0.7.0; on a phone the tester or a case covers the charter")
     if platform not in run["platforms"]:
         raise HarnessError(f"{platform} is not a platform of this run")
     if not any(c["id"] == charter_id for c in plan.get("charters") or []):
@@ -240,6 +239,28 @@ def queue_charter(run_dir: Path, charter_id: str, platform: str = "web", root: P
         batch["minutes"] = float(minutes)
     _state().set_batches(run_dir, batches + [batch], root)
     return batch
+
+
+def charter_of(plan: dict, batch: dict) -> dict | None:
+    """The plan charter of a charter batch, with the batch's own time box when the tester extended the session."""
+    if batch.get("kind") != "charter":
+        return None
+    charter = next((c for c in plan.get("charters") or [] if c["id"] == batch.get("charter")), None)
+    if charter is None:
+        raise HarnessError(f"{batch.get('charter')} is not a charter of the accepted plan")
+    return dict(charter, time_box_minutes=batch.get("minutes") or charter["time_box_minutes"])
+
+
+def forbidden_actions(data: dict, charter: dict) -> list[str]:
+    """The profile's forbidden actions minus those the tester allowed for this charter (exploration P2, design 7.3):
+    the executor stops before each and records the hypothesis as not_checked; no hook enforces it (decision 2026-12-07)."""
+    listed = list((data.get("explore") or {}).get("forbidden_actions") or [])
+    allowed = list(charter.get("allowed_actions") or [])
+    unknown = [a for a in allowed if a not in listed]
+    if unknown:
+        raise HarnessError(f"{charter['id']}: allowed_actions {', '.join(unknown)} are not forbidden actions of the "
+                           "profile (explore.forbidden_actions); only a listed action can be allowed")
+    return [a for a in listed if a not in allowed]
 
 
 def any_pick(run_id: str, case: dict, platform: str) -> dict | None:
@@ -346,7 +367,9 @@ def _limits(run: dict, data: dict, batch: dict, cases: list[dict], current_accou
         # an exploratory session lives by its time box: the run budget's share (180 min) and 30 tool calls stopped
         # the step 7 demo's sessions after 7 minutes of work while their clock never fired
         box = float(batch.get("minutes") or charter_box or 30)
-        per_minute = int(settings.get("charter_tool_calls_per_minute", CHARTER_CALLS_PER_MINUTE))
+        per_minute = int(settings.get("mobile_charter_tool_calls_per_minute", MOBILE_CHARTER_CALLS_PER_MINUTE)) \
+            if batch["platform"] in {"ios", "android"} else \
+            int(settings.get("charter_tool_calls_per_minute", CHARTER_CALLS_PER_MINUTE))
         limits = {"minutes": round(box * 1.2, 1), "tool_calls": 30 + per_minute * int(round(box)), "cost_usd": cost,
                   **thresholds}
         for key, value in (data.get("batch_limits") or {}).items():
@@ -417,6 +440,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         raise HarnessError(f"Batch {batch_id} is {batch['status']}")
     if batch["platform"] == "web" and batch["executor"] != "exec-manual":
         return write_web_order(run_dir, batch, run, plan, data, root, carry, notes)
+    charter = charter_of(plan, batch)
+    forbidden = forbidden_actions(data, charter) if charter else None
     cases_by_id = {c["id"]: c for c in plan["cases"]}
     session = devices.load_session(run_dir, batch["platform"], root)
     from scripts import automation_candidates
@@ -480,7 +505,7 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
     carry_over += [item for item in (carry or []) if item not in carry_over]
     agent_batches = [b for b in run["batches"] if b["platform"] == batch["platform"] and b["executor"] != "exec-manual"]
     proxy = session["proxy"]
-    accounts = sorted({c["account"] for c in cases if c["account"]})
+    accounts = sorted(set(charter.get("accounts") or [])) if charter else sorted({c["account"] for c in cases if c["account"]})
     if is_cleanup:
         accounts = sorted({a["before"] for a in items["accounts"] if a.get("before") and a["before"] != "unknown"}
                           | {r["account"] for r in items["api_restores"]})
@@ -499,11 +524,13 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         "agent_device_session": devices.agent_device_session(run["run_id"], batch["platform"]) if batch["executor"] != "exec-manual" else None,
         "app_id": session["build"]["app_id"],
         "build": f"{session['build'].get('version_name')} ({session['build'].get('version_code')})",
-        "cases": cases, "limits": _limits(run, data, batch, cases, device_account(run, session, batch["platform"])),
+        "cases": cases, "limits": _limits(run, data, batch, cases, device_account(run, session, batch["platform"]),
+                                         charter_box=(charter or {}).get("time_box_minutes")),
         "carry_over": carry_over,
         "session_setup": is_cleanup or bool(needed),
         "setup_targets": needed,
-        "cleanup": is_cleanup or (batch["executor"] != "exec-manual" and bool(agent_batches) and agent_batches[-1]["id"] == batch_id),
+        # every charter session restores what it changed (exploration P2, design 7.3)
+        "cleanup": is_cleanup or bool(charter) or (batch["executor"] != "exec-manual" and bool(agent_batches) and agent_batches[-1]["id"] == batch_id),
         "proxy": {"method": proxy_ctl.COMBINED if proxy.get("system_proxy") else proxy["method"], "target": proxy.get("target"),
                   "instructions": proxy_ctl.instructions(data, batch["platform"], proxy.get("target"), proxy["method"],
                                                          with_system=bool(proxy.get("system_proxy")))
@@ -516,10 +543,14 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
     }
     if is_cleanup:
         order.update(kind="cleanup", cleanup_items=items)
-    elif _state().has_consent(run, "device-fresh-install"):
-        order["fresh_install"] = True
+    else:
+        if charter:
+            order.update(kind="charter", charter=charter, forbidden_actions=forbidden)
+        if _state().has_consent(run, "device-fresh-install"):
+            order["fresh_install"] = True
     from scripts import app_knowledge
-    areas = app_knowledge.areas_for_suites(sorted({cases_by_id[c["id"]].get("suite", "") for c in cases}), root)
+    areas = [charter["area"]] if charter else \
+        app_knowledge.areas_for_suites(sorted({cases_by_id[c["id"]].get("suite", "") for c in cases}), root)
     knowledge = app_knowledge.entries_for(root, areas, batch["platform"], app_knowledge.ORDER_LIMIT)
     if knowledge:  # what earlier batches and the tester taught about the app (decision 2026-12-03)
         order["app_knowledge"] = knowledge
@@ -731,6 +762,20 @@ def render_order(order: dict) -> str:
         lines += ["- No cases: a cleanup-only batch. Bring the device back to its state before the run with the steps under "
                   "Cleanup, in their order (qa-exec-mobile step 5).", ""]
     lines += [f"- Note from the superagent: {note}" for note in order.get("notes") or []] + ([""] if order.get("notes") else [])
+    charter = order.get("charter") if order.get("kind") == "charter" else None
+    if charter:  # exploration P2, design 7.3
+        lines += [f"### {charter['id']}: exploratory session (skill section Charter)", "",
+                  f"- Goal: {charter['goal']}", f"- Area: {charter['area']}",
+                  f"- Time box: {charter['time_box_minutes']} minutes; write the result before it ends, with `minutes` "
+                  "from your start time.",
+                  *([f"- Data: {charter['data']}"] if charter.get("data") else []),
+                  *([f"- Heuristics: {', '.join(charter['heuristics'])}"] if charter.get("heuristics") else []),
+                  *([f"- Critical path: {charter['critical_path']}"] if charter.get("critical_path") else []),
+                  "- Hypotheses (decide each: confirmed or refuted only with evidence, else not_checked with why):",
+                  *[f"  {n}. {h['text']} (source: {h['source']})" for n, h in enumerate(charter["hypotheses"], 1)], "",
+                  "### Forbidden actions", "",
+                  "- Stop before each of these and record the hypothesis that needed it as `not_checked` with why; never "
+                  "do one to finish a hypothesis:", *[f"  - {action}" for action in order.get("forbidden_actions") or []], ""]
     for case in order["cases"]:
         lines += [f"### {case['id']}: {case['title']}", "",
                   f"- Priority {case['priority']}{' (critical path)' if case['critical'] else ''}; run as **{case['run_as']}**"
@@ -779,6 +824,21 @@ def render_order(order: dict) -> str:
                   "`returned`, and a `cleanup` block: `restored[]` and `leftovers[]`, each with key, before, now and why "
                   "(account aliases only), written after every item and at the end.",
                   "- No evidence files; what you saw goes into `now`.", ""]
+    elif charter:
+        lines += ["## Outputs", "",
+                  f"- Result: `{order['result_path']}` (config/exec-result.schema.json) with `kind: charter`, empty `cases`, "
+                  f"and `charters[]` with {charter['id']} only: every hypothesis with its result, note and evidence, and the "
+                  "session's `minutes`, `screens`, `entry_points`, `accounts` (aliases), `data_variants` and `heuristics`.",
+                  "- Every finding: title, observed, the source of the expectation (`expected_source`), a severity proposal, "
+                  "the exact `steps` you took and `attempts` (replay the steps once: \"2 of 2\" or \"1 of 2\"), and its "
+                  "evidence. A finding is a candidate: the tester reproduces it before any defect draft (rule 22).",
+                  f"- Evidence: `python3 qa.py device shot <run> --platform {order['platform']} --charter {charter['id']} "
+                  f"--label <state>` (and `device tree` the same way), `python3 qa.py device record <run> --platform "
+                  f"{order['platform']} --charter {charter['id']} start|stop` around a finding's replay; files are named "
+                  f"`{charter['id']}-<run_id>-<platform>-<label>`.",
+                  f"- `knowledge[]` in the result: at most {RESULT_KNOWLEDGE} facts the next executor would need (how to "
+                  "reach a screen, which data works, a quirk of this build or device), never identifiers, codes or an "
+                  "expected result. The tester accepts them at closure.", ""]
     else:
         lines += ["## Outputs", "",
                   f"- Result: `{order['result_path']}` (config/exec-result.schema.json), written after every case and at the end.",
