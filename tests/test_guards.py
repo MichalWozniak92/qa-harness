@@ -328,3 +328,12 @@ def test_inbox_originals_are_never_viewed(deployed):
         assert denied(call(deployed, "Read", {"file_path": shot}, **extra), "exploration-inbox"), extra
     note = str(deployed / "exploration-inbox/Basket total/note.txt")
     assert call(deployed, "Read", {"file_path": note}) is None
+
+
+def test_exploration_log_is_guarded_state(deployed):
+    """Exploration P2: the merge script writes ledger/exploration.jsonl; no model writes it."""
+    log = str(deployed / "ledger/exploration.jsonl")
+    assert denied(call(deployed, "Write", {"file_path": log, "content": "{}"}), "state file")
+    assert denied(call(deployed, "Edit", {"file_path": log, "old_string": "a", "new_string": "b"}), "state file")
+    assert denied(call(deployed, "Bash", {"command": "echo '{}' >> ledger/exploration.jsonl"}))
+    assert call(deployed, "Read", {"file_path": log}) is None

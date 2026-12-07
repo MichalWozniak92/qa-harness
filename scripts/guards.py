@@ -21,7 +21,7 @@ READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
 AGENT_TOOLS = {"Agent", "Task"}
 STATE_NAMES = {"run.json", "plan.json", "run-results.json", "created-records.jsonl", "risk-acceptance.json",
                "knowledge-proposals.json"}
-PROJECT_STATE = [re.compile(r"^requirements/[^/]+\.json$"), re.compile(r"^ledger/(executions|consents)\.jsonl$"),
+PROJECT_STATE = [re.compile(r"^requirements/[^/]+\.json$"), re.compile(r"^ledger/(executions|consents|exploration)\.jsonl$"),
                  re.compile(r"^docs/app-knowledge\.(json|md)$")]
 PROTECTED_PATHS = (".claude/settings.json", ".claude/settings.local.json", ".claude/hooks/", "scripts/guards.py",
                    "scripts/keychain.py", "scripts/secrets_exec.py", "config/roles.json", "config/core-paths.txt", ".githooks/")
@@ -209,9 +209,9 @@ INLINE_WRITE = re.compile(r"write_text|write_bytes|\.write\(|json\.dump\(|\bopen
 # Code the command runs itself; a heredoc into `cat > file` only writes a script file (its target is checked as a redirect).
 INLINE_CODE = re.compile(r"\b(python3?|node|ruby|perl|php|deno|bun)\b(\s+-[A-Za-z]*\s)*\s*(-[ce]\b|-(\s|$)|<<)")
 STATE_NAME = re.compile(r"(^|/)(" + "|".join(re.escape(n) for n in sorted(STATE_NAMES)) + r")$|(^|/)requirements/[^/]+\.json$|"
-                        r"(^|/)ledger/(executions|consents)\.jsonl$|(^|/)docs/app-knowledge\.(json|md)$")
+                        r"(^|/)ledger/(executions|consents|exploration)\.jsonl$|(^|/)docs/app-knowledge\.(json|md)$")
 STATE_MENTION = re.compile(r"(^|[/\s'\"])(" + "|".join(re.escape(n) for n in sorted(STATE_NAMES)) + r")\b|"
-                           r"(^|[\s'\"/])(requirements/[^\s'\"]+\.json|ledger/(executions|consents)\.jsonl|docs/app-knowledge\.(json|md))")
+                           r"(^|[\s'\"/])(requirements/[^\s'\"]+\.json|ledger/(executions|consents|exploration)\.jsonl|docs/app-knowledge\.(json|md))")
 
 
 def _names_state(token: str) -> bool:
