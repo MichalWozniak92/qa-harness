@@ -320,3 +320,11 @@ def test_tester_decisions_need_no_prompt_and_roles_cannot_record_them(deployed):
         assert call(deployed, "Bash", {"command": command}) is None
         assert denied(call(deployed, "Bash", {"command": command}, agent_id="a", agent_type="planner"), "belong to the superagent")
     assert call(deployed, "Bash", {"command": "python3 qa.py state show r1"}) is None
+
+
+def test_inbox_originals_are_never_viewed(deployed):
+    shot = str(deployed / "exploration-inbox/Basket total/cart.png")
+    for extra in ({}, {"agent_type": "reporter"}):
+        assert denied(call(deployed, "Read", {"file_path": shot}, **extra), "exploration-inbox"), extra
+    note = str(deployed / "exploration-inbox/Basket total/note.txt")
+    assert call(deployed, "Read", {"file_path": note}) is None

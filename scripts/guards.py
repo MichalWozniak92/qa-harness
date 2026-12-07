@@ -290,6 +290,9 @@ def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None, role: 
             return deny(reason)
         if relpath == ACCOUNTS_FILE and reads_accounts(role):
             return deny(ACCOUNTS_REASON)
+        if tool == "Read" and relpath and IMAGE.search(relpath) and relpath.startswith("exploration-inbox/"):
+            return deny("Originals in exploration-inbox/ are never viewed: python3 qa.py explore import copies them into "
+                        "the run and masks them; the Reporter reads those copies through python3 qa.py image prep.")
         if tool == "Read" and relpath and IMAGE.search(relpath) and _in_run_folder(relpath):
             if role == "superagent":
                 return deny("The superagent never views screenshots or recordings; it reads result files and summaries "
