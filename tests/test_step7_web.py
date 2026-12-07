@@ -712,3 +712,15 @@ def test_demo_b_configuration_fixes():
     for helper in ("scripts/web_session.mjs", "scripts/figma_export.mjs"):
         assert "context.pages().length === 0" in (REPO / helper).read_text(), helper
     assert ".playwright-mcp/" in (REPO / ".gitignore").read_text().splitlines()
+
+
+def test_a_web_charter_session_writes_a_task_row_to_the_exploration_log(web_run, web_root):
+    """Exploration P2: every charter session, also a web one in a task run, gets one row of ledger/exploration.jsonl."""
+    charter_plan(web_run, web_root)
+    batch = exec_queue.queue_charter(web_run, "CH-1", "web", web_root)
+    exec_queue.write_order(web_run, batch["id"], web_root)
+    run_id = state.load(web_run, "run.json", web_root)["run_id"]
+    write_json(web_run / f"results/exec-web-b{batch['number']}.json", charter_result(run_id, batch["number"], minutes=12))
+    state.merge_result(web_run, web_run / f"results/exec-web-b{batch['number']}.json", web_root)
+    row = json.loads((web_root / "ledger/exploration.jsonl").read_text().splitlines()[-1])
+    assert (row["trigger"], row["variant"], row["platform"], row["area"], row["minutes"]) == ("task", None, "web", "checkout", 12)

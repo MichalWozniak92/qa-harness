@@ -641,22 +641,36 @@ def _merge_charter(run_dir: Path, run: dict, source: Path, result: dict, root: P
                if not (Path(run_dir) / e).exists()]
     if missing:
         raise HarnessError("Evidence files missing: " + ", ".join(missing[:5]))
+    platform = result["platform"]
+    if platform in {"ios", "android"}:  # exploration P2: a phone finding is reproducible only from its exact steps
+        bare = [f["title"] for s in sessions for f in s["findings"] if not f.get("steps") or not f.get("attempts")]
+        if bare:
+            raise HarnessError("A finding on a phone needs its exact steps and attempts (replay the steps once: '2 of 2'): "
+                               + "; ".join(bare[:5]))
+    from scripts import explore_log
     folder = Path(run_dir) / "exploration"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     # the session's own minutes, else from the batch start to the result file: the batch's end waited 25 minutes for a
     # hung browser call in the step 7 demo after the result was written
     started = batch.get("started_at")
     worked = round(max(0.0, (source.stat().st_mtime - parse_iso(started).timestamp()) / 60), 1) if started else None
+    stored = []
     for session in sessions:
-        write_json_atomic(folder / f"{session['id']}-{result['platform']}.json",
-                          dict(session, platform=result["platform"], batch=batch["id"], build=result["device"]["build"],
-                               **({"minutes": worked} if session.get("minutes") is None and worked is not None else {})))
+        ids = explore_log.candidate_ids(session["id"], platform, session["findings"])
+        entry = dict(session, platform=platform, batch=batch["id"], build=result["device"]["build"],
+                     findings=[dict(f, candidate=cid) for f, cid in zip(session["findings"], ids)],
+                     **({"minutes": worked} if session.get("minutes") is None and worked is not None else {}))
+        write_json_atomic(folder / f"{session['id']}-{platform}.json", entry)
+        stored.append(entry)
     _render_exploration(run_dir)
     findings = sum(len(s["findings"]) for s in sessions)
     note = f"charter {batch['charter']}: {findings} findings"
     batch.update(status="done", finished_at=iso(), note=note)
     _record_merge(run, source, "exploration.md", run_dir, note)
     save(run_dir, "run.json", run, root)
+    charters = {c["id"]: c for c in load(run_dir, "plan.json", root).get("charters") or []}
+    for entry in stored:  # after run.json: a refused or failed merge leaves no row behind (exploration P2, design 7.6)
+        explore_log.append(root, explore_log.row(run, batch, entry, platform, charters.get(entry["id"]), entry["build"]))
     from scripts import app_knowledge
     proposed = app_knowledge.from_result(root, run_dir, result, {})  # accepted by the tester at closure, as for cases
     return {"merged": 0, "kind": "charter", "charter": batch["charter"], "findings": findings,
@@ -675,7 +689,10 @@ def _render_exploration(run_dir: Path) -> None:
         lines += [f"## {data['id']} on {data['platform']} ({'?' if minutes is None else minutes} min, build {data.get('build')})", ""]
         lines += [f"- Hypothesis: {h['text']}: **{h['result']}**" + (f" ({h['note']})" if h.get("note") else "")
                   + (f"; evidence {', '.join(h['evidence'])}" if h.get("evidence") else "") for h in data["hypotheses"]]
-        lines += [f"- Finding ({f.get('severity', 'unrated')}): {f['title']}: {f['observed']}"
+        lines += ["- Finding" + (f" {f['candidate']}" if f.get("candidate") else "")
+                  + f" ({f.get('severity', 'unrated')}): {f['title']}: {f['observed']}"
+                  + (f"; steps: {' > '.join(f['steps'])}" if f.get("steps") else "")
+                  + (f"; {f['attempts']}" if f.get("attempts") else "")
                   + (f"; expected from {f['expected_source']}" if f.get("expected_source") else "")
                   + (f"; test `{f['test']}`" if f.get("test") else "") + f"; evidence {', '.join(f['evidence'])}"
                   for f in data["findings"]] or ["- No finding."]

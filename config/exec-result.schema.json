@@ -696,9 +696,63 @@
                     "type": "string",
                     "pattern": "^[^/][^\\\\]*$"
                   }
+                },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "The exact steps taken; required on a phone (exploration P2)"
+                },
+                "attempts": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]* of [1-9][0-9]*$",
+                  "description": "Replays that showed the finding, e.g. '2 of 2'; required on a phone (exploration P2)"
                 }
               }
             }
+          },
+          "screens": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Screens the session reached (exploration log)"
+          },
+          "entry_points": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Entry points the session used (exploration log)"
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Test account aliases the session used, never identifiers (exploration log)"
+          },
+          "data_variants": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Data variants the session tried (exploration log)"
+          },
+          "heuristics": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Named test heuristics the session applied (exploration log)"
           }
         }
       }

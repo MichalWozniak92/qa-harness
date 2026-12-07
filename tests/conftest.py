@@ -147,6 +147,75 @@ def propose_plan(run: Path, payload: dict, root: Path) -> dict:
     return state.merge_proposal(run, run / "proposals/plan-1.json", root)
 
 
+def phone_charter(**fields) -> dict:
+    charter = {"id": "CH-1", "goal": "Find where the basket total goes wrong", "area": "basket", "time_box_minutes": 30,
+               "executor": "agent", "hypotheses": [{"text": "Removing an item updates the total", "source": "heuristic: CRUD"}]}
+    charter.update(fields)
+    return charter
+
+
+@pytest.fixture
+def chartered_with(deployed):
+    """An explore run on ios with variant B, an accepted charter-only plan and the iPhone reserved (exploration P2)."""
+    from exec_fakes import FakeIPhone
+    from scripts import devices, explore_intake, run_folder, state
+
+    def make(*charters: dict) -> Path:
+        run = run_folder.create_run(deployed, mode="explore", platforms=["ios"])
+        explore_intake.scope(run, "B", "Tester", root=deployed)
+        propose_plan(run, charter_plan_payload([phone_charter(**fields) for fields in charters or ({},)]), deployed)
+        state.accept_plan(run, "Tester", deployed)
+        devices.reserve(run, "ios", None, deployed, FakeIPhone())
+        return run
+    return make
+
+
+@pytest.fixture
+def chartered(chartered_with) -> Path:
+    return chartered_with()
+
+
+@pytest.fixture
+def ordered_charter(chartered, deployed) -> Path:
+    """`chartered` with CH-1 queued and its order written, and two evidence files of the session on disk."""
+    from scripts import exec_queue
+    batch = exec_queue.queue_charter(chartered, "CH-1", "ios", deployed)
+    exec_queue.write_order(chartered, batch["id"], deployed)
+    for rel in phone_evidence(chartered):
+        (chartered / rel).parent.mkdir(parents=True, exist_ok=True)
+        (chartered / rel).write_bytes(PNG)
+    return chartered
+
+
+def phone_evidence(run: Path) -> list[str]:
+    return [f"screenshots/CH-1-{run.name}-ios-basket.png", f"recordings/CH-1-{run.name}-ios-recording.mp4",
+            f"screenshots/CH-1-{run.name}-ios-total.png"]
+
+
+def phone_finding(steps=("Open the basket", "Swipe an item away"), attempts="2 of 2", evidence=None, **fields) -> dict:
+    finding = {"title": "Total ignores the removed item", "observed": "The total stays at 30.00 after the swipe",
+               "expected_source": "heuristic: CRUD", "severity": "medium", "evidence": list(evidence or [])}
+    if steps is not None:
+        finding["steps"] = list(steps)
+    if attempts is not None:
+        finding["attempts"] = attempts
+    finding.update(fields)
+    return finding
+
+
+def phone_charter_result(run: Path, findings: list[dict], **session) -> dict:
+    """The result of the ios charter batch of `ordered_charter` (batch 1)."""
+    shot, video, _ = phone_evidence(run)
+    base = {"id": "CH-1", "minutes": 20, "screens": ["Basket"], "entry_points": ["Basket tab"], "accounts": [],
+            "data_variants": ["two items"], "heuristics": ["CRUD"],
+            "hypotheses": [{"text": "Removing an item updates the total", "result": "confirmed", "evidence": [shot]}],
+            "findings": [dict(f, evidence=f["evidence"] or [shot, video]) for f in findings]}
+    base.update(session)
+    return {"schema_version": 1, "run_id": run.name, "batch": 1, "executor": "exec-ios", "platform": "ios",
+            "kind": "charter", "device": {"name": "iPhone", "os_version": "18.2", "build": "1.0.2 (23)"}, "cases": [],
+            "returned": [], "carry_over": [], "usage": {}, "charters": [base]}
+
+
 def sample_plan_payload(case_id: str = "L-1a2b3c", platforms=("ios", "android")) -> dict:
     return {
         "level": "lite",

@@ -3,34 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import charter_plan_payload, propose_plan
-from exec_fakes import FakeIPhone
-from scripts import devices, exec_queue, explore_intake, run_folder, state
+from scripts import exec_queue, state
 from scripts.common import HarnessError
-
-
-def _charter(**fields) -> dict:
-    charter = {"id": "CH-1", "goal": "Find where the basket total goes wrong", "area": "basket", "time_box_minutes": 30,
-               "executor": "agent", "hypotheses": [{"text": "Removing an item updates the total", "source": "heuristic: CRUD"}]}
-    charter.update(fields)
-    return charter
-
-
-@pytest.fixture
-def chartered_with(deployed):
-    def make(*charters: dict) -> Path:
-        run = run_folder.create_run(deployed, mode="explore", platforms=["ios"])
-        explore_intake.scope(run, "B", "Tester", root=deployed)
-        propose_plan(run, charter_plan_payload([_charter(**fields) for fields in charters or ({},)]), deployed)
-        state.accept_plan(run, "Tester", deployed)
-        devices.reserve(run, "ios", None, deployed, FakeIPhone())
-        return run
-    return make
-
-
-@pytest.fixture
-def chartered(chartered_with) -> Path:
-    return chartered_with()
 
 
 def test_a_charter_queues_on_a_phone(chartered, deployed):
