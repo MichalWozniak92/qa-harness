@@ -29,6 +29,7 @@ node_modules/
 runs/
 design-inbox/
 design-library/
+exploration-inbox/
 
 # Raw tracker JSON of golden tickets: audit only, never versioned (rule 51)
 evals/golden/*/source/raw/

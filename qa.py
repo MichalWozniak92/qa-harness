@@ -286,6 +286,8 @@ PASSTHROUGH = {
             "promote", "scripts.web"),
     "consent": ("Tester consent for a subagent or agent definition without a run, bound to this Claude session: add | list "
                 "(rule 43, gate 24)", "scripts.session_consent"),
+    "explore": ("Explore run: import the tester's inbox findings, answer their questions, list them (exploration P1)",
+                "scripts.explore_intake"),
 }
 DESIGN = {"boundaries": "scripts.test_design.boundaries", "pairwise": "scripts.test_design.pairwise",
           "decision-table": "scripts.test_design.decision_table", "computed": "scripts.test_design.computed",

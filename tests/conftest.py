@@ -84,6 +84,51 @@ def run_dir(deployed) -> Path:
     return run_folder.create_run(deployed, "QAT-123")
 
 
+def _png() -> bytes:
+    """A valid 1x1 PNG, enough for files that are copied but never decoded in the test."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\x00\xff\xff\xff")) + chunk(b"IEND", b""))
+
+
+PNG = _png()
+
+
+def inbox(root: Path, title: str, files: dict[str, bytes], note: str | None = None) -> Path:
+    """One finding folder in exploration-inbox/ as the tester leaves it (exploration P1)."""
+    folder = root / "exploration-inbox" / title
+    folder.mkdir(parents=True)
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
+    if note is not None:
+        (folder / "note.txt").write_text(note, encoding="utf-8")
+    return folder
+
+
+def no_mask(run_dir: Path, root: Path) -> dict:
+    return {"deleted": []}
+
+
+@pytest.fixture
+def explore_run(deployed) -> Path:
+    from scripts import run_folder
+
+    return run_folder.create_run(deployed, mode="explore")
+
+
+@pytest.fixture
+def explore_run_with_finding(explore_run, deployed) -> Path:
+    from scripts import explore_intake
+
+    inbox(deployed, "Basket total", {"cart.png": PNG}, note="platform: ios")
+    explore_intake.import_inbox(explore_run, deployed, mask=no_mask)
+    return explore_run
+
+
 def sample_plan_payload(case_id: str = "L-1a2b3c", platforms=("ios", "android")) -> dict:
     return {
         "level": "lite",
