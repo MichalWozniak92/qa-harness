@@ -102,8 +102,12 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
     cleanups = [b for b in run.get("batches", []) if b.get("kind") in {"cleanup", "charter"} and b["status"] in {"pending", "ordered"}]
     # The queue rebuilds only front batches; API batches are written by write_api_order and are never rebuilt here
     # (dropping an ordered api-b<n> made the next API order reuse its number and overwrite it; decision 2026-12-03).
+    # A rebuild for some platforms keeps the other platforms' waiting batches as they are (0.7.4: `exec plan --platform
+    # android --repeat` dropped the pending iOS batches).
+    others = [b for b in run.get("batches", []) if b["status"] in {"pending", "ordered"} and b["platform"] not in platforms
+              and b["executor"] not in {"exec-api", "exec-auto"} and b.get("kind") not in {"cleanup", "charter"}]
     queue = [b for b in run.get("batches", []) if b["status"] not in {"pending", "ordered"}
-             or b["executor"] in {"exec-api", "exec-auto"}]  # API and automation agent orders are never rebuilt here
+             or b["executor"] in {"exec-api", "exec-auto"} or b in others]  # API and automation agent orders stay
     # Only a running batch holds its cases; cases of interrupted or finished batches without a result (returned[],
     # no result file) go back into the queue (brief section 8).
     taken = {(c, b["platform"]) for b in queue if b["status"] == "running" for c in b["cases"]}
@@ -135,14 +139,26 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
                 group[platform] = pending.pop(platform)
                 used.update({a: platform for a in mine})
             groups.append(group)
-    first_group = 1 + max([int(str(b.get("group", "g0"))[1:]) for b in queue if b.get("group")] or [0])
+    # New groups start after the groups that already started; a kept group of another platform runs beside them unless
+    # the two would share a test account (rule 39), in which case the new group moves after it
+    first_group = 1 + max([_group_rank(b.get("group")) for b in queue if b.get("group") and b not in others] or [0])
+    kept_accounts: dict[int, set] = {}
+    by_id = {c["id"]: c for c in plan["cases"]}
+    for batch in [b for b in others if b.get("group")]:
+        kept_accounts.setdefault(_group_rank(batch["group"]), set()).update(
+            account_of(run, by_id.get(c, {}), batch["platform"]) for c in batch["cases"])
     numbers = {p: max([b["number"] for b in queue + cleanups if b["platform"] == p] or [0]) for p in platforms}
-    for offset, group in enumerate(groups):
+    rank = first_group - 1
+    for group in groups:
+        mine = {account_of(run, c, p) for p, cases in group.items() for c in cases} - {None}
+        rank += 1
+        while mine & (kept_accounts.get(rank, set()) - {None}):
+            rank += 1
         for platform, cases in group.items():
             for chunk in (cases[i:i + size] for i in range(0, len(cases), size)):
                 numbers[platform] += 1
                 queue.append({"id": f"{platform}-b{numbers[platform]}", "platform": platform, "number": numbers[platform],
-                              "executor": f"exec-{platform}", "group": f"g{first_group + offset}", "cases": [c["id"] for c in chunk],
+                              "executor": f"exec-{platform}", "group": f"g{rank}", "cases": [c["id"] for c in chunk],
                               "status": "pending", "order": None, "result": None, "started_at": None, "finished_at": None,
                               "attempts": 0})
     if cleanups:  # a queued cleanup batch stays, after every group of cases (qa.py exec cleanup)

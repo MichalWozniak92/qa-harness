@@ -33,6 +33,8 @@ def cmd_device(args) -> int:
         _print("\n".join(f"{d['platform']} {d['ref']} {d['state']} {d['kind']} {d.get('model', '')} "
                          f"{(os_name[d['platform']] + ' ' + d['os_version']) if d.get('os_version') else ''}".rstrip() for d in found)
                or "No device connected.")
+        if any(d["state"] == "available" for d in found):
+            _print("available: CoreDevice reaches the iPhone; its tunnel comes up at device health or the reservation")
         return 0
     if op == "health":
         from scripts import android, ios
@@ -40,8 +42,17 @@ def cmd_device(args) -> int:
         platforms = profile_mod.platforms(data)
         code = 0
         targets = [("android", d["serial"], d["ref"]) for d in (android.list_devices() if "android" in platforms else [])]
-        targets += [("ios", d["udid"], d["ref"]) for d in (ios.list_physical() if "ios" in platforms else []) if d["connected"]]
-        for platform, serial, ref in [t for t in targets if not args.device or args.device in t[1:]]:
+        # an iPhone CoreDevice reaches counts too (its tunnel is raised by the check), a named one in any state: the
+        # check then names the layer that failed instead of skipping the phone (0.7.4)
+        targets += [("ios", d["udid"], d["ref"]) for d in (ios.list_physical() if "ios" in platforms else [])
+                    if d["connected"] or d.get("reachable") or args.device]
+        chosen = [t for t in targets if not args.device or args.device in t[1:]]
+        if not chosen:
+            _print(f"No device {args.device}: python3 qa.py device list shows the connected devices and their refs"
+                   if args.device else "No device is connected or reachable: connect the phone with a data cable and "
+                   "unlock it (gate 28); python3 qa.py device list")
+            return 3
+        for platform, serial, ref in chosen:
             result = devices.health(platform, serial, data, repair=not args.no_repair)
             _print(devices.render_health(platform, ref, result))
             code = max(code, 3 if result["status"] == "failed" else 0)

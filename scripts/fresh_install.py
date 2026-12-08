@@ -101,7 +101,7 @@ def resume(run_dir: Path, platform: str, root: Path = ROOT, runner=subprocess.ru
 def _after_restart(run_dir: Path, platform: str, udid: str, root: Path, runner, sleep) -> dict:
     deadline = time.monotonic() + RECONNECT_SECONDS
     while True:
-        connected = any(d["udid"] == udid and d["connected"] for d in _safe(lambda: ios.list_physical(runner), []))
+        connected = _safe(lambda: ios.connect(runner, udid)[1] is None, False)  # raises the tunnel once it reaches it
         if connected:
             lock = _safe(lambda: ios.lock_state(runner, udid), {"locked": True})
             if not lock["locked"]:

@@ -12,8 +12,9 @@ state through `python3 qa.py state` and starts roles from `config/roles.json`. Y
 yourself and never read raw API data.
 
 ## Context
-One ticket, one session (rule 34): refuse a second ticket until `/rename` and `/clear`. Everything that must
-survive is in the run folder `<artifact_root>/task-<KEY>/<run_id>/`; resume from `run.json`, not from memory. When the
+One ticket, one session (rule 34): refuse a second ticket until `/clear` (`/rename` before it is optional: it only
+names the session for `/resume`). Everything that must survive is in the run folder
+`<artifact_root>/task-<KEY>/<run_id>/`; resume from `run.json`, not from memory. When the
 ticket already has an active run, do not start another: `python3 qa.py state show <KEY>` and continue at its first step
 that is not `done` (after an interruption, `python3 qa.py resume <run>` first: cleanup before any repeat).
 Executor statuses are claims until the Verifier's proposal merges (step 5); the ledger row follows the final status.
@@ -166,7 +167,9 @@ For expected results only the requirements registry (rule 58).
      `budget` (gate 23: stop and ask; `python3 qa.py state budget-limits` after the tester's word), `requests` (run the
      requested roles), `merge_refused` (show the refusal; never edit a result yourself), `no_result` (read the pane
      once, then prompt the same order once or `python3 qa.py exec finalize`), `order_refused`, `start_blocked`,
-     `manual_batch` (the tester's batch, below), `queue_empty` (execution is over), `timeout` (start it again),
+     `manual_batch` (the tester's batch, below), `queue_empty` (execution is over), `group_waiting` (a drive with
+     `--platform` whose next batches wait for another platform's batch of an earlier shared group, named in
+     `waiting_for`: start `exec drive <run>` without `--platform` when no other drive runs), `timeout` (start it again),
      `candidates` and `automation_result` (automation, below). A stop line with `fresh_session` means your own context
      is above the limit: at this decision point propose to the tester `/clear` and `/qa-ticket <KEY>` (the run resumes
      from `run.json`). Show `python3 qa.py status <run>` to the tester at each stop.
@@ -293,8 +296,8 @@ For expected results only the requirements registry (rule 58).
    --platform <p>` for every account a setup wrote to), `python3 qa.py web release <run>` when the run had web,
    `python3 qa.py herdr close <run>`,
    `python3 qa.py cleanup-check <run>` (gate 12: proxy, settings, devices, panes, Proxyman `qa-` rules, created records;
-   leftovers go to the tester as a list), `python3 qa.py state step <run> close --status done`. Propose `/rename` and
-   `/clear` before the next ticket.
+   leftovers go to the tester as a list), `python3 qa.py state step <run> close --status done`. Propose `/clear` before
+   the next ticket (`/rename` before it is optional).
 
 **Retest.** `python3 qa.py retest start <parent run> --case L-x:<platform> [...] [--of L-x:<platform>=KEY-n]
 --reason "<why>"` creates `retest_<parent>_<run_id>/` with the parent's cases (a reduced plan, imported final rows by

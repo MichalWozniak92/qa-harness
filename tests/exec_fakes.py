@@ -217,9 +217,14 @@ class FakeIPhone(FakeDevice):
     """The Android fakes plus one physical iPhone (CoreDevice, libimobiledevice) and one iOS simulator (simctl)."""
 
     def __init__(self, *args, ios_battery=80, ios_locked=False, connected=True, dev_mode=True, devtools=True,
-                 app_installed=True, sim_state="Shutdown", sim_app=False, runner_app=True, **kwargs):
+                 app_installed=True, sim_state="Shutdown", sim_app=False, runner_app=True, reachable=False,
+                 tunnel_fails=False, usb=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.ios_battery, self.ios_locked, self.connected, self.dev_mode = ios_battery, ios_locked, connected, dev_mode
+        # CoreDevice link: `connected` = tunnel up; `reachable` = CoreDevice reaches the phone without a tunnel yet (a
+        # devicectl device command raises it unless `tunnel_fails`); `usb` = usbmuxd sees it (idevice_id -l)
+        self.reachable, self.tunnel_fails = reachable, tunnel_fails
+        self.usb = (connected or reachable) if usb is None else usb
         self.devtools, self.app_installed, self.sim_state, self.sim_app = devtools, app_installed, sim_state, sim_app
         self.runner_app = runner_app
         self.appearance = {"userInterfaceStyle": "light", "textSize": "large"}
@@ -243,6 +248,9 @@ class FakeIPhone(FakeDevice):
             if domain == "com.apple.mobile.battery":
                 return done(f"BatteryCurrentCapacity: {self.ios_battery}\nBatteryIsCharging: true\nExternalConnected: true\n")
             return done("AmountDataAvailable: 188600549376\nTotalDiskCapacity: 256000000000\n")
+        if argv[0] == "idevice_id":
+            self.calls.append(argv)
+            return done(f"{UDID}\n" if self.usb else "")
         if argv[0] == "idevicesyslog":
             self.calls.append(argv)
             return done("", 1, "no archive")  # the collector notes it and goes on
@@ -258,14 +266,20 @@ class FakeIPhone(FakeDevice):
         if args[:2] == ["list", "devices"]:
             return self._json({"devices": [{
                 "identifier": "CORE-1",
-                "connectionProperties": {"pairingState": "paired", "tunnelState": "connected" if self.connected else "unavailable",
-                                         "transportType": "wired"},
+                "connectionProperties": dict({"pairingState": "paired", "tunnelState": "connected" if self.connected else
+                                              "disconnected" if self.reachable else "unavailable"},
+                                             **({"transportType": "wired"} if self.connected or self.reachable else {})),
                 "deviceProperties": {"name": "iPhone 17 #2", "osVersionNumber": "27.2",
                                      "developerModeStatus": "enabled" if self.dev_mode else "disabled", "ddiServicesAvailable": True},
                 "hardwareProperties": {"reality": "physical", "platform": "iOS", "udid": UDID, "marketingName": "iPhone 17"}},
                 {"identifier": "SIMX", "connectionProperties": {}, "deviceProperties": {},
                  "hardwareProperties": {"reality": "simulated", "platform": "iOS", "udid": "X"}}]})
         sub = args[:3]
+        if sub == ["device", "info", "details"]:
+            if not self.reachable or self.tunnel_fails:
+                return done("", 1, "ERROR: The tunnel connection failed while the system tried to connect to the device")
+            self.connected = True
+            return self._json({"deviceProperties": {"name": "iPhone 17 #2"}})
         if sub == ["device", "info", "lockState"]:
             return self._json({"passcodeRequired": self.ios_locked, "unlockedSinceBoot": True})
         if sub == ["device", "info", "apps"]:

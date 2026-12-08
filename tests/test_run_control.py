@@ -68,6 +68,19 @@ def test_resume_lists_cleanup_before_repeats(running, deployed):
     assert report["actions"][0].startswith("reconnect the android device")
 
 
+def test_resume_raises_the_iphone_tunnel_and_names_why_it_cannot_reach_the_phone(exec_run, deployed):
+    from exec_fakes import FakeIPhone
+    devices.reserve(exec_run, "ios", None, deployed, FakeIPhone())
+    h = herdr_ctl.Herdr(runner=FakeHerdr(), env={"HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p1"})
+    h.socket_path = lambda: None
+    reachable = FakeIPhone(connected=False, reachable=True)
+    report = run_control.resume(exec_run, deployed, h, reachable)
+    assert not any(a.startswith("reconnect") for a in report["actions"]) and reachable.connected
+    report = run_control.resume(exec_run, deployed, h, FakeIPhone(connected=False))
+    assert report["actions"][0].startswith("reconnect the ios device") and "cable: " in report["actions"][0]
+    assert "data cable" in report["actions"][0]
+
+
 def test_cleanup_check_gate_12(running, deployed):
     run_dir, device, fake, h = running
     problems = run_control.cleanup_check(run_dir, deployed, FakeMCP())

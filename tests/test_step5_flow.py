@@ -92,6 +92,26 @@ def test_drive_runs_the_groups_and_stops_at_the_testers_batch(queued, deployed, 
     assert '"stop": "manual_batch"' in exec_drive.render(outcome)
 
 
+def test_a_platform_drive_waiting_for_another_platforms_group_says_so(both_run, deployed, monkeypatch):
+    """A deployment's report of 2026-12-06: `exec drive --platform android` stopped at once with `queue_empty` while
+    its next batch waited behind a running iOS batch of the earlier shared group."""
+    state.update_batch(both_run, "ios-b1", {"status": "running"}, deployed)
+    state.update_batch(both_run, "android-b1", {"status": "done"}, deployed)
+    panes = FakePanes(both_run, deployed)
+    _fake(monkeypatch, panes)
+    outcome = exec_drive.drive(both_run, deployed, platforms=["android"])
+    assert outcome["stop"] == "group_waiting" and outcome["waiting_for"] == ["ios-b1"]
+    assert outcome["batches"] == ["android-b2", "android-b3"] and "without --platform" in outcome["detail"]
+    assert panes.prompted == []
+    state.update_batch(both_run, "ios-b1", {"status": "done"}, deployed)
+    state.update_batch(both_run, "ios-b2", {"status": "cancelled"}, deployed)
+    state.update_batch(both_run, "android-b2", {"status": "done"}, deployed)
+    state.update_batch(both_run, "ios-b3", {"status": "done"}, deployed)
+    assert exec_drive.drive(both_run, deployed, platforms=["android"])["stop"] == "manual_batch"
+    state.update_batch(both_run, "android-b3", {"status": "done"}, deployed)
+    assert exec_drive.drive(both_run, deployed, platforms=["android"])["stop"] == "queue_empty"
+
+
 def test_drive_merges_a_result_once_when_the_pane_reports_it_twice(queued, deployed, monkeypatch):
     panes = FakePanes(queued, deployed)
     original, first = panes.wait_any, []

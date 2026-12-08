@@ -53,19 +53,92 @@ def devicectl(runner, *args, timeout: float = TIMEOUT, positional: tuple = ()) -
 # --- inventory -----------------------------------------------------------------------------------
 
 def list_physical(runner=subprocess.run) -> list[dict]:
-    """Paired iPhones known to CoreDevice; `connected` means the CoreDevice tunnel is up (cable or network)."""
+    """Paired iPhones known to CoreDevice; `connected` means the CoreDevice tunnel is up (cable or network). CoreDevice
+    raises the tunnel on demand: a paired iPhone it reaches over a transport shows `tunnelState: disconnected` until a
+    device command needs it (`reachable`; 0.7.4, BB12), while `unavailable` without a transport means no link at all."""
     found = []
     for item in devicectl(runner, "list", "devices").get("devices", []):
         hw, props, conn = item.get("hardwareProperties", {}), item.get("deviceProperties", {}), item.get("connectionProperties", {})
         if hw.get("reality") != "physical" or hw.get("platform") != "iOS":
             continue
         udid = hw.get("udid") or item.get("identifier", "")
+        tunnel = conn.get("tunnelState") or "unknown"
         found.append({"udid": udid, "ref": device_ref(udid), "kind": "physical", "name": props.get("name", ""),
                       "model": hw.get("marketingName", ""), "os_version": props.get("osVersionNumber", ""),
-                      "connected": conn.get("tunnelState") == "connected", "transport": conn.get("transportType") or "unknown",
+                      "connected": tunnel == "connected", "transport": conn.get("transportType") or "unknown",
                       "developer_mode": props.get("developerModeStatus") == "enabled",
-                      "ddi": bool(props.get("ddiServicesAvailable")), "paired": conn.get("pairingState") == "paired"})
+                      "ddi": bool(props.get("ddiServicesAvailable")), "paired": conn.get("pairingState") == "paired",
+                      "reachable": tunnel == "connected" or (bool(conn.get("transportType")) and tunnel != "unavailable"),
+                      "tunnel": tunnel})
     return found
+
+
+TUNNEL_TIMEOUT = 45
+
+
+def usb_udids(runner=subprocess.run) -> set[str] | None:
+    """The iPhones usbmuxd sees over USB (`idevice_id -l`, libimobiledevice): the cable layer below CoreDevice. None when
+    the tool cannot answer."""
+    try:
+        out = run(runner, ["idevice_id", "-l"], timeout=15, check=False)
+    except HarnessError:
+        return None
+    return {line.strip() for line in out.splitlines() if line.strip()}
+
+
+def raise_tunnel(runner, udid: str) -> str | None:
+    """A read-only `devicectl device info details` call: CoreDevice starts the tunnel to answer it (BB12, the tester's
+    call on 2026-12-06 raised it). Returns the error when the tunnel did not come up."""
+    try:
+        devicectl(runner, "device", "info", "details", "--device", udid, timeout=TUNNEL_TIMEOUT)
+    except HarnessError as exc:
+        return str(exc)
+    return None
+
+
+def diagnose(device: dict | None, usb: set[str] | None, error: str | None, udid: str | None = None) -> dict:
+    """Which layer keeps the harness from the iPhone (pairing, cable, CoreDevice, tunnel) and what unblocks it."""
+    udid = udid or (device or {}).get("udid")
+    seen = None if usb is None else udid in usb
+    trust = ("unlock the iPhone and tap Trust on 'Trust This Computer' (unplug and plug the cable to see the prompt "
+             "again), then python3 qa.py device health --device <ref>")
+    if device is None:
+        return {"layer": "pairing", "fix": trust if seen else "connect the iPhone with a data cable (not a charge-only "
+                "cable), unlock it and tap Trust when it asks about this Mac",
+                "detail": "usbmuxd sees it on USB, but CoreDevice does not know it (not paired with this Mac)" if seen else
+                          "CoreDevice does not know this iPhone" + ("" if seen is None else " and usbmuxd does not see it on USB")}
+    if not device["paired"]:
+        return {"layer": "pairing", "detail": "CoreDevice knows the iPhone but it is not paired with this Mac", "fix": trust}
+    if not device["reachable"]:
+        if seen:
+            return {"layer": "CoreDevice", "detail": "usbmuxd sees it on USB but CoreDevice has no connection to it "
+                    f"(tunnel {device['tunnel']})" + (f": {error}" if error else ""),
+                    "fix": "unlock the iPhone and keep it unlocked, unplug and plug the cable back; if it stays, restart the "
+                           "iPhone"}
+        return {"layer": "cable", "detail": f"no link: CoreDevice does not reach it (tunnel {device['tunnel']})"
+                + (" and usbmuxd was not checked (idevice_id did not answer)" if seen is None else
+                   " and usbmuxd does not see it on USB"),
+                "fix": "connect the iPhone with a data cable (not a charge-only cable) or join the Mac's network, unlock it"}
+    return {"layer": "tunnel", "detail": f"CoreDevice reaches it over {device['transport']} but its tunnel did not come up"
+            + (f": {error}" if error else ""),
+            "fix": "unlock the iPhone and keep it unlocked; Developer Mode must be on (Settings > Privacy & Security); then "
+                   "device health again; if it stays, plug the cable back or restart the iPhone"}
+
+
+def connect(runner, udid: str) -> tuple[dict | None, dict | None]:
+    """(the iPhone, None) once its CoreDevice tunnel is up, raising it when CoreDevice reaches the phone (or usbmuxd sees
+    it) without one; otherwise (the iPhone or None, the diagnosis). Read-only on the phone (0.7.4)."""
+    device = next((d for d in list_physical(runner) if d["udid"] == udid), None)
+    if device and device["connected"]:
+        return device, None
+    usb = usb_udids(runner)
+    error = None
+    if device and device["paired"] and (device["reachable"] or (usb and udid in usb)):
+        error = raise_tunnel(runner, udid)
+        device = next((d for d in list_physical(runner) if d["udid"] == udid), device)
+        if device["connected"]:
+            return dict(device, tunnel_raised=True), None
+    return device, diagnose(device, usb, error, udid)
 
 
 def list_simulators(runner=subprocess.run) -> list[dict]:

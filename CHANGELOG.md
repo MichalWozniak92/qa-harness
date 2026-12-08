@@ -4,6 +4,25 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.7.4 (2026-12-08, fixes from the first deployment's real tickets before build step 8)
+
+- iPhone link (gate 28): CoreDevice starts its tunnel on demand, so a paired iPhone it reaches showed
+  `tunnelState: disconnected` and the harness called it disconnected; `device health` skipped it without a word and
+  `resume` asked to reconnect a phone that was plugged in. `ios.list_physical` reports `reachable` and `tunnel`;
+  `device list` shows such a phone as `available`; `device health`, the reservation, `resume` and the fresh install's
+  wait for the restarted phone raise the tunnel with a read-only `devicectl device info details` call (`ios.connect`),
+  and `doctor` stays passive with a warning. A connection that still fails names its layer and fix (`pairing`,
+  `cable`, `CoreDevice`, `tunnel`) from CoreDevice and usbmuxd (`idevice_id -l`). `device health --device <ref>` checks
+  the named phone in any state and an unknown ref or no device at all exits 3 with a message.
+- `exec drive --platform <p>` stops with `group_waiting` (its waiting batches and `waiting_for`) instead of
+  `queue_empty` when its next batch waits for another platform's batch of an earlier shared group.
+- `exec plan --platform <p>` rebuilds only that platform's waiting batches: the other platforms' pending and ordered
+  batches stay with their groups; the rebuilt groups start after the started ones, beside a kept group unless both
+  would use one test account (rule 39).
+- Carried from the first deployment unchanged: gate 11's claim check skips open risks copied word for word (rule 21);
+  `/rename` between tickets is optional (rule 34, `CLAUDE.md`, the close step); `qa-ticket` and `README.md` say so too.
+- `qa-exec-mobile` (iOS): a session opened while the tunnel was down is closed and opened again once, not retried.
+
 ## 0.7.3 (2026-12-07, exploration phase 2: agent sessions on phones)
 
 - `python3 qa.py explore scope <run> --variant A|B|C --by <tester> [--preset smoke --base <rev>]`: the variant chosen

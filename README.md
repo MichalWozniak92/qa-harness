@@ -495,7 +495,7 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
    changed;
    `python3 qa.py device release` (also restores conditions and shuts down a simulator the run booted),
    `python3 qa.py herdr close`, `python3 qa.py cleanup-check <run>` (gate 12; anything left is listed for you). Then
-   `/rename` and `/clear` before the next ticket.
+   `/clear` before the next ticket (`/rename` before it is optional: it only names the session for `/resume`).
 5. Verification and report: `python3 qa.py verify order <run>` runs the evidence check, prepares the images of the
    rows the script could not decide and of FAIL rows, and writes the Verifier's order;
    the Verifier's proposal merges with `python3 qa.py state merge` (a PASS the script refuses never merges; a P0 PASS
@@ -775,8 +775,11 @@ flowchart LR
 - **Enrichment rejected records.** The report lists them (area outside `config/areas.json`, summary over 25 words,
   steps without a description); they return in the next run.
 - **`exec drive` stopped.** Its JSON line names the reason (`blocked`, `quick_stop`, `budget`, `requests`,
-  `merge_refused`, `no_result`, `manual_batch`, `queue_empty`); `orders/drive-log.jsonl` has every event. The superagent
-  acts on it and starts the drive again; nothing is lost between drives.
+  `merge_refused`, `no_result`, `manual_batch`, `queue_empty`, `group_waiting`); `orders/drive-log.jsonl` has every
+  event. The superagent acts on it and starts the drive again; nothing is lost between drives. `group_waiting` comes
+  only from a drive with `--platform`: its next batches wait for another platform's batch of an earlier shared group
+  (`waiting_for`); a drive without `--platform` runs both. `exec plan --platform <p>` rebuilds only that platform's
+  waiting batches and keeps the others'.
 - **A Verifier proposal is refused.** The refusal names the rule (evidence check, P0 independent check, failure
   interpretation); nothing merged. A PASS the evidence check refuses becomes INCONCLUSIVE/no_evidence or a retest.
 - **`handoff-check` fails.** It lists every problem: missing evidence, a secret or local path in delivered data, the
@@ -836,9 +839,13 @@ flowchart LR
   command runs outside the sandbox only when called bare), an ignored environment file without a template
   (`simulator_build.env_files`), a commit missing from the local repository (fetch it). Until a build is installed, iOS
   automation is context only and the agent runs those cases on the iPhone (rule 12).
-- **iPhone not usable (gate 28).** `python3 qa.py device health` prints the fix: CoreDevice tunnel not connected (cable,
-  unlock, trust), Developer Mode off on the phone, `DevToolsSecurity -status` disabled on the Mac, passcode lock
-  (Auto-Lock Never), or no AgentDeviceRunner yet (the first `agent-device open` builds it; keep the phone unlocked).
+- **iPhone not usable (gate 28).** `python3 qa.py device health [--device <ref>]` prints the fix: the layer that keeps
+  the harness from the phone (`pairing`: trust this Mac; `cable`: neither usbmuxd nor CoreDevice reaches it;
+  `CoreDevice`: usbmuxd sees it on USB but CoreDevice does not; `tunnel`: CoreDevice reaches it but its tunnel does not
+  come up), Developer Mode off on the phone, `DevToolsSecurity -status` disabled on the Mac, passcode lock (Auto-Lock
+  Never), or no AgentDeviceRunner yet (the first `agent-device open` builds it; keep the phone unlocked). CoreDevice
+  starts its tunnel on demand: `device list` shows a paired iPhone it reaches as `available`, and `device health`, the
+  reservation and `resume` raise the tunnel with a read-only `devicectl device info details` call (`doctor` does not).
 - **A state check is BLOCKED with "no valid session token".** The token is borrowed from the app's traffic: open the
   app on the device of that account with the proxy on, open a screen that calls the API, and run the check again
   (`python3 qa.py api tokens <run> --platform <p>` shows what Proxyman has, without token values). A BLOCKED check

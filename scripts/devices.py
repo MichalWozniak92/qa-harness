@@ -75,8 +75,9 @@ def target_udid(session: dict, target: str = "phone") -> tuple[str, bool]:
 def inventory(platforms: list[str], runner=subprocess.run) -> list[dict]:
     found = []
     if "ios" in platforms:
-        for device in ios.list_physical(runner):
-            found.append({"platform": "ios", "ref": device["ref"], "state": "device" if device["connected"] else "disconnected",
+        for device in ios.list_physical(runner):  # available: CoreDevice reaches it, the tunnel comes up when needed
+            state = "device" if device["connected"] else "available" if device["reachable"] else "disconnected"
+            found.append({"platform": "ios", "ref": device["ref"], "state": state,
                           "kind": "physical", "model": device["model"], "os_version": device["os_version"],
                           "developer_mode": device["developer_mode"]})
         for sim in ios.list_simulators(runner):
@@ -190,12 +191,12 @@ def ios_health(udid: str, data: dict, runner=subprocess.run) -> dict:
     on the Mac (step 0 C2), battery, free space, OS version, passcode lock and the agent-device runner."""
     limits = data.get("device_health") or {}
     checks, add = _checks()
-    device = next((d for d in ios.list_physical(runner) if d["udid"] == udid), None)
-    if device is None or not device["connected"]:
-        add("connection", "failed", "not reachable through CoreDevice" if device else "not paired with this Mac",
-            "connect the iPhone with a data cable, unlock it and trust this Mac (xcrun devicectl list devices shows it connected)")
+    device, problem = ios.connect(runner, udid)  # raises a missing tunnel; otherwise names the layer that failed (0.7.4)
+    if problem:
+        add("connection", "failed", f"{problem['layer']}: {problem['detail']}", problem["fix"])
         return {"status": "failed", "checked_at": iso(), "checks": checks}
-    add("connection", "ok", f"CoreDevice tunnel connected ({device['transport']})")
+    add("connection", "ok", f"CoreDevice tunnel connected ({device['transport']})"
+        + ("; raised by a read-only devicectl details call" if device.get("tunnel_raised") else ""))
     info = {"model": device["model"], "os_version": device["os_version"], "sdk": ""}
     if limits.get("require_developer_mode", True):
         add("developer mode", "ok" if device["developer_mode"] else "failed",
@@ -253,9 +254,14 @@ def _iphone_for(ref: str | None, runner) -> dict:
         if not match:
             raise HarnessError(f"No iPhone {ref} is paired with this Mac; python3 qa.py device list")
         return match[0]
-    connected = [d for d in phones if d["connected"]]
+    # A phone with its tunnel up first, else one CoreDevice reaches (the health check raises its tunnel; 0.7.4)
+    connected = [d for d in phones if d["connected"]] or [d for d in phones if d["reachable"] and d["paired"]]
     if not connected:
-        raise HarnessError("No iPhone is connected. Connect it with a data cable, unlock it and trust this Mac (gate 28)")
+        usb = ios.usb_udids(runner)
+        reasons = "; ".join(f"{d['ref']} ({d['model']}) {problem['layer']}: {problem['detail']} -> {problem['fix']}"
+                            for d in phones for problem in [ios.diagnose(d, usb, None)])
+        raise HarnessError("No iPhone is connected. Connect it with a data cable, unlock it and trust this Mac (gate 28)"
+                           + (f". Paired iPhones: {reasons}" if reasons else ""))
     if len(connected) > 1:
         refs = ", ".join(f"{d['ref']} ({d['model']})" for d in connected)
         raise HarnessError(f"Several iPhones are connected; choose one with --device: {refs}")

@@ -33,6 +33,19 @@ def test_device_commands(cli, monkeypatch, capsys):
     monkeypatch.setattr(devices, "health", lambda *a, **k: {"status": "failed", "checks": [{"name": "battery", "status": "failed",
                                                                                             "detail": "5%", "fix": "charge"}]})
     assert qa.main(["device", "health"]) == 3 and "fix: charge" in out(capsys)
+    checked = []
+    monkeypatch.setattr(devices, "health", lambda platform, serial, *a, **k: checked.append(serial) or {"status": "ok", "checks": []})
+    monkeypatch.setattr(ios, "list_physical", lambda runner=None: [{"ref": "dev-2", "udid": "U", "connected": False, "reachable": True},
+                                                                   {"ref": "dev-3", "udid": "V", "connected": False, "reachable": False}])
+    assert qa.main(["device", "health"]) == 0 and checked == ["S", "U"]  # a reachable iPhone is checked (its tunnel raised)
+    assert qa.main(["device", "health", "--device", "dev-3"]) == 0 and checked[-1] == "V"  # named: checked, layer reported
+    assert qa.main(["device", "health", "--device", "dev-9"]) == 3 and "No device dev-9" in out(capsys)
+    monkeypatch.setattr(android, "list_devices", lambda runner=None: [])
+    monkeypatch.setattr(ios, "list_physical", lambda runner=None: [])
+    assert qa.main(["device", "health"]) == 3 and "No device is connected" in out(capsys)
+    monkeypatch.setattr(devices, "inventory", lambda platforms: [{"platform": "ios", "ref": "dev-2", "state": "available",
+                                                                   "kind": "physical", "model": "iPhone 17", "os_version": "27.2"}])
+    assert qa.main(["device", "list"]) == 0 and "tunnel comes up" in out(capsys)
     monkeypatch.setattr(devices, "reserve", lambda *a, **k: session)
     assert qa.main(["device", "reserve", run, "--platform", "android"]) == 0 and '"device": "dev-1"' in out(capsys)
     monkeypatch.setattr(devices, "release", lambda *a, **k: session)

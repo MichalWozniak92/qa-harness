@@ -65,6 +65,10 @@ def test_doctor_reports_device_health(deployed):
     ok = doctor.check_devices(data, ["mobile-android", "mobile-ios"], FakeIPhone())
     assert ok[0][0] == "OK" and ok[1][0] == "OK" and "CoreDevice" in ok[1][2]
     assert doctor.check_devices(data, ["mobile-ios"], FakeIPhone(connected=False))[0][0] == "WARN"
+    reachable = FakeIPhone(connected=False, reachable=True)
+    found = doctor.check_devices(data, ["mobile-ios"], reachable)
+    assert found[0][0] == "WARN" and "tunnel" in found[0][2] and "device health" in found[0][2]
+    assert not reachable.connected  # doctor never raises the tunnel
     assert doctor.check_devices(data, ["mobile-ios"], FakeIPhone(ios_locked=True))[0][0] == "FAIL"
     assert doctor.check_devices(data, ["mobile-android"], FakeDevice(battery=5))[0][0] == "FAIL"
     empty = doctor.check_devices(data, ["mobile-android"], lambda argv, **kw: __import__("subprocess").CompletedProcess(argv, 0, "List of devices attached\n", ""))

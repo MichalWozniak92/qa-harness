@@ -134,14 +134,21 @@ def resume(run_dir: Path, root: Path = ROOT, herdr=None, runner=subprocess.run) 
     sessions = _sessions(run_dir, root)
     connected = {d["ref"] for d in android.list_devices(runner) if d["state"] == "device"} if any(
         s["platform"] == "android" for s in sessions) else set()
-    if any(s["platform"] == "ios" for s in sessions):
-        from scripts import ios
-        connected |= {d["ref"] for d in ios.list_physical(runner) if d["connected"]}
+    unreachable = {}
+    from scripts import ios
+    for session in [s for s in sessions if s["platform"] == "ios" and s["released_at"] is None]:
+        # raises the CoreDevice tunnel of a reachable iPhone, else names the layer that failed (0.7.4)
+        _device, problem = ios.connect(runner, session["device"]["serial"])
+        if problem:
+            unreachable[session["device"]["ref"]] = f": {problem['layer']}: {problem['detail']} -> {problem['fix']}"
+        else:
+            connected.add(session["device"]["ref"])
     for session in sessions:
         ref = session["device"]["ref"]
         if session["released_at"] is None:
             if ref not in connected:
-                actions.append(f"reconnect the {session['platform']} device {ref} (gate 28) before anything else")
+                actions.append(f"reconnect the {session['platform']} device {ref} (gate 28) before anything else"
+                               + unreachable.get(ref, ""))
             pending = [s["key"] for s in session["settings"] if not s["restored"]]
             if session["proxy"]["status"] in {"set", "restore_pending"}:
                 pending.append("proxy")

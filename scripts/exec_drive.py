@@ -9,7 +9,9 @@ command and gets one JSON line back only at a decision point:
   brief section 4) and the superagent starts the drive again, which waits for the other panes meanwhile;
 - `quick_stop` (gate 18), `budget` (gate 23), `requests` (a role asked for another role), `merge_refused`,
   `no_result`, `order_refused`, `exited`, `manual_batch` (the tester's exec-manual batch needs the superagent to tell
-  the tester what to do), `queue_empty` (execution is over) and `timeout` (the drive's own time limit);
+  the tester what to do), `queue_empty` (execution is over), `group_waiting` (0.7.4: a drive limited by `--platform`
+  whose next batch waits for another platform's batch of an earlier shared group, which this drive does not run) and
+  `timeout` (the drive's own time limit);
 - `candidates` (build step 6): a merged batch made cases automation candidates (rule 31) the tester has not seen; the
   superagent asks once at the end of the batch and starts the automation agent for accepted ones;
 - `automation_result`: the automation agent's pane (exec-auto, on its own simulator or emulator, in parallel with the
@@ -29,7 +31,7 @@ from scripts.common import ROOT, HarnessError, iso
 
 STOPS = ("blocked", "quick_stop", "budget", "requests", "merge_refused", "no_result", "order_refused", "exited",
          "manual_batch", "queue_empty", "timeout", "start_blocked", "candidates", "automation_result",
-         "message_done")
+         "message_done", "group_waiting")
 
 
 def _log(run_dir: Path, entry: dict) -> None:
@@ -96,6 +98,24 @@ def _stop(run_dir: Path, root: Path, reason: str, merged: list[str], **detail) -
     return out
 
 
+def _waiting(run: dict, platforms: list[str] | None) -> dict | None:
+    """The drive's own batches still queued when nothing of theirs can start: they wait for unfinished batches of an
+    earlier shared group (another platform's, which a `--platform` drive neither starts nor merges)."""
+    from scripts import exec_queue
+    mine = [b for b in run.get("batches", []) if b["status"] in {"pending", "ordered"}
+            and b["executor"] not in {"exec-api", "exec-auto"} and (not platforms or b["platform"] in platforms)]
+    if not mine:
+        return None
+    first = next((b for b in mine if b.get("group")), None)
+    blocking = [b["id"] for b in run.get("batches", []) if first and b.get("group")
+                and exec_queue._group_rank(b["group"]) < exec_queue._group_rank(first["group"])
+                and b["status"] not in exec_queue.FINISHED | {"interrupted", "failed"}]
+    return {"batches": [b["id"] for b in mine], "waiting_for": blocking,
+            "detail": "the next batches start with their shared group after the batches in waiting_for; start "
+                      "python3 qa.py exec drive <run> without --platform when no other drive runs (it starts and merges "
+                      "every platform's batches), or this drive again once those batches are merged"}
+
+
 def _open_roles(run: dict) -> set[str]:
     return {p["role"] for p in run.get("panes", []) if p.get("status", "open") == "open"}
 
@@ -143,7 +163,9 @@ def drive(run_dir: Path, root: Path = ROOT, herdr=None, minutes: float = 240, wa
         if not running:
             group = [b for b in exec_queue.next_group(run) if not platforms or b["platform"] in platforms]
             if not group and not automating:
-                return _stop(run_dir, root, "queue_empty", merged)
+                waiting = _waiting(run, platforms)  # queue_empty read as "execution is over" (0.7.4)
+                return _stop(run_dir, root, "group_waiting", merged, **waiting) if waiting else \
+                    _stop(run_dir, root, "queue_empty", merged)
             manual = [b["id"] for b in group if b["executor"] == "exec-manual"]
             if manual:
                 return _stop(run_dir, root, "manual_batch", merged, batches=manual)

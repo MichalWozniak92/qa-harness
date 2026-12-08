@@ -16,7 +16,7 @@ def test_ios_inventory_and_readers():
     phones = ios.list_physical(fake)
     assert phones == [{"udid": UDID, "ref": ios.device_ref(UDID), "kind": "physical", "name": "iPhone 17 #2", "model": "iPhone 17",
                        "os_version": "27.2", "connected": True, "transport": "wired", "developer_mode": True, "ddi": True,
-                       "paired": True}]
+                       "paired": True, "reachable": True, "tunnel": "connected"}]
     sims = ios.list_simulators(fake)
     assert {s["udid"] for s in sims} == {SIM, "SIM-OLD", "SIM-18"} and next(s for s in sims if s["udid"] == SIM)["os_version"] == "27.0"
     assert ios.pick_simulator(sims)["udid"] == SIM and ios.pick_simulator(sims, os_version="18.0")["udid"] == "SIM-18"
@@ -74,6 +74,55 @@ def test_iphone_health_reports_fixes(deployed):
     data["device_health"] = {"os_versions": {"ios": ["26.0"]}, "free_space_min_gb": 500}
     strict = devices.health("ios", UDID, data, FakeIPhone())
     assert {c["name"] for c in strict["checks"] if c["status"] == "failed"} == {"OS version", "free space"}
+
+
+def test_a_reachable_iphone_without_a_tunnel_is_available_and_health_raises_the_tunnel(deployed):
+    """A deployment's report of 2026-12-06 (BB12): a paired iPhone that CoreDevice reaches shows `tunnelState: disconnected`
+    until a device command needs the tunnel; the harness called it disconnected and `device health` skipped it."""
+    data = json.loads((deployed / "config/project.json").read_text())
+    fake = FakeIPhone(connected=False, reachable=True)
+    phone = ios.list_physical(fake)[0]
+    assert (phone["connected"], phone["reachable"], phone["tunnel"]) == (False, True, "disconnected")
+    assert devices.inventory(["ios"], fake)[0]["state"] == "available"
+    assert not any(c[2:5] == ["device", "info", "details"] for c in fake.calls)  # listing never raises the tunnel
+    result = devices.health("ios", UDID, data, fake)
+    connection = next(c for c in result["checks"] if c["name"] == "connection")
+    assert result["status"] == "ok" and "raised" in connection["detail"] and fake.connected
+    assert any(c[2:5] == ["device", "info", "details"] for c in fake.calls)
+    assert devices.inventory(["ios"], fake)[0]["state"] == "device"
+
+
+@pytest.mark.parametrize("fake, layer, words, fix", [
+    ({"connected": False}, "cable", "usbmuxd does not see it", "data cable"),
+    ({"connected": False, "usb": True}, "CoreDevice", "usbmuxd sees it on USB", "plug the cable back"),
+    ({"connected": False, "reachable": True, "tunnel_fails": True}, "tunnel", "tunnel connection failed", "Developer Mode"),
+])
+def test_iphone_health_names_the_layer_that_failed_and_its_fix(deployed, fake, layer, words, fix):
+    data = json.loads((deployed / "config/project.json").read_text())
+    result = devices.health("ios", UDID, data, FakeIPhone(**fake))
+    connection = next(c for c in result["checks"] if c["name"] == "connection")
+    assert result["status"] == "failed" and connection["detail"].startswith(f"{layer}: ")
+    assert words in connection["detail"] and fix in connection["fix"]
+
+
+def test_an_iphone_coredevice_does_not_know_is_a_pairing_problem(deployed):
+    data = json.loads((deployed / "config/project.json").read_text())
+    unknown = devices.health("ios", "00008150-0000UNKNOWN", data, FakeIPhone())
+    connection = next(c for c in unknown["checks"] if c["name"] == "connection")
+    assert connection["detail"].startswith("pairing: ") and "Trust" in connection["fix"]
+    assert ios.diagnose(None, {"00008150-0000UNKNOWN"}, None, "00008150-0000UNKNOWN")["detail"].startswith("usbmuxd sees")
+    unpaired = dict(ios.list_physical(FakeIPhone())[0], paired=False)
+    assert ios.diagnose(unpaired, set(), None)["layer"] == "pairing"
+    assert "not checked" in ios.diagnose(dict(unpaired, paired=True, reachable=False), None, None)["detail"]
+    assert ios.usb_udids(lambda argv, **kw: (_ for _ in ()).throw(FileNotFoundError(argv[0]))) is None
+
+
+def test_reservation_takes_a_reachable_iphone_and_says_why_none_is_usable(exec_run, deployed):
+    session = devices.reserve(exec_run, "ios", None, deployed, FakeIPhone(connected=False, reachable=True))
+    assert session["health"]["status"] == "ok"
+    devices.release(exec_run, "ios", deployed, FakeIPhone())
+    with pytest.raises(HarnessError, match="No iPhone is connected.*cable: "):
+        devices.reserve(exec_run, "ios", None, deployed, FakeIPhone(connected=False))
 
 
 def test_reserve_iphone_with_simulator_and_release(exec_run, deployed):

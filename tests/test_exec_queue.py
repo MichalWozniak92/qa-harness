@@ -439,3 +439,42 @@ def test_a_case_never_tried_merges_without_executed_by(exec_run, deployed, reser
     from scripts.jsonschema_lite import validate
     schema = read_json(deployed / "config/exec-result.schema.json")
     assert any("executed_by" in e for e in validate(_result(exec_run, cases=[tried]), schema))
+
+
+def _batches(run_dir, root):
+    return [(b["id"], b.get("group"), b["status"], b["cases"]) for b in state.load(run_dir, "run.json", root)["batches"]]
+
+
+def test_rebuilding_one_platform_keeps_the_other_platforms_pending_batches(both_run, deployed):
+    """A deployment's report of 2026-12-06: `exec plan --platform android --repeat ...` dropped the pending iOS batches
+    from run.json; a plain `exec plan` brought them back."""
+    before = _batches(both_run, deployed)
+    assert [(i, g) for i, g, _, _ in before] == [("ios-b1", "g1"), ("android-b1", "g1"), ("ios-b2", "g2"), ("android-b2", "g2"),
+                                                 ("ios-b3", None), ("android-b3", None)]
+    state.update_batch(both_run, "ios-b1", {"status": "running"}, deployed)
+    state.update_batch(both_run, "android-b1", {"status": "done"}, deployed)
+    exec_queue.build_queue(both_run, deployed, ["android"], repeat=["L-aaaa03:android"])
+    after = {i: (g, st, c) for i, g, st, c in _batches(both_run, deployed)}
+    assert after["ios-b2"] == ("g2", "pending", ["L-aaaa03"]) and after["ios-b3"] == (None, "pending", ["L-aaaa04"])
+    # Android's rebuilt groups start right after the running group, beside the kept iOS group, not behind it
+    assert after["android-b2"][:2] == ("g2", "pending") and after["android-b3"][:2] == ("g3", "pending")
+    assert sorted(i for i in after if i.startswith("ios")) == ["ios-b1", "ios-b2", "ios-b3"]
+    assert exec_queue.next_batch(state.load(both_run, "run.json", deployed)) is None  # g2 waits for the running ios-b1
+    state.update_batch(both_run, "ios-b1", {"status": "done"}, deployed)
+    run = state.load(both_run, "run.json", deployed)
+    assert {b["id"] for b in exec_queue.next_group(run)} == {"ios-b2", "android-b2"}
+
+
+def test_a_rebuilt_platform_never_shares_a_group_with_another_platforms_account(both_run, deployed):
+    run = state.load(both_run, "run.json", deployed)
+    run["accounts"] = {"ios": "customer A", "android": "customer A"}  # one account on both phones (rule 39)
+    state.save(both_run, "run.json", run, deployed)
+    exec_queue.build_queue(both_run, deployed)
+    full = _batches(both_run, deployed)
+    assert {g for i, g, _, _ in full if i.startswith("ios") and g} & {g for i, g, _, _ in full if i.startswith("android") and g} == set()
+    state.update_batch(both_run, "ios-b1", {"status": "running"}, deployed)
+    exec_queue.build_queue(both_run, deployed, ["android"])
+    kept = {g for i, g, st, _ in _batches(both_run, deployed) if i.startswith("ios") and st == "pending" and g}
+    rebuilt = {g for i, g, st, _ in _batches(both_run, deployed) if i.startswith("android") and st == "pending" and g}
+    assert kept and rebuilt and not kept & rebuilt
+

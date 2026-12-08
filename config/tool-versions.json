@@ -43,7 +43,7 @@
         "mobile-ios",
         "mobile-android"
       ],
-      "notes": "Updated from 0.21.42 on 2026-12-02 with the tester's consent (released 2026-11-25; 0.21.44 and 0.21.45 younger than 7 days). Needs Node >= 22.12. iOS runner signing: AGENT_DEVICE_IOS_TEAM_ID, AGENT_DEVICE_IOS_BUNDLE_ID. Updated from 0.21.43 on 2026-12-06 with the tester's consent (released 2026-11-26).",
+      "notes": "Updated from 0.21.42 on 2026-12-02 with the tester's consent (released 2026-11-25; 0.21.44 and 0.21.45 younger than 7 days). Needs Node >= 22.12. iOS runner signing: AGENT_DEVICE_IOS_TEAM_ID, AGENT_DEVICE_IOS_BUNDLE_ID. Updated from 0.21.43 on 2026-12-06 with the tester's consent (released 2026-11-26). Device smoke 2026-12-06: open, snapshot and close on the Pixel 7 and the iPhone 17 (iOS 27.2); the iPhone needed its CoreDevice tunnel raised first and a new session afterwards (0.7.4 raises the tunnel at health and reservation).",
       "latest_source": "npm:agent-device"
     },
     "maestro": {
@@ -57,7 +57,7 @@
         "mobile-android",
         "automation"
       ],
-      "notes": "Upgraded from 2.10.0 on 2026-11-26 with Michal's consent; 2.12.0 adds simulator start on Xcode 27. Smoke flows passed on the Pixel_8 emulator and the iOS 27 simulator. Updated from 2.12.1 on 2026-12-06 with the tester's consent (released 2026-11-27).",
+      "notes": "Upgraded from 2.10.0 on 2026-11-26 with Michal's consent; 2.12.0 adds simulator start on Xcode 27. Smoke flows passed on the Pixel_8 emulator and the iOS 27 simulator. Updated from 2.12.1 on 2026-12-06 with the tester's consent (released 2026-11-27). Device smoke 2026-12-06: hierarchy and an app launch flow on the Pixel 7 and the iPhone 17 simulator (iOS 27.0).",
       "latest_source": "github:mobile-dev-inc/maestro"
     },
     "xcode": {
@@ -99,7 +99,7 @@
       "required_by": [
         "mobile-ios"
       ],
-      "notes": "Physical iPhone: device info (ideviceinfo) and the system log archive of a case window (idevicesyslog archive, read with /usr/bin/log show; build step 4). idevicecrashreport moves reports off the device unless -k is passed; crash reports are copied through CoreDevice instead.",
+      "notes": "Physical iPhone: device info (ideviceinfo) and the system log archive of a case window (idevicesyslog archive, read with /usr/bin/log show; build step 4). idevicecrashreport moves reports off the device unless -k is passed; crash reports are copied through CoreDevice instead. idevice_id -l tells whether usbmuxd sees an iPhone on USB, the cable layer of the connection diagnosis (0.7.4).",
       "latest_source": "brew:libimobiledevice"
     },
     "android-platform-tools": {

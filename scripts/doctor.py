@@ -293,10 +293,16 @@ def check_devices(data: dict | None, modules: list[str], runner=subprocess.run) 
     if "mobile-ios" in modules:
         from scripts import ios
         try:
-            phones = [d for d in ios.list_physical(runner) if d["connected"]]
+            listed = ios.list_physical(runner)
         except HarnessError as exc:
             return results + [("FAIL", "iOS devices", str(exc))]
-        if not phones:
+        phones = [d for d in listed if d["connected"]]
+        waiting = [d for d in listed if d["reachable"] and not d["connected"] and d["paired"]]
+        for phone in waiting:  # doctor never raises the tunnel; health and the reservation do (0.7.4)
+            results.append(("WARN", f"device {phone['ref']} ({phone['model']})",
+                            (f"CoreDevice reaches it over {phone['transport']}, tunnel not up yet: python3 qa.py device "
+                             f"health --device {phone['ref']} or the reservation raises it")))
+        if not phones and not waiting:
             results.append(("WARN", "iOS devices", "no iPhone connected; connect the test iPhone before a run (gate 28)"))
         for phone in phones:
             health = devices.ios_health(phone["udid"], data or {}, runner)

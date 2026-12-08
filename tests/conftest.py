@@ -294,6 +294,24 @@ def write_flows(root: Path) -> None:
 
 
 @pytest.fixture
+def both_run(deployed):
+    """exec_run's accepted plan on the iPhone and the Android phone, queue built: shared groups g1 (plan batch 1) and g2
+    (batch 2) on both platforms, then one tester batch per platform."""
+    from scripts import automation_index, exec_queue, run_folder, state
+    from scripts.common import iso
+
+    write_flows(deployed)
+    automation_index.build(deployed)
+    run = run_folder.create_run(deployed, "QAT-125", platforms=["ios", "android"])
+    write_json(run / "proposals/plan-1.json", {"schema_version": 1, "kind": "plan", "role": "planner", "created_at": iso(),
+                                               "payload": exec_plan_payload(), "summary": "plan"})
+    state.merge_proposal(run, run / "proposals/plan-1.json", deployed)
+    state.accept_plan(run, "Tester", deployed)
+    exec_queue.build_queue(run, deployed)
+    return run
+
+
+@pytest.fixture
 def api_run_dir(exec_run, deployed):
     """exec_run with the api module on and two test accounts (aliases customer A and B, placeholder identifiers)."""
     from api_fakes import API_PROFILE

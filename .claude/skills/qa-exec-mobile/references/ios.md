@@ -9,6 +9,9 @@ From brief sections 8 and 11 and the step 0 and step 4 checks (decision log C2, 
   (`python3 qa.py exec maestro` picks it). The agent finishes `partial` cases on the simulator.
 - agent-device on the iPhone: `--platform ios --udid <serial>`; the first `open` builds the signed AgentDeviceRunner and
   takes longer (keep the phone unlocked). On the simulator: `--platform ios --udid <simulator udid>`.
+- A session opened while the CoreDevice tunnel was down stays broken after the tunnel comes up (`open` time-outs, a
+  tunnel or connection error; 2026-12-06): close that session and open a new one once instead of retrying it; if the new
+  one fails the same way, return BLOCKED for the tester with the error (`python3 qa.py device health` names the layer).
 - There is no stay-awake on iOS: the tester keeps Auto-Lock at Never for the session; a locked phone stops the
   reservation (gate 28). When the phone locks during a batch, the pane shows `blocked` and the tester unlocks it.
 
