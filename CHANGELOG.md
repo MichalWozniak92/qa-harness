@@ -14,6 +14,11 @@ needs the tester's consent (`--allow-major`).
   and `doctor` stays passive with a warning. A connection that still fails names its layer and fix (`pairing`,
   `cable`, `CoreDevice`, `tunnel`) from CoreDevice and usbmuxd (`idevice_id -l`). `device health --device <ref>` checks
   the named phone in any state and an unknown ref or no device at all exits 3 with a message.
+- Found in the live check of 0.7.4: over the Mac's network the CoreDevice tunnel drops after a few seconds idle and the
+  next device command can fail while it comes back (`0xE8000003`, `0xFA0`), which ended `device health` with an error
+  instead of a report. A failed device read (`devicectl device info`) runs once more, a write only after such a known
+  connection error; a JSON document whose outcome is not `success` is an error; an empty app list is read again; and
+  a read that still fails becomes a check result of `device health` (`not read: ...`).
 - `exec drive --platform <p>` stops with `group_waiting` (its waiting batches and `waiting_for`) instead of
   `queue_empty` when its next batch waits for another platform's batch of an earlier shared group.
 - `exec plan --platform <p>` rebuilds only that platform's waiting batches: the other platforms' pending and ordered

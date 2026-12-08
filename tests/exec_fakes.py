@@ -218,13 +218,14 @@ class FakeIPhone(FakeDevice):
 
     def __init__(self, *args, ios_battery=80, ios_locked=False, connected=True, dev_mode=True, devtools=True,
                  app_installed=True, sim_state="Shutdown", sim_app=False, runner_app=True, reachable=False,
-                 tunnel_fails=False, usb=None, **kwargs):
+                 tunnel_fails=False, usb=None, flaky_reads=0, **kwargs):
         super().__init__(*args, **kwargs)
         self.ios_battery, self.ios_locked, self.connected, self.dev_mode = ios_battery, ios_locked, connected, dev_mode
         # CoreDevice link: `connected` = tunnel up; `reachable` = CoreDevice reaches the phone without a tunnel yet (a
         # devicectl device command raises it unless `tunnel_fails`); `usb` = usbmuxd sees it (idevice_id -l)
         self.reachable, self.tunnel_fails = reachable, tunnel_fails
         self.usb = (connected or reachable) if usb is None else usb
+        self.flaky_reads = flaky_reads  # device info reads that first fail as over Wi-Fi after an idle tunnel (0.7.4)
         self.devtools, self.app_installed, self.sim_state, self.sim_app = devtools, app_installed, sim_state, sim_app
         self.runner_app = runner_app
         self.appearance = {"userInterfaceStyle": "light", "textSize": "large"}
@@ -275,6 +276,10 @@ class FakeIPhone(FakeDevice):
                 {"identifier": "SIMX", "connectionProperties": {}, "deviceProperties": {},
                  "hardwareProperties": {"reality": "simulated", "platform": "iOS", "udid": "X"}}]})
         sub = args[:3]
+        if sub[:2] == ["device", "info"] and self.flaky_reads:
+            self.flaky_reads -= 1
+            return done("", 1, "ERROR: An unknown error occurred. (com.apple.dt.CoreDeviceError error -1 (0xFFFFFFFF))\n"
+                               "Could not allocate a resource. (com.apple.mobiledevice error -402653181 (0xE8000003))")
         if sub == ["device", "info", "details"]:
             if not self.reachable or self.tunnel_fails:
                 return done("", 1, "ERROR: The tunnel connection failed while the system tried to connect to the device")

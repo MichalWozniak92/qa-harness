@@ -97,7 +97,8 @@ def test_a_reachable_iphone_without_a_tunnel_is_available_and_health_raises_the_
     ({"connected": False, "usb": True}, "CoreDevice", "usbmuxd sees it on USB", "plug the cable back"),
     ({"connected": False, "reachable": True, "tunnel_fails": True}, "tunnel", "tunnel connection failed", "Developer Mode"),
 ])
-def test_iphone_health_names_the_layer_that_failed_and_its_fix(deployed, fake, layer, words, fix):
+def test_iphone_health_names_the_layer_that_failed_and_its_fix(deployed, fake, layer, words, fix, monkeypatch):
+    monkeypatch.setattr(ios, "RETRY_SECONDS", 0)
     data = json.loads((deployed / "config/project.json").read_text())
     result = devices.health("ios", UDID, data, FakeIPhone(**fake))
     connection = next(c for c in result["checks"] if c["name"] == "connection")
@@ -115,6 +116,34 @@ def test_an_iphone_coredevice_does_not_know_is_a_pairing_problem(deployed):
     assert ios.diagnose(unpaired, set(), None)["layer"] == "pairing"
     assert "not checked" in ios.diagnose(dict(unpaired, paired=True, reachable=False), None, None)["detail"]
     assert ios.usb_udids(lambda argv, **kw: (_ for _ in ()).throw(FileNotFoundError(argv[0]))) is None
+
+
+def test_device_reads_survive_a_tunnel_that_idles_out(deployed, monkeypatch):
+    """Live check of 0.7.4 on 2026-12-08: over the local network the CoreDevice tunnel drops after seconds idle and the
+    next device command fails once with 0xE8000003; `device health` ended with that error instead of a report."""
+    monkeypatch.setattr(ios, "RETRY_SECONDS", 0)
+    data = json.loads((deployed / "config/project.json").read_text())
+    once = FakeIPhone(flaky_reads=1)
+    assert devices.health("ios", UDID, data, once)["status"] == "ok" and once.flaky_reads == 0
+    twice = devices.health("ios", UDID, data, FakeIPhone(flaky_reads=2))
+    lock = next(c for c in twice["checks"] if c["name"] == "screen lock")
+    assert twice["status"] == "failed" and lock["detail"].startswith("not read: ") and "0xE8000003" in lock["detail"]
+    assert "device health again" in lock["fix"]
+    apps = next(c for c in devices.health("ios", UDID, data, FakeIPhone(flaky_reads=4))["checks"] if c["name"] == "agent-device runner")
+    assert apps["status"] == "warn" and apps["detail"].startswith("not read: ")
+    failed = done(json.dumps({"info": {"outcome": "failed"}, "error": {"code": 4000}}))
+    with pytest.raises(HarnessError, match="did not succeed"):
+        ios.devicectl(lambda argv, **kw: failed, "device", "info", "apps")
+    calls = []
+    refused = lambda argv, **kw: calls.append(argv[3]) or done("", 1, "ERROR: The device rejected the connection")  # noqa: E731
+    with pytest.raises(HarnessError, match="rejected"):
+        ios.devicectl(refused, "device", "info", "lockState")
+    with pytest.raises(HarnessError, match="rejected"):
+        ios.devicectl(refused, "device", "settings", "appearance")
+    assert calls == ["info", "info", "settings"]  # any failed read once more, a write only after a known connection error
+    answers = iter([{"apps": []}, {"apps": [{"bundleIdentifier": "a.xctrunner"}]}])
+    monkeypatch.setattr(ios, "devicectl", lambda *a, **k: next(answers))
+    assert ios.runner_installed(ios.apps(None, UDID))  # an empty app list is read once more
 
 
 def test_reservation_takes_a_reachable_iphone_and_says_why_none_is_usable(exec_run, deployed):

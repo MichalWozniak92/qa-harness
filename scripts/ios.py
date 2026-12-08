@@ -15,6 +15,7 @@ import hashlib
 import json
 import re
 import subprocess
+import time
 from pathlib import Path
 
 from scripts.common import HarnessError
@@ -39,14 +40,32 @@ def run(runner, argv: list[str], timeout: float = TIMEOUT, check: bool = True) -
     return proc.stdout or ""
 
 
+# Over the Mac's network the CoreDevice tunnel drops after a few seconds idle, and the next device command can fail
+# while CoreDevice sets up the connection again; the same command right after works (live check of 0.7.4, 2026-12-08).
+TRANSIENT = ("0xE8000003", "Could not allocate a resource", "(0xFA0)")
+RETRY_SECONDS = 2.0
+
+
 def devicectl(runner, *args, timeout: float = TIMEOUT, positional: tuple = ()) -> dict:
     """devicectl with its JSON document on stdout (`--json-output -`); returns the `result` object. Positional arguments
-    come after the option: everything after the bundle ID of `process launch` goes to the app as its arguments."""
-    out = run(runner, ["xcrun", "devicectl", *args, "--json-output", "-", *positional], timeout)
+    come after the option: everything after the bundle ID of `process launch` goes to the app as its arguments. A device
+    command that failed while CoreDevice was still setting up the connection runs once more; a read (`device info`)
+    runs once more after any error, since it changes nothing on the phone."""
+    argv = ["xcrun", "devicectl", *args, "--json-output", "-", *positional]
+    try:
+        out = run(runner, argv, timeout)
+    except HarnessError as exc:
+        read = args[:2] == ("device", "info")
+        if args[:1] != ("device",) or not (read or any(marker in str(exc) for marker in TRANSIENT)):
+            raise
+        time.sleep(RETRY_SECONDS)
+        out = run(runner, argv, timeout)
     try:
         data = json.loads(out)
     except json.JSONDecodeError:
         raise HarnessError(f"devicectl {' '.join(args[:3])} did not return JSON") from None
+    if (data.get("info") or {}).get("outcome") not in (None, "success"):
+        raise HarnessError(f"devicectl {' '.join(args[:3])} did not succeed: {json.dumps(data.get('error'))[:300]}")
     return data.get("result") or {}
 
 
@@ -207,7 +226,9 @@ def devtools_security(runner=subprocess.run) -> bool:
 
 
 def apps(runner, udid: str) -> list[dict]:
-    return devicectl(runner, "device", "info", "apps", "--device", udid, timeout=90).get("apps", [])
+    """Apps on the iPhone; an empty list (never true for a test phone with the app under test) is read once more."""
+    found = devicectl(runner, "device", "info", "apps", "--device", udid, timeout=90).get("apps", [])
+    return found or devicectl(runner, "device", "info", "apps", "--device", udid, timeout=90).get("apps", [])
 
 
 def runner_installed(installed: list[dict]) -> bool:

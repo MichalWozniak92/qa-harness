@@ -218,15 +218,25 @@ def ios_health(udid: str, data: dict, runner=subprocess.run) -> dict:
             "or update device_health.os_versions with the tester's consent")
     else:
         add("OS version", "ok", f"iOS {device['os_version']}")
+    again = "keep the iPhone unlocked and run python3 qa.py device health again; a data cable keeps the tunnel up"
     if limits.get("require_unlocked", True):
-        lock = ios.lock_state(runner, udid)
-        add("screen lock", "failed" if lock["locked"] else "ok", "locked with a passcode" if lock["locked"] else "unlocked",
-            "unlock the iPhone and set Auto-Lock to Never for the session" if lock["locked"] else "")
-    installed = ios.apps(runner, udid)
-    add("agent-device runner", "ok" if ios.runner_installed(installed) else "warn",
-        "installed" if ios.runner_installed(installed) else "not installed yet",
-        "" if ios.runner_installed(installed) else "the first agent-device open builds and signs it (AGENT_DEVICE_IOS_TEAM_ID, "
-        "AGENT_DEVICE_IOS_BUNDLE_ID); keep the phone unlocked")
+        try:  # a read that fails is a check result, never the end of the report (0.7.4)
+            lock = ios.lock_state(runner, udid)
+        except HarnessError as exc:
+            add("screen lock", "failed", f"not read: {exc}", again)
+        else:
+            add("screen lock", "failed" if lock["locked"] else "ok", "locked with a passcode" if lock["locked"] else "unlocked",
+                "unlock the iPhone and set Auto-Lock to Never for the session" if lock["locked"] else "")
+    try:
+        installed = ios.apps(runner, udid)
+    except HarnessError as exc:
+        add("agent-device runner", "warn", f"not read: {exc}", again)
+        installed = None
+    else:
+        add("agent-device runner", "ok" if ios.runner_installed(installed) else "warn",
+            "installed" if ios.runner_installed(installed) else "not installed yet",
+            "" if ios.runner_installed(installed) else "the first agent-device open builds and signs it "
+            "(AGENT_DEVICE_IOS_TEAM_ID, AGENT_DEVICE_IOS_BUNDLE_ID); keep the phone unlocked")
     return {"status": _overall(checks), "checked_at": iso(), "checks": checks, "props": info, "apps": installed}
 
 
