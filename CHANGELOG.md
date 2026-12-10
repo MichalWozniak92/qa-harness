@@ -25,6 +25,13 @@ needs the tester's consent (`--allow-major`).
   visible: anonymous token or no browse permission"); the detail says what the check proves ("count call answered")
   instead of "project visible". A check may name its own unblock. A full `qa.py sync` that sees 0 issues adds a
   `warning` to its report and prints it on stderr. README, Troubleshooting: "Jira answers but shows 0 issues".
+- Keychain secrets with hidden bytes: `security find-generic-password -w` prints a value that holds a non-printable
+  byte as hex (a deployment's 192-character token plus one control byte came out as 386 hex characters, and the
+  harness sent the wrong value). `keychain.read_secret` decodes hex output when it holds such a byte and is printable
+  text once its edges are trimmed, so a legitimate hex secret stays as stored; it strips whitespace and control
+  characters around the secret and, when it had to, returns the clean value and warns once per entry on stderr with
+  the service name (never the value) and the command that stores it cleanly. `ADD_HINT` and README Installation step 5
+  pipe the clipboard through `LC_ALL=C tr -d '[:cntrl:]'`.
 
 ## 0.7.4 (2026-12-08, fixes from the first deployment's real tickets before build step 8)
 

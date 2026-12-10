@@ -340,10 +340,13 @@ the decision log follow.
    `qa-harness.<project_slug>.<service>` with the service login in the account field. Copy the token to the
    clipboard and run, for example:
    ```sh
-   security add-generic-password -U -s qa-harness.<project_slug>.jira -a "<atlassian e-mail>" -w "$(pbpaste)"
+   security add-generic-password -U -s qa-harness.<project_slug>.jira -a "<atlassian e-mail>" \
+     -w "$(pbpaste | LC_ALL=C tr -d '[:cntrl:]')"
    ```
-   Never use the interactive `-w` prompt (it truncated a 192-character token). Entries saved in Keychain
-   Access need a one-time "Always Allow" for `security`. Never paste tokens into the chat.
+   `tr` drops control characters the clipboard may carry (a trailing newline, CR or NUL). Never use the interactive
+   `-w` prompt (it truncated a 192-character token). Entries saved in Keychain Access need a one-time "Always Allow"
+   for `security`. Never paste tokens into the chat. A stored value with whitespace or control characters around the
+   secret still works: the harness removes them and warns once per entry with the command that stores it cleanly.
 6. Start Claude Code once in the harness folder and accept the workspace trust dialog: until then the
    project's allow rules are ignored.
 7. Module `web`: `python3 qa.py web setup` (npm ci from `package.json`, the Playwright test agents' reference in
@@ -740,8 +743,8 @@ flowchart LR
   anonymous" or "0 issues visible", or a full `python3 qa.py sync` warns that it saw 0 issues. Jira Cloud answers a
   search with credentials it does not accept as the anonymous user (200 and no issues, never 401), so preflight first
   reads `GET /rest/api/3/myself` through the same gateway and site URL logic: 401 on both means anonymous. Usual causes:
-  a token saved with a hidden character, a truncated or revoked token, or a token of another site; re-add it (step 5
-  of Installation). Scopes of a scoped token: `read:jira-work` (classic) for searches and counts, plus `read:jira-user`
+  a token saved with a hidden character (before 0.7.5 the harness sent it along; now it removes it and warns), a
+  truncated or revoked token, or a token of another site; re-add it (step 5 of Installation). Scopes of a scoped token: `read:jira-work` (classic) for searches and counts, plus `read:jira-user`
   for the `/myself` check; without it the gateway answers 401 "scope does not match", which preflight does not count
   as anonymous (it reports "identity not checked"). When `/myself` accepts the token and the count is still 0, the
   account lacks Browse projects on the project, or `tracker.project_key` and `tracker.jql_scope` select nothing.

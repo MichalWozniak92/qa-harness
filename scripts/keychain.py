@@ -8,12 +8,39 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 
 from scripts import profile as profile_mod
 from scripts.common import HarnessError
 
-ADD_HINT = ('security add-generic-password -U -s {service} -a "<login>" -w "$(pbpaste)"   '
-            '# copy the token first; never use the interactive -w prompt (it truncated a 192-character token)')
+ADD_HINT = ('security add-generic-password -U -s {service} -a "<login>" -w "$(pbpaste | LC_ALL=C tr -d \'[:cntrl:]\')"   '
+            '# copy the token first; tr drops control characters; never use the interactive -w prompt (it truncated a '
+            '192-character token)')
+# `security -w` prints a value that holds a non-printable byte as hex (0.7.5: a 192-character token plus one control
+# byte came out as 386 hex characters; curl still worked because argv ends at NUL, the harness sent the byte along).
+HEX_OUTPUT = re.compile(r"^(?:[0-9A-Fa-f]{2})+$")
+EDGE = "".join(chr(c) for c in range(0x21)) + "\x7f"  # whitespace and control characters
+EDGE_BYTES = EDGE.encode("ascii")
+_warned: set[str] = set()
+
+
+def clean_secret(printed: str) -> tuple[str, bool]:
+    """The secret in `security -w` output and whether it had to be cleaned (whitespace or control characters around it).
+    Hex output is decoded only when it holds a non-printable byte and is printable text once its edges are trimmed: a
+    legitimate hex secret decodes to random bytes that are not such text, so it stays as stored."""
+    value = printed.removesuffix("\n")  # the newline security adds
+    if HEX_OUTPUT.match(value):
+        raw = bytes.fromhex(value)
+        trimmed = raw.strip(EDGE_BYTES)
+        if trimmed and any(b < 0x20 or b >= 0x7f for b in raw):
+            try:
+                text = trimmed.decode("utf-8")
+            except UnicodeDecodeError:
+                text = ""
+            if text.isprintable() and text:
+                return text, len(trimmed) != len(raw)
+    clean = value.strip(EDGE)
+    return clean, clean != value
 
 
 def service_name(data: dict, suffix: str) -> str:
@@ -60,7 +87,11 @@ def read_secret(data: dict, suffix: str, runner=subprocess.run) -> str:
     proc = _security(["find-generic-password", "-s", service, "-w"], runner)
     if proc.returncode != 0:
         raise HarnessError(f"Keychain entry {service} is missing. Add it yourself with:\n  " + ADD_HINT.format(service=service))
-    value = proc.stdout.rstrip("\n")
+    value, cleaned = clean_secret(proc.stdout)
     if not value:
         raise HarnessError(f"Keychain entry {service} is empty")
+    if cleaned and service not in _warned:  # the service only, never the value
+        _warned.add(service)
+        print(f"Warning: keychain entry {service} holds whitespace or control characters around the secret; the harness "
+              "uses the value without them. Store it cleanly:\n  " + ADD_HINT.format(service=service), file=sys.stderr)
     return value

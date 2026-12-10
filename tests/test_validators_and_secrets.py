@@ -91,6 +91,44 @@ def test_keychain_reads_only_the_project_namespace(deployed):
         keychain.read_secret(data, "jira", fake_security({"qa-harness.fixture-shop.jira": ""}))
 
 
+TOKEN = "ATATT3x" + "Fq9" * 61 + "Z2"  # 192 characters, the shape of an Atlassian API token (fake)
+
+
+@pytest.mark.parametrize("stored, expected, cleaned", [
+    (TOKEN, TOKEN, False),                                    # a plain value
+    (TOKEN + "\r", TOKEN, True),                              # a trailing CR
+    (TOKEN + "\x00", TOKEN, True),                            # a trailing NUL
+    ("  " + TOKEN + "\t", TOKEN, True),                       # whitespace around it
+    ((TOKEN.encode() + b"\x00").hex(), TOKEN, True),          # security -w switches to hex: 386 characters
+    (("\r" + TOKEN + "\n").encode().hex().upper(), TOKEN, True),
+    ("zażółć gęślą".encode().hex(), "zażółć gęślą", False),   # hex because of non-ASCII bytes, nothing to clean
+    ("3f786850e387550fdab836ed7e6dc881de23001b", "3f786850e387550fdab836ed7e6dc881de23001b", False),  # a hex token
+    ("0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef01234567", False),
+    ("414243444546", "414243444546", False),                  # hex of printable bytes: security would not print hex
+])
+def test_keychain_cleans_hidden_bytes_and_keeps_legitimate_hex(deployed, capsys, monkeypatch, stored, expected, cleaned):
+    """0.7.5: `security -w` printed a stored token as hex (a 192-character token plus one control byte)."""
+    monkeypatch.setattr(keychain, "_warned", set())
+    data = profile.load(deployed)
+    runner = fake_security({"qa-harness.fixture-shop.jira": stored})
+    assert keychain.clean_secret(stored + "\n") == (expected, cleaned)
+    assert keychain.read_secret(data, "jira", runner) == expected
+    assert keychain.read_secret(data, "jira", runner) == expected
+    err = capsys.readouterr().err
+    if cleaned:  # once per service, naming the service and the clean command, never the value
+        assert err.count("Warning: keychain entry qa-harness.fixture-shop.jira") == 1
+        assert "tr -d '[:cntrl:]'" in err and TOKEN not in err and stored not in err
+    else:
+        assert err == ""
+
+
+def test_keychain_add_hint_strips_control_characters_and_warns_about_the_prompt():
+    hint = keychain.ADD_HINT.format(service="qa-harness.shop.jira")
+    assert '-w "$(pbpaste | LC_ALL=C tr -d \'[:cntrl:]\')"' in hint and "never use the interactive -w prompt" in hint
+    with pytest.raises(HarnessError, match="empty"):
+        keychain.read_secret({"project_slug": "shop"}, "jira", fake_security({"qa-harness.shop.jira": "\x00\r"}))
+
+
 def test_secrets_exec_runs_only_profile_commands_and_masks_secrets(deployed):
     project = json.loads((deployed / "config/project.json").read_text())
     project["test_commands"] = [{"name": "echo-token", "runner": "other", "command": [sys.executable, "-c",
