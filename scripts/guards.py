@@ -47,6 +47,8 @@ WRITE_VERB = r"(create|add|edit|update|transition|delete|assign|link|upload|move
 ATLASSIAN_WRITE = re.compile(rf"^mcp__.*atlassian.*__{WRITE_VERB}", re.I)
 TESTOMAT_WRITE = re.compile(rf"^mcp__.*testomat.*__{WRITE_VERB}", re.I)
 ATLASSIAN_SEARCH = re.compile(r"^mcp__.*atlassian.*__.*search", re.I)
+# Rule 52 limits Jira searches only: searchConfluence has no `fields` parameter, so the check denied every Confluence search
+# and discovery could not read the client's space (0.7.5, the tester's decision: Confluence browsing is free).
 DEFAULT_GRACE_CALLS = 15
 RESULT_FILE = re.compile(r"/results/exec-[a-z]+(-[a-z]+)?(-b\d+)?\.json$")
 IMAGE = re.compile(r"\.(png|jpe?g|gif|webp|heic)$", re.I)
@@ -419,7 +421,7 @@ def check_mcp(tool: str, tool_input: dict, root: Path, role: str) -> Decision | 
         if _profile(root).get("tracker", {}).get("jira_comment_publish", "draft") == "draft":
             return deny("jira_comment_publish is 'draft': prepare the comment locally; the tester copies it (rule 6, gate 16).")
         return Decision("ask", "Jira write: confirm this exact action (rule 6, gate 16).")
-    if ATLASSIAN_SEARCH.match(tool):
+    if ATLASSIAN_SEARCH.match(tool) and not _confluence_tool(tool):
         limit = _profile(root).get("tracker", {}).get("mcp_search_max_results", 50)
         fields = tool_input.get("fields")
         size = tool_input.get("maxResults", tool_input.get("limit"))
@@ -427,6 +429,11 @@ def check_mcp(tool: str, tool_input: dict, root: Path, role: str) -> Decision | 
             return deny(f"Atlassian search needs an explicit field list and maxResults <= {limit}; for counts use "
                         "qa.py stats (rule 52).")
     return None
+
+
+def _confluence_tool(tool: str) -> bool:
+    """The tool's own name (after mcp__<server>__) names Confluence; the cross-product `search` can return Jira issues."""
+    return "confluence" in tool.split("__", 2)[-1].lower()
 
 
 # --- pane limits (rule 65) -----------------------------------------------------------------------

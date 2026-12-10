@@ -4,6 +4,15 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.7.5 (2026-12-10, fixes from the first discovery in a deployment)
+
+- Confluence search is not limited (the tester's decision): the guard's rule 52 check applies to Atlassian MCP Jira
+  searches only. A tool whose own name contains `confluence` (any Atlassian server, any case) is exempt, because
+  `searchConfluence` has no `fields` parameter and every Confluence search was denied; `searchJiraIssuesUsingJql` and the
+  cross-product `search` keep the field list and `tracker.mcp_search_max_results`. Confluence writes stay Atlassian
+  writes under rule 6. Found open: `executeRead` runs any discovered read, a Jira search included, without the rule 52
+  check (a guard test records it; the tester decides).
+
 ## 0.7.4 (2026-12-08, fixes from the first deployment's real tickets before build step 8)
 
 - iPhone link (gate 28): CoreDevice starts its tunnel on demand, so a paired iPhone it reaches showed

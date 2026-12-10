@@ -240,6 +240,7 @@
           ]
         },
         "mcp_search_max_results": {
+          "description": "Largest maxResults or limit of an Atlassian MCP Jira search the guard allows, which also needs an explicit field list (rule 52). Confluence search tools are not limited (0.7.5).",
           "type": "integer",
           "minimum": 1,
           "maximum": 100

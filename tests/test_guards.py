@@ -238,6 +238,29 @@ def test_atlassian_search_needs_fields_and_limit(deployed):
     assert denied(call(deployed, tool, {"jql": "project = QAT"}), "rule 52")
     assert denied(call(deployed, tool, {"jql": "x", "fields": ["summary"], "maxResults": 500}))
     assert call(deployed, tool, {"jql": "x", "fields": ["summary"], "maxResults": 20}) is None
+    # the cross-product search can return Jira issues, so it keeps the limit (0.7.5)
+    assert denied(call(deployed, "mcp__claude_ai_Atlassian_MCP__search", {"query": "checkout"}), "rule 52")
+
+
+def test_confluence_search_is_not_limited_but_confluence_writes_stay_rule_6(deployed):
+    """searchConfluence takes cloudId, cql, cqlcontext, cursor, expand and limit (1-100), never `fields`: the rule 52
+    check denied every Confluence search, so discovery could not read the client's space (0.7.5, the tester's decision)."""
+    search = {"cloudId": "c-1", "cql": 'space = "DOC" AND type = page', "limit": 100}
+    assert call(deployed, "mcp__claude_ai_Atlassian_MCP__searchConfluence", search) is None
+    assert call(deployed, "mcp__claude_ai_Atlassian_MCP__searchConfluence", {"cql": "type = page", "cursor": "n"}) is None
+    assert call(deployed, "mcp__atlassian__confluence_search", {"query": "x"}) is None  # any Atlassian server, any case
+    assert call(deployed, "mcp__claude_ai_Atlassian_MCP__searchConfluence", search, agent_id="a", agent_type="requirements") is None
+    for write in ("createConfluenceContent", "updateConfluenceContent"):
+        tool = f"mcp__claude_ai_Atlassian_MCP__{write}"
+        assert denied(call(deployed, tool, {"cloudId": "c-1"}), "draft")
+        assert denied(call(deployed, tool, {"cloudId": "c-1"}, agent_id="a", agent_type="reporter"), "Only the superagent")
+
+
+def test_execute_read_is_not_checked_by_the_search_limit(deployed):
+    """Open question for the tester (0.7.5): executeRead runs any discovered read operation, a Jira search included, and
+    its name has no "search", so the rule 52 check does not see it. This test records today's behaviour."""
+    execute = {"name": "searchJiraIssuesUsingJql", "cloudId": "c-1", "inputs": {"jql": "project = QAT", "maxResults": 5000}}
+    assert call(deployed, "mcp__claude_ai_Atlassian_MCP__executeRead", execute) is None
 
 
 # --- pane limits (rule 65) ---

@@ -185,7 +185,8 @@ flowchart TB
   script and a test. **Rules** (`config/qa-workflow-rules.md`, 66 rules) name their enforcement mechanism.
 - **Guards:** hooks in `.claude/hooks/` (logic in `scripts/guards.py`) refuse forks, unregistered subagents,
   writes in `.claude/agents/` without consent, reads of `.local/`, `.env.local` and `source/raw/`, direct
-  edits of state files, keychain reads from the shell, Jira and testomat.io writes outside the rules, and,
+  edits of state files, keychain reads from the shell, Jira and testomat.io writes outside the rules, Atlassian
+  MCP Jira searches without a field list and a result limit (rule 52; Confluence search is not limited), and,
   in panes, tool-call loops and context or tool-call limits. A post-write hook validates JSON files against
   their schemas at once.
 - **Permissions:** `python3 qa.py ...` runs without a permission click, the tester's decisions included (consent,
