@@ -53,6 +53,9 @@ TESTOMAT_WRITE = re.compile(rf"^mcp__.*testomat.*__{WRITE_VERB}", re.I)
 ATLASSIAN_SEARCH = re.compile(r"^mcp__.*atlassian.*__.*search", re.I)
 # Rule 52 limits Jira searches only: searchConfluence has no `fields` parameter, so the check denied every Confluence search
 # and discovery could not read the client's space (0.7.5, the tester's decision: Confluence browsing is free).
+# executeRead runs any discovered read operation ({name, cloudId, inputs}), a Jira search included; its own name has no
+# "search", so the check reads the operation name and `inputs` instead (0.7.5, the tester's decision).
+ATLASSIAN_EXECUTE_READ = re.compile(r"^mcp__.*atlassian.*__executeRead", re.IGNORECASE)
 DEFAULT_GRACE_CALLS = 15
 RESULT_FILE = re.compile(r"/results/exec-[a-z]+(-[a-z]+)?(-b\d+)?\.json$")
 IMAGE = re.compile(r"\.(png|jpe?g|gif|webp|heic)$", re.I)
@@ -430,12 +433,14 @@ def check_mcp(tool: str, tool_input: dict, root: Path, role: str) -> Decision | 
             return deny("jira_comment_publish is 'draft': prepare the comment locally; the tester copies it (rule 6, gate 16).")
         what = f" ({tool_input.get('name') or 'unnamed operation'} through executeWrite)" if execute else ""
         return Decision("ask", f"Jira write{what}: confirm this exact action (rule 6, gate 16).")
-    if ATLASSIAN_SEARCH.match(tool) and not _confluence_tool(tool):
+    search = _jira_search(tool, tool_input)
+    if search is not None:
+        what, args = search
         limit = _profile(root).get("tracker", {}).get("mcp_search_max_results", 50)
-        fields = tool_input.get("fields")
-        size = tool_input.get("maxResults", tool_input.get("limit"))
+        fields = args.get("fields")
+        size = args.get("maxResults", args.get("limit"))
         if not fields or not isinstance(size, int) or size > limit:
-            return deny(f"Atlassian search needs an explicit field list and maxResults <= {limit}; for counts use "
+            return deny(f"Atlassian search{what} needs an explicit field list and maxResults <= {limit}; for counts use "
                         "qa.py stats (rule 52).")
     return None
 
@@ -443,6 +448,21 @@ def check_mcp(tool: str, tool_input: dict, root: Path, role: str) -> Decision | 
 def _confluence_tool(tool: str) -> bool:
     """The tool's own name (after mcp__<server>__) names Confluence; the cross-product `search` can return Jira issues."""
     return "confluence" in tool.split("__", 2)[-1].lower()
+
+
+def _jira_search(tool: str, tool_input: dict) -> tuple[str, dict] | None:
+    """The rule 52 search a call runs, with the arguments to check: an Atlassian MCP search tool and its input, or a
+    search operation run through executeRead and its `inputs` (an operation name with "search" and without
+    "confluence", as for the tools). None for any other call."""
+    if ATLASSIAN_EXECUTE_READ.match(tool):
+        name = tool_input.get("name")
+        if not isinstance(name, str) or "search" not in name.lower() or "confluence" in name.lower():
+            return None
+        inputs = tool_input.get("inputs")
+        return f" ({name} through executeRead, in inputs)", inputs if isinstance(inputs, dict) else {}
+    if ATLASSIAN_SEARCH.match(tool) and not _confluence_tool(tool):
+        return "", tool_input
+    return None
 
 
 # --- pane limits (rule 65) -----------------------------------------------------------------------

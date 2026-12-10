@@ -187,7 +187,8 @@ flowchart TB
   writes in `.claude/agents/` without consent, reads of `.local/`, `.env.local` and `source/raw/`, direct
   edits of state files, keychain reads from the shell, Jira and testomat.io writes outside the rules (the Atlassian
   MCP's `executeWrite` included; `executeDestructive` always), Atlassian
-  MCP Jira searches without a field list and a result limit (rule 52; Confluence search is not limited), and,
+  MCP Jira searches without a field list and a result limit (rule 52, a search operation through `executeRead`
+  included; Confluence search is not limited), and,
   in panes, tool-call loops and context or tool-call limits. A post-write hook validates JSON files against
   their schemas at once.
 - **Permissions:** `python3 qa.py ...` runs without a permission click, the tester's decisions included (consent,

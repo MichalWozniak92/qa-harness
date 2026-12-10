@@ -289,11 +289,39 @@ def test_atlassian_execute_destructive_is_always_denied(deployed, mode):
     assert denied(call(deployed, "mcp__atlassian__executedestructive", {"name": "deletePage"}), "never deletes")
 
 
-def test_execute_read_is_not_checked_by_the_search_limit(deployed):
-    """Open question for the tester (0.7.5): executeRead runs any discovered read operation, a Jira search included, and
-    its name has no "search", so the rule 52 check does not see it. This test records today's behaviour."""
-    execute = {"name": "searchJiraIssuesUsingJql", "cloudId": "c-1", "inputs": {"jql": "project = QAT", "maxResults": 5000}}
-    assert call(deployed, "mcp__claude_ai_Atlassian_MCP__executeRead", execute) is None
+def _read(name, inputs):
+    return {"name": name, "cloudId": "c-1", "inputs": inputs}
+
+
+@pytest.mark.parametrize("server", ["claude_ai_Atlassian_MCP", "atlassian"])
+def test_execute_read_search_follows_the_search_limit(deployed, server):
+    """executeRead runs any discovered read operation, a Jira search included, and its own name has no "search", so the
+    rule 52 check did not see it (0.7.5, the tester's decision to close it): the operation name and `inputs` are checked
+    as a search tool and its arguments are."""
+    tool = f"mcp__{server}__executeRead"
+    unbounded = _read("searchJiraIssuesUsingJql", {"jql": "project = QAT", "maxResults": 5000})
+    assert denied(call(deployed, tool, unbounded), "rule 52")
+    assert "searchJiraIssuesUsingJql through executeRead" in call(deployed, tool, unbounded).reason
+    assert denied(call(deployed, tool, _read("searchJiraIssuesUsingJql", {"jql": "x", "maxResults": 20})), "rule 52")
+    assert denied(call(deployed, tool, _read("searchJiraIssuesUsingJql", {"jql": "x", "fields": ["summary"]})), "rule 52")
+    assert denied(call(deployed, tool, _read("SEARCHJiraIssues", {"jql": "x", "fields": ["summary"], "limit": 51})))
+    assert denied(call(deployed, tool, _read("search", {"query": "checkout"})), "rule 52")  # cross-product search
+    no_inputs = {"name": "searchJiraIssuesUsingJql", "cloudId": "c-1"}
+    assert denied(call(deployed, tool, no_inputs), "rule 52")
+    assert denied(call(deployed, tool, {**no_inputs, "inputs": "jql=x"}), "rule 52")
+    assert denied(call(deployed, f"mcp__{server}__EXECUTEREAD", unbounded), "rule 52")  # any case
+    bounded = _read("searchJiraIssuesUsingJql", {"jql": "x", "fields": ["summary", "status"], "maxResults": 50})
+    assert call(deployed, tool, bounded) is None
+    # the check reads `inputs`, never the top-level arguments
+    assert denied(call(deployed, tool, {**unbounded, "fields": ["summary"], "maxResults": 20}), "rule 52")
+
+
+def test_execute_read_leaves_other_reads_and_confluence_searches_free(deployed):
+    tool = "mcp__claude_ai_Atlassian_MCP__executeRead"
+    assert call(deployed, tool, _read("getJiraIssue", {"issueIdOrKey": "QAT-1"})) is None
+    assert call(deployed, tool, _read("lookupJiraAccountId", {"searchString": "x"})) is None
+    assert call(deployed, tool, _read("searchConfluenceUsingCql", {"cql": "type = page", "limit": 100})) is None
+    assert call(deployed, tool, {"cloudId": "c-1", "inputs": {}}) is None  # no operation named: the MCP refuses it
 
 
 # --- pane limits (rule 65) ---

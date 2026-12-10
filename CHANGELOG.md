@@ -10,13 +10,18 @@ needs the tester's consent (`--allow-major`).
   searches only. A tool whose own name contains `confluence` (any Atlassian server, any case) is exempt, because
   `searchConfluence` has no `fields` parameter and every Confluence search was denied; `searchJiraIssuesUsingJql` and the
   cross-product `search` keep the field list and `tracker.mcp_search_max_results`. Confluence writes stay Atlassian
-  writes under rule 6. Found open: `executeRead` runs any discovered read, a Jira search included, without the rule 52
-  check (a guard test records it; the tester decides).
+  writes under rule 6.
 - Atlassian execute-family writes follow rule 6: the Atlassian MCP runs discovered operations through `executeWrite`
   (creates, updates) and `executeDestructive` (deletes, irreversible changes), and neither name starts with a write
   verb, so both passed the guard (confirmed by guard tests before the fix). `executeWrite` now gets the Jira write
   decisions (denied for roles, denied while `jira_comment_publish` is `draft`, an ask naming the operation otherwise);
   `executeDestructive` is always denied. Both are reserved for the superagent in `config/roles.json`.
+- A Jira search through `executeRead` follows rule 52 (the tester's decision): the Atlassian MCP runs any discovered
+  read operation through `executeRead` (`name`, `cloudId`, `inputs`), and its own name has no "search", so a Jira
+  search through it passed without a field list or a limit (a guard test recorded it). The guard now checks an
+  operation whose name contains `search` and not `confluence` (any case) as it checks a search tool, on its `inputs`:
+  an explicit field list and `maxResults` or `limit` up to `tracker.mcp_search_max_results`. Other reads and
+  Confluence searches through `executeRead` stay free.
 - Jira preflight no longer reports `ok` for an anonymous connection: Jira Cloud answers a search with a token it does
   not accept as the anonymous user (200, 0 issues), so a deployment's broken token passed with "about 0 issues" and
   `qa.py sync` inserted nothing. Preflight reads `GET /rest/api/3/myself` first (`JiraClient.identity`, gateway then
