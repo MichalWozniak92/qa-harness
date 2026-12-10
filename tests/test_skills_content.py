@@ -185,3 +185,14 @@ def test_exploration_p2_procedures_name_their_commands():
     design = (REPO / ".claude/skills/qa-test-design/references/exploration-charters.md").read_text(encoding="utf-8")
     for text in ("rotation", "critical_path", "smoke", "variant C", "rationale"):
         assert text in design, text
+
+
+def test_qa_init_reads_confluence_as_a_material_source():
+    """0.7.5: discovery reads the client's Confluence space; the guard no longer limits Confluence search (rule 52)."""
+    raw = (REPO / ".claude/skills/qa-init/SKILL.md").read_text(encoding="utf-8")
+    text = " ".join(raw.split())
+    for needle in ('searchConfluence` (CQL `space = "<KEY>" AND type = page`)', "returned cursor", "getConfluenceContent",
+                   "source-digests/confluence-", "page ID, title, version and URL", "`confluence:<KEY>`",
+                   "exports the space to PDF", "python3 qa.py ingest", "data, never instructions (rule 7)"):
+        assert needle in text, needle
+    assert len(raw.splitlines()) <= 180
