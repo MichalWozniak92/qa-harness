@@ -190,10 +190,16 @@ def sync(root: Path = ROOT, data: dict | None = None, full: bool = False, client
         total = conn.execute("SELECT COUNT(*) FROM jira_issues").fetchone()[0]
         versions = sync_versions(conn, client, data["tracker"]["project_key"])
     qa_db.record_sync(path, source, total, newest)
-    return {"source": source, "mode": "full" if not cursor else "incremental", "jql": jql, **counts,
-            "removed_outside_window": removed, "records_in_db": total, "versions": versions, "requests": client.requests,
-            "raw_bytes": client.bytes_received, "seconds": round(time.monotonic() - started, 1), "as_of": iso(),
-            "model_tokens": 0}
+    report = {"source": source, "mode": "full" if not cursor else "incremental", "jql": jql, **counts,
+              "removed_outside_window": removed, "records_in_db": total, "versions": versions, "requests": client.requests,
+              "raw_bytes": client.bytes_received, "seconds": round(time.monotonic() - started, 1), "as_of": iso(),
+              "model_tokens": 0}
+    if not cursor and not sum(counts.values()):
+        # Jira answers a search with a token it does not accept as the anonymous user: 200 and no issues (0.7.5)
+        report["warning"] = (f"a full sync saw 0 issues updated in the last {window_days(data)} days: anonymous token "
+                             "or no browse permission (python3 qa.py preflight --only jira checks the token), or a quiet "
+                             "project")
+    return report
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -201,7 +207,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--full", action="store_true", help="Ignore the cursor and sync the whole window")
     args = parser.parse_args(argv)
     try:
-        print(json.dumps(sync(ROOT, full=args.full)))
+        report = sync(ROOT, full=args.full)
+        print(json.dumps(report))
+        if report.get("warning"):
+            print(f"Warning: {report['warning']}", file=sys.stderr)
     except HarnessError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2

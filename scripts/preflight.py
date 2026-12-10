@@ -1,6 +1,7 @@
 """Gate 1, connection preflight: one small read per integration, results in docs/integrations.json.
 
-Jira: approximate count of the project (no issue content). testomat.io: `system_ping` and `project_info`
+Jira: the token's identity (`GET /myself`: an anonymous answer fails), then the approximate count of the project scope
+(no issue content; 0 visible issues fail, 0.7.5). testomat.io: `system_ping` and `project_info`
 (the token must belong to the project ID) through the read-only MCP server. Postman: `GET /me`. Proxyman:
 `get_proxy_status` through its bundled MCP server. Miro and Lucid use OAuth that only an interactive session
 can complete, so the superagent records their one read itself (`--record miro=ok`). Optionally the incremental
@@ -21,11 +22,28 @@ FILE = "docs/integrations.json"
 PROXYMAN_MCP = "/Applications/Proxyman.app/Contents/MacOS/mcp-server"
 
 
-def check_jira(data: dict) -> tuple[str, str]:
+ANONYMOUS_UNBLOCK = ("Jira takes the token for anonymous: re-add qa-harness.<slug>.jira from the clipboard without "
+                     "hidden characters (README, Troubleshooting: Jira answers but shows 0 issues) and check "
+                     "GET /rest/api/3/myself; a scoped token needs read:jira-work and, for this check, read:jira-user")
+
+
+def check_jira(data: dict) -> tuple:
+    """Identity first: a search without valid credentials answers 200 as the anonymous user, so a count alone proves
+    only that the count call answered (0.7.5, found in a deployment whose token had a hidden trailing byte)."""
     from scripts import jira_api, jira_sync
     client = jira_api.from_profile(data)
+    identity = client.identity()
+    if identity == "anonymous":
+        detail = ("GET /rest/api/3/myself answered 401 on the API gateway and the site URL: Jira treats the token as "
+                  "anonymous")
+        return "failed", detail, ANONYMOUS_UNBLOCK
     count = client.approximate_count(jira_sync.project_jql(data))
-    return "ok", f"project visible, about {count} issues"
+    if count == 0:
+        unblock = ("a token whose account may browse the project (Browse projects), or check the project key and JQL "
+                   "scope")
+        return "failed", "0 issues visible: anonymous token or no browse permission", unblock
+    who = "account authenticated" if identity == "user" else "identity not checked: the token lacks read:jira-user"
+    return "ok", f"count call answered: about {count} issues in the project scope; {who}"
 
 
 def check_testomat(data: dict) -> tuple[str, str]:
@@ -79,13 +97,15 @@ def run(root: Path = ROOT, only: list[str] | None = None, record: dict | None = 
     for name, (check, module) in checks.items():
         if (only and name not in only) or module not in modules:
             continue
+        unblock = UNBLOCK.get(name, "")
         try:
-            status, detail = check(data)
+            status, detail, *hint = check(data)  # a check may name its own unblock as a third item (0.7.5)
+            unblock = hint[0] if hint else unblock
         except HarnessError as exc:
             status, detail = "failed", str(exc).splitlines()[0][:200]
         except Exception as exc:  # network stacks raise many types; record, do not crash the preflight
             status, detail = "failed", f"{type(exc).__name__}: {str(exc)[:160]}"
-        current["services"][name] = {"status": status, "detail": detail, "checked_at": iso(), "unblock": UNBLOCK.get(name, "")}
+        current["services"][name] = {"status": status, "detail": detail, "checked_at": iso(), "unblock": unblock}
     for name, module in OAUTH.items():
         if module in modules and name not in current["services"]:
             current["services"][name] = {"status": "not_checked", "detail": "needs an interactive OAuth session",
@@ -97,7 +117,9 @@ def run(root: Path = ROOT, only: list[str] | None = None, record: dict | None = 
         try:
             from scripts import jira_sync
             report = jira_sync.sync(root, data)
-            current["sync"] = {"status": "ok", "at": report["as_of"], "detail": f"{report['inserted']} new, {report['updated']} updated"}
+            detail = f"{report['inserted']} new, {report['updated']} updated"
+            detail += f"; {report['warning']}" if report.get("warning") else ""
+            current["sync"] = {"status": "ok", "at": report["as_of"], "detail": detail}
         except HarnessError as exc:
             current["sync"] = {"status": "failed", "at": iso(), "detail": str(exc).splitlines()[0][:200]}
     current["checked_at"] = iso()

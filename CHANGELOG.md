@@ -17,6 +17,14 @@ needs the tester's consent (`--allow-major`).
   verb, so both passed the guard (confirmed by guard tests before the fix). `executeWrite` now gets the Jira write
   decisions (denied for roles, denied while `jira_comment_publish` is `draft`, an ask naming the operation otherwise);
   `executeDestructive` is always denied. Both are reserved for the superagent in `config/roles.json`.
+- Jira preflight no longer reports `ok` for an anonymous connection: Jira Cloud answers a search with a token it does
+  not accept as the anonymous user (200, 0 issues), so a deployment's broken token passed with "about 0 issues" and
+  `qa.py sync` inserted nothing. Preflight reads `GET /rest/api/3/myself` first (`JiraClient.identity`, gateway then
+  site URL): 401 on both is `failed` with an unblock about the token; a scoped token without `read:jira-user` (401
+  "scope does not match" from the gateway) or a 403 is not rejected for that alone. A count of 0 is `failed` ("0 issues
+  visible: anonymous token or no browse permission"); the detail says what the check proves ("count call answered")
+  instead of "project visible". A check may name its own unblock. A full `qa.py sync` that sees 0 issues adds a
+  `warning` to its report and prints it on stderr. README, Troubleshooting: "Jira answers but shows 0 issues".
 
 ## 0.7.4 (2026-12-08, fixes from the first deployment's real tickets before build step 8)
 

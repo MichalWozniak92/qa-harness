@@ -736,6 +736,15 @@ flowchart LR
 - **Jira answers 401.** The token in `qa-harness.<slug>.jira` must be a scoped API token for the project's site;
   scripts use the API gateway (`api.atlassian.com/ex/jira/<cloudId>`). Check the entry's age with
   `security find-generic-password -s qa-harness.<slug>.jira | grep mdat` after re-adding it.
+- **Jira answers but shows 0 issues.** `python3 qa.py preflight --only jira` fails with "treats the token as
+  anonymous" or "0 issues visible", or a full `python3 qa.py sync` warns that it saw 0 issues. Jira Cloud answers a
+  search with credentials it does not accept as the anonymous user (200 and no issues, never 401), so preflight first
+  reads `GET /rest/api/3/myself` through the same gateway and site URL logic: 401 on both means anonymous. Usual causes:
+  a token saved with a hidden character, a truncated or revoked token, or a token of another site; re-add it (step 5
+  of Installation). Scopes of a scoped token: `read:jira-work` (classic) for searches and counts, plus `read:jira-user`
+  for the `/myself` check; without it the gateway answers 401 "scope does not match", which preflight does not count
+  as anonymous (it reports "identity not checked"). When `/myself` accepts the token and the count is still 0, the
+  account lacks Browse projects on the project, or `tracker.project_key` and `tracker.jql_scope` select nothing.
 - **testomat.io: "Token project does not match requested project" (HTTP 403).** The entry
   `qa-harness.<slug>.testomat` holds the API key of another project; copy the key of the project named in the
   entry's account field and re-add it. A plain `system_ping` passes with any valid key, so preflight also reads

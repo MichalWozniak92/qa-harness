@@ -189,6 +189,8 @@ def cmd_sync(args) -> int:
     from scripts import jira_sync
     report = jira_sync.sync(ROOT, full=args.full)
     print(json.dumps(report))
+    if report.get("warning"):
+        print(f"Warning: {report['warning']}", file=sys.stderr)
     return 0
 
 

@@ -271,6 +271,72 @@ def test_sync_full_then_incremental_with_window_prune(tmp_path, template, profil
     assert result["rows"] == [["unenriched", "High", 1]] and result["stale"] is False
 
 
+ANONYMOUS = (401, b"Client must be authenticated to access this resource.")  # plain text, as Jira answers it
+SCOPE = (401, {"code": 401, "message": "Unauthorized; scope does not match"})  # the API gateway's answer
+
+
+def test_identity_tells_anonymous_from_a_missing_scope():
+    """0.7.5: a token with a hidden byte made Jira answer searches as anonymous (200, 0 issues); only /myself showed 401."""
+    myself, site = ("GET", "/rest/api/3/myself"), ("GET", "site:/rest/api/3/myself")
+    assert client_with({myself: {"accountId": "a"}}).identity() == "user"
+    classic = client_with({myself: ANONYMOUS, site: {"accountId": "a"}})
+    assert classic.identity() == "user" and classic.use_site is True  # a classic token works on the site URL only
+    anonymous = client_with({myself: ANONYMOUS, site: ANONYMOUS})
+    assert anonymous.identity() == "anonymous" and anonymous.use_site is False
+    assert client_with({myself: (401, {})}).identity() == "anonymous"  # the site answers 401 too
+    scoped = client_with({myself: SCOPE, site: ANONYMOUS})  # a scoped token never works on the site URL
+    assert scoped.identity() == "scope_missing" and scoped.use_site is False
+    assert client_with({myself: (403, {"errorMessages": ["forbidden"]})}).identity() == "scope_missing"
+    with pytest.raises(HarnessError, match="HTTP 404"):
+        client_with({myself: (404, {})}).identity()
+
+
+@pytest.mark.parametrize("routes, status, detail", [
+    ({("GET", "/rest/api/3/myself"): ANONYMOUS}, "failed", "treats the token as anonymous"),
+    ({("GET", "/rest/api/3/myself"): {"accountId": "a"}, ("POST", "/rest/api/3/search/approximate-count"): {"count": 0}},
+     "failed", "0 issues visible: anonymous token or no browse permission"),
+    ({("GET", "/rest/api/3/myself"): SCOPE, ("POST", "/rest/api/3/search/approximate-count"): {"count": 12}},
+     "ok", "about 12 issues in the project scope; identity not checked: the token lacks read:jira-user"),
+    ({("GET", "/rest/api/3/myself"): {"accountId": "a"}, ("POST", "/rest/api/3/search/approximate-count"): {"count": 7}},
+     "ok", "count call answered: about 7 issues in the project scope; account authenticated"),
+])
+def test_preflight_jira_checks_the_identity_before_the_count(monkeypatch, profile_data, routes, status, detail):
+    from scripts import preflight
+    client = client_with(routes)
+    monkeypatch.setattr(jira_api, "from_profile", lambda data: client)
+    result = preflight.check_jira(profile_data)
+    assert result[0] == status and detail in result[1] and "project visible" not in result[1]
+    if status == "failed":
+        assert len(result) == 3 and ("myself" in result[2] or "browse" in result[2].lower())
+    called = [c[1] for c in client.transport.calls]
+    assert called[0] == "/rest/api/3/myself"  # identity first
+    assert ("/rest/api/3/search/approximate-count" in called) is (detail != "treats the token as anonymous")
+
+
+def test_preflight_records_the_unblock_a_check_names(deployed):
+    from scripts import preflight
+    checks = {"jira": (lambda d: ("failed", "anonymous", "re-add the token"), "core")}
+    entry = preflight.run(deployed, only=["jira"], checks=checks)["services"]["jira"]
+    assert entry["status"] == "failed" and entry["unblock"] == "re-add the token"
+    checks = {"jira": (lambda d: ("ok", "fine"), "core")}
+    assert preflight.run(deployed, only=["jira"], checks=checks)["services"]["jira"]["unblock"] == preflight.UNBLOCK["jira"]
+
+
+def test_full_sync_that_sees_no_issue_warns(tmp_path, template, profile_data, monkeypatch, capsys):
+    db = tmp_path / "qa.sqlite"
+    empty = jira_sync.sync(template, profile_data, client=sync_client([]), db=db)
+    assert empty["mode"] == "full" and "0 issues" in empty["warning"] and "anonymous token" in empty["warning"]
+    recent = "2026-11-25T10:00:00.000+0100"
+    first = jira_sync.sync(template, profile_data, client=sync_client([issue("QAT-1", recent)]), db=db, full=True)
+    assert first["inserted"] == 1 and "warning" not in first
+    assert "warning" not in jira_sync.sync(template, profile_data, client=sync_client([]), db=db)  # incremental: quiet is fine
+    monkeypatch.setattr(jira_sync, "sync", lambda root, full=False: {"mode": "full", "warning": "a full sync saw 0 issues"})
+    assert jira_sync.main(["--full"]) == 0 and "Warning: a full sync saw 0 issues" in capsys.readouterr().err
+    import qa
+    monkeypatch.setattr(qa, "ROOT", template)
+    assert qa.main(["sync", "--full"]) == 0 and "Warning: a full sync saw 0 issues" in capsys.readouterr().err
+
+
 def test_sync_stores_project_versions_for_escaped_defects(tmp_path, template, profile_data):
     db = tmp_path / "qa.sqlite"
     client = sync_client([issue("QAT-1", "2026-11-25T10:00:00.000+0100", created="2026-11-22T10:00:00.000+0100")])

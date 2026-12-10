@@ -21,6 +21,13 @@ from scripts.common import HarnessError, direct_opener
 GATEWAY = "https://api.atlassian.com/ex/jira/{cloud_id}"
 READ_POSTS = {"/rest/api/3/search/jql", "/rest/api/3/search/approximate-count", "/rest/api/3/changelog/bulkfetch"}
 USER_AGENT = "qa-harness/jira-read"
+# Identity (0.7.5). Jira Cloud answers a search without valid credentials as the anonymous user: 200 with the issues
+# anonymous may browse, usually none. A deployment's token with a hidden trailing byte got 200 and 0 issues from the
+# count and the search, and only GET /myself showed it: 401 "Client must be authenticated to access this resource."
+# The API gateway refuses a scoped token that lacks an endpoint's scope with 401 "Unauthorized; scope does not match":
+# that token is known to the gateway, so a missing read:jira-user is not the anonymous case.
+MYSELF = "/rest/api/3/myself"
+SCOPE_MISSING = "scope does not match"
 
 
 class Response:
@@ -66,7 +73,8 @@ class JiraClient:
     def base(self) -> str:
         return f"https://{self.site}" if self.use_site else GATEWAY.format(cloud_id=self.cloud_id)
 
-    def call(self, method: str, path: str, params: dict | None = None, body: dict | None = None, raw: bool = False):
+    def _send(self, method: str, path: str, params: dict | None = None, body: dict | None = None) -> Response:
+        """One read on the current base URL, retried on 429 and 5xx."""
         if method not in {"GET", "POST"} or (method == "POST" and path not in READ_POSTS):
             raise HarnessError(f"{method} {path} is not a read call; harness scripts never write to Jira (rule 6)")
         url = self.base + path + ("?" + urllib.parse.urlencode(params, doseq=True) if params else "")
@@ -86,6 +94,10 @@ class JiraClient:
                 self.sleep(min(wait, 30))
                 continue
             break
+        return response
+
+    def call(self, method: str, path: str, params: dict | None = None, body: dict | None = None, raw: bool = False):
+        response = self._send(method, path, params, body)
         if response.status == 401 and not self.use_site:
             self.use_site = True  # a scoped token needs the gateway, a classic token the site URL
             try:
@@ -105,6 +117,27 @@ class JiraClient:
                 pass
             raise HarnessError(f"Jira {method} {path} failed with HTTP {response.status}{': ' + detail if detail else ''}")
         return response if raw else response.json()
+
+    def identity(self) -> str:
+        """Whom Jira takes the token for: GET /myself on the API gateway, then on the site URL (as `call` does).
+        'user': an account answered. 'scope_missing': the gateway refused a scoped token for a missing scope (401
+        "scope does not match") or Jira answered 403; the token is known, only read:jira-user is missing. 'anonymous':
+        401 with any other answer on both URLs, so searches see what anonymous sees. No account data is kept."""
+        answers = [self._send("GET", MYSELF)]
+        if answers[0].status == 401 and not self.use_site:
+            self.use_site = True
+            answers.append(self._send("GET", MYSELF))
+            if answers[-1].status != 200:
+                self.use_site = False
+        last = answers[-1]
+        if last.status == 200:
+            return "user"
+        if any(a.status == 403 or (a.status == 401 and SCOPE_MISSING in a.body.decode("utf-8", "replace").lower())
+               for a in answers):
+            return "scope_missing"
+        if last.status == 401:
+            return "anonymous"
+        raise HarnessError(f"Jira GET {MYSELF} failed with HTTP {last.status}")
 
     # --- endpoints ---------------------------------------------------------------------------------
 
