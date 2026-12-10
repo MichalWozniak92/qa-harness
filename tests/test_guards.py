@@ -256,6 +256,39 @@ def test_confluence_search_is_not_limited_but_confluence_writes_stay_rule_6(depl
         assert denied(call(deployed, tool, {"cloudId": "c-1"}, agent_id="a", agent_type="reporter"), "Only the superagent")
 
 
+EXECUTE_WRITE = {"name": "addCommentToJiraIssue", "cloudId": "c-1", "inputs": {"issueIdOrKey": "QAT-1", "body": "x"}}
+EXECUTE_DESTRUCTIVE = {"name": "deleteJiraIssue", "cloudId": "c-1", "inputs": {"issueIdOrKey": "QAT-1"}}
+
+
+def _publish(root, mode):
+    project = json.loads((root / "config/project.json").read_text())
+    project["tracker"]["jira_comment_publish"] = mode
+    (root / "config/project.json").write_text(json.dumps(project))
+
+
+@pytest.mark.parametrize("server", ["claude_ai_Atlassian_MCP", "atlassian"])
+def test_atlassian_execute_write_follows_the_jira_write_rule(deployed, server):
+    """The Atlassian MCP runs discovered operations through executeWrite (creates, updates) and executeDestructive
+    (deletes, irreversible changes); neither name starts with a write verb, so both passed the rule 6 check (0.7.5)."""
+    write = f"mcp__{server}__executeWrite"
+    assert denied(call(deployed, write, EXECUTE_WRITE, agent_id="a", agent_type="reporter"), "Only the superagent")
+    assert denied(call(deployed, write, EXECUTE_WRITE, env={"QA_ROLE": "exec-ios"}), "Only the superagent")
+    assert denied(call(deployed, write, EXECUTE_WRITE), "draft")
+    _publish(deployed, "after_consent")
+    decision = call(deployed, write, EXECUTE_WRITE)
+    assert decision.kind == "ask" and "addCommentToJiraIssue" in decision.reason
+    assert denied(call(deployed, f"mcp__{server}__EXECUTEWRITE", EXECUTE_WRITE, agent_id="a", agent_type="planner"))
+
+
+@pytest.mark.parametrize("mode", ["draft", "after_consent"])
+def test_atlassian_execute_destructive_is_always_denied(deployed, mode):
+    _publish(deployed, mode)
+    tool = "mcp__claude_ai_Atlassian_MCP__executeDestructive"
+    assert denied(call(deployed, tool, EXECUTE_DESTRUCTIVE), "never deletes")
+    assert denied(call(deployed, tool, EXECUTE_DESTRUCTIVE, agent_id="a", agent_type="reporter"), "never deletes")
+    assert denied(call(deployed, "mcp__atlassian__executedestructive", {"name": "deletePage"}), "never deletes")
+
+
 def test_execute_read_is_not_checked_by_the_search_limit(deployed):
     """Open question for the tester (0.7.5): executeRead runs any discovered read operation, a Jira search included, and
     its name has no "search", so the rule 52 check does not see it. This test records today's behaviour."""

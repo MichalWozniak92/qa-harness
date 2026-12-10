@@ -5,6 +5,7 @@
     "description": "Tools no role except the superagent may hold. Subagent definitions list whole tools in disallowedTools (a Bash(...) pattern there removes the whole Bash tool, build step 2 check S12); command-level bans (security, check-tests push) are permissions.deny rules in settings and the guard hook, which also apply inside subagents.",
     "tool_patterns": [
       "mcp__.*atlassian.*__(create|add|edit|update|transition|delete|assign|link|upload|move|set).*",
+      "mcp__.*atlassian.*__execute(write|destructive).*",
       "mcp__.*testomat.*__(create|add|edit|update|delete|import|push|set|run).*"
     ],
     "disallowed_tools": [

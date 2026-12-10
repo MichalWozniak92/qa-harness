@@ -45,6 +45,10 @@ KEYCHAIN = re.compile(r"\bsecurity\s+(find-generic-password|find-internet-passwo
 BUILTIN_AGENTS = {"general-purpose", "Explore", "Plan", "claude", "statusline-setup", "web-fetch", "claude-code-guide"}
 WRITE_VERB = r"(create|add|edit|update|transition|delete|assign|link|upload|move|set|import|push|run)"
 ATLASSIAN_WRITE = re.compile(rf"^mcp__.*atlassian.*__{WRITE_VERB}", re.I)
+# The Atlassian MCP runs discovered operations through executeWrite (creates, updates) and executeDestructive (deletes,
+# irreversible changes); neither name starts with a write verb, so both passed the rule 6 check (0.7.5).
+ATLASSIAN_EXECUTE_WRITE = re.compile(r"^mcp__.*atlassian.*__executeWrite", re.IGNORECASE)
+ATLASSIAN_DESTRUCTIVE = re.compile(r"^mcp__.*atlassian.*__executeDestructive", re.IGNORECASE)
 TESTOMAT_WRITE = re.compile(rf"^mcp__.*testomat.*__{WRITE_VERB}", re.I)
 ATLASSIAN_SEARCH = re.compile(r"^mcp__.*atlassian.*__.*search", re.I)
 # Rule 52 limits Jira searches only: searchConfluence has no `fields` parameter, so the check denied every Confluence search
@@ -415,12 +419,17 @@ def check_mcp(tool: str, tool_input: dict, root: Path, role: str) -> Decision | 
                     "domain and restores them at cleanup (rule 14, gate 12). Proxyman MCP stays for reading flows.")
     if TESTOMAT_WRITE.match(tool):
         return deny("testomat.io writes go through check-tests after the tester accepts the change list (rule 6, gate 20).")
-    if ATLASSIAN_WRITE.match(tool):
+    if ATLASSIAN_DESTRUCTIVE.match(tool):
+        return deny("The harness never deletes or irreversibly changes Jira or Confluence content (rule 6); the tester does "
+                    "it in Jira or Confluence when it is needed.")
+    execute = ATLASSIAN_EXECUTE_WRITE.match(tool)
+    if ATLASSIAN_WRITE.match(tool) or execute:
         if role != "superagent":
             return deny("Only the superagent may write to Jira, after consent (rule 6).")
         if _profile(root).get("tracker", {}).get("jira_comment_publish", "draft") == "draft":
             return deny("jira_comment_publish is 'draft': prepare the comment locally; the tester copies it (rule 6, gate 16).")
-        return Decision("ask", "Jira write: confirm this exact action (rule 6, gate 16).")
+        what = f" ({tool_input.get('name') or 'unnamed operation'} through executeWrite)" if execute else ""
+        return Decision("ask", f"Jira write{what}: confirm this exact action (rule 6, gate 16).")
     if ATLASSIAN_SEARCH.match(tool) and not _confluence_tool(tool):
         limit = _profile(root).get("tracker", {}).get("mcp_search_max_results", 50)
         fields = tool_input.get("fields")

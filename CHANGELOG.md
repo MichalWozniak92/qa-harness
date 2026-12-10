@@ -12,6 +12,11 @@ needs the tester's consent (`--allow-major`).
   cross-product `search` keep the field list and `tracker.mcp_search_max_results`. Confluence writes stay Atlassian
   writes under rule 6. Found open: `executeRead` runs any discovered read, a Jira search included, without the rule 52
   check (a guard test records it; the tester decides).
+- Atlassian execute-family writes follow rule 6: the Atlassian MCP runs discovered operations through `executeWrite`
+  (creates, updates) and `executeDestructive` (deletes, irreversible changes), and neither name starts with a write
+  verb, so both passed the guard (confirmed by guard tests before the fix). `executeWrite` now gets the Jira write
+  decisions (denied for roles, denied while `jira_comment_publish` is `draft`, an ask naming the operation otherwise);
+  `executeDestructive` is always denied. Both are reserved for the superagent in `config/roles.json`.
 
 ## 0.7.4 (2026-12-08, fixes from the first deployment's real tickets before build step 8)
 

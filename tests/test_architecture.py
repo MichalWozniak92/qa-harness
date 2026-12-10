@@ -94,6 +94,8 @@ def test_definition_checker_catches_violations():
     assert any("differs from the role table" in e for e in errors) and any("reserved for the superagent" in e for e in errors)
     assert any("nesting" in e for e in errors) and "missing section Goal" in errors
     assert "missing permissionMode" in definition_errors(good.replace("permissionMode: dontAsk\n", ""), "planner")
+    execute = good.replace("tools: Read", "tools: mcp__claude_ai_Atlassian_MCP__executeWrite, Read")
+    assert any("reserved for the superagent" in e for e in definition_errors(execute, "planner"))  # rule 6, 0.7.5
     pattern = good.replace("disallowedTools: Agent", "disallowedTools: Agent, Bash(security:*)")
     assert any("removes the whole Bash tool" in e for e in definition_errors(pattern, "planner"))
 
