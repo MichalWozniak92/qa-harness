@@ -2,7 +2,8 @@
 
 Jira: the token's identity (`GET /myself`: an anonymous answer fails), then the approximate count of the project scope
 (no issue content; 0 visible issues fail, 0.7.5). testomat.io: `system_ping` and `project_info`
-(the token must belong to the project ID) through the read-only MCP server. Postman: `GET /me`. Proxyman:
+(the token must belong to the project ID) through the read-only MCP server. Postman: `GET /me`. Codemagic: one
+builds read per Codemagic provenance source (0.7.5). Proxyman:
 `get_proxy_status` through its bundled MCP server. Miro and Lucid use OAuth that only an interactive session
 can complete, so the superagent records their one read itself (`--record miro=ok`). Optionally the incremental
 Jira sync runs first (gate 1 requires it at run start). Failures are recorded as limitations, never hidden; no
@@ -63,6 +64,17 @@ def check_postman(data: dict) -> tuple[str, str]:
     return "ok", "API key accepted"
 
 
+def check_codemagic(data: dict) -> tuple | None:
+    """One small builds read per Codemagic provenance source (0.7.5); nothing to check without such a source."""
+    from scripts import provenance
+    sources = [s for s in data.get("provenance_sources", []) if s.get("type") == "codemagic"]
+    if not sources:
+        return None
+    for source in sources:
+        provenance.codemagic_builds(data, source, pages=1, page_size=1)
+    return "ok", f"builds listed for {len(sources)} Codemagic source(s)"
+
+
 def check_proxyman(data: dict) -> tuple[str, str]:
     from scripts.mcp_stdio import StdioClient
     if not Path(PROXYMAN_MCP).exists():
@@ -74,13 +86,16 @@ def check_proxyman(data: dict) -> tuple[str, str]:
 
 
 CHECKS = {"jira": (check_jira, "core"), "testomat": (check_testomat, "core"), "postman": (check_postman, "postman"),
-          "proxyman": (check_proxyman, "proxy")}
+          "proxyman": (check_proxyman, "proxy"), "codemagic": (check_codemagic, "core")}
 OAUTH = {"miro": "miro", "lucid": "lucid"}
 UNBLOCK = {
     "jira": "a scoped read token in qa-harness.<slug>.jira for the project's site (API gateway), or the Atlassian MCP fallback",
     "testomat": "the project API key (tstmt_) in qa-harness.<slug>.testomat with the project ID as account",
     "postman": "a Postman API key in qa-harness.<slug>.postman",
     "proxyman": "Proxyman running with MCP enabled and a licence that unlocks MCP",
+    "codemagic": ("the personal API token of a member of the app's team (Codemagic: Teams > Personal Account > "
+                  "Integrations > Codemagic API) in qa-harness.<slug>.codemagic, and team_id and the app ID in the "
+                  "provenance source; plan B: the tester states the build or commit"),
     "miro": "one board read through the Miro MCP after the OAuth login in an interactive session",
     "lucid": "one document read through the Lucid MCP after the OAuth login in an interactive session",
 }
@@ -99,7 +114,10 @@ def run(root: Path = ROOT, only: list[str] | None = None, record: dict | None = 
             continue
         unblock = UNBLOCK.get(name, "")
         try:
-            status, detail, *hint = check(data)  # a check may name its own unblock as a third item (0.7.5)
+            result = check(data)
+            if result is None:  # nothing to check in this project (a Codemagic check without a Codemagic source)
+                continue
+            status, detail, *hint = result  # a check may name its own unblock as a third item (0.7.5)
             unblock = hint[0] if hint else unblock
         except HarnessError as exc:
             status, detail = "failed", str(exc).splitlines()[0][:200]

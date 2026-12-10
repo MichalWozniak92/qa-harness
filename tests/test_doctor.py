@@ -151,6 +151,11 @@ def test_mobile_proxy_and_credentials(deployed, tmp_path):
     present = lambda args, **k: SimpleNamespace(returncode=0 if "qa-harness.fixture-shop.api" in args else 44, stdout="", stderr="")
     found = statuses(doctor.check_credentials(data, present))
     assert found["keychain qa-harness.fixture-shop.api"] == "OK" and found["keychain qa-harness.fixture-shop.github"] == "FAIL"
+    data["provenance_sources"] = [{"type": "codemagic", "id": "app-1", "team_id": "team-1"}]  # default entry (0.7.5)
+    assert statuses(doctor.check_credentials(data, present))["keychain qa-harness.fixture-shop.codemagic"] == "FAIL"
+    data["provenance_sources"] = [{"type": "codemagic", "id": "app-1", "team_id": "team-1", "keychain_service": "cm-ci"}]
+    assert list(statuses(doctor.check_credentials(data, present))) == ["keychain qa-harness.fixture-shop.api",
+                                                                      "keychain qa-harness.fixture-shop.cm-ci"]
 
 
 def test_claude_code_auto_updates_are_off_in_the_harness_and_reported_at_user_level(deployed, tmp_path):

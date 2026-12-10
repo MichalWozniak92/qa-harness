@@ -404,8 +404,10 @@ def check_finished_runs(root: Path, data: dict) -> list:
 
 
 def check_credentials(data: dict, runner=subprocess.run) -> list:
+    sources = data.get("provenance_sources", [])
     suffixes = sorted({s for c in data.get("test_commands", []) for s in c.get("secrets", {}).values()}
-                      | {p["keychain_service"] for p in data.get("provenance_sources", []) if p.get("keychain_service")})
+                      | {p["keychain_service"] for p in sources if p.get("keychain_service")}
+                      | {"codemagic" for p in sources if p.get("type") == "codemagic" and not p.get("keychain_service")})
     results = []
     for suffix in suffixes:
         present = keychain.entry_exists(data, suffix, runner)

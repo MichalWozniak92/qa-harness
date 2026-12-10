@@ -32,6 +32,18 @@ needs the tester's consent (`--allow-major`).
   characters around the secret and, when it had to, returns the clean value and warns once per entry on stderr with
   the service name (never the value) and the command that stores it cleanly. `ADD_HINT` and README Installation step 5
   pipe the clipboard through `LC_ALL=C tr -d '[:cntrl:]'`.
+- Codemagic provenance: a `codemagic` source in `provenance_sources` is checked instead of "not checked by this build
+  of the harness". `provenance.py` lists the app's builds through the Codemagic REST API v3 (`GET
+  https://codemagic.io/api/v3/teams/{team_id}/builds` with `app_id`, optional `workflow_id`, `page_size` 100, the
+  answer's `cursor` for at most 3 pages; header `x-auth-token`; fields from the API's OpenAPI schema), matches the
+  installed build number minus the optional `build_number_offset` to a build's `index` (Codemagic's `BUILD_NUMBER`)
+  and returns its `commit.hash`; several commits go to the provenance role request as for GitHub Actions, a 401 or
+  another error becomes a note. Codemagic builds carry no app version, so only the build number is matched. The list
+  endpoint is per team, so the source needs `team_id` besides the app ID (`id`). The token comes from
+  `qa-harness.<slug>.codemagic` (or the source's `keychain_service`) through `keychain.py`; `preflight` reads one
+  build per Codemagic source and `doctor` lists the entry. `config/project.schema.json` gains the optional
+  `team_id`, `workflow_id` and `build_number_offset`. No sandbox allowlist entry: `python3 qa.py` runs outside the
+  sandbox, as for Jira and Postman.
 
 ## 0.7.4 (2026-12-08, fixes from the first deployment's real tickets before build step 8)
 

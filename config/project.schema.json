@@ -809,6 +809,20 @@
           "keychain_service": {
             "type": "string",
             "pattern": "^$|^[a-z0-9][a-z0-9-]*$"
+          },
+          "team_id": {
+            "description": "codemagic: the team whose builds are listed (GET /api/v3/teams/{team_id}/builds); id is the Codemagic app ID (0.7.5).",
+            "type": "string",
+            "minLength": 1
+          },
+          "workflow_id": {
+            "description": "codemagic: the workflow's ID (Workflow Editor) or its key in codemagic.yaml; builds of other workflows are ignored. Without it several workflows can share a build index.",
+            "type": "string",
+            "minLength": 1
+          },
+          "build_number_offset": {
+            "description": "codemagic: N when codemagic.yaml builds with --build-number=$(($BUILD_NUMBER + N)); the installed build number minus N is the Codemagic build index (default 0).",
+            "type": "integer"
           }
         }
       }

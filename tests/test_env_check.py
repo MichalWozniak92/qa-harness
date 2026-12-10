@@ -201,6 +201,95 @@ def test_provenance_ambiguous_unverified_and_stated(exec_run, deployed):
     assert "gh api failed" in provenance.resolve(exec_run, "android", deployed, runner=gh_down)["note"]
 
 
+# --- Codemagic (0.7.5): the REST API v3 shapes from its OpenAPI schema, through a fake transport -----------------------
+
+def cm_build(index, commit, workflow="android-release", status="finished", app="app-1"):
+    return {"id": f"b-{index}-{workflow}", "app_id": app, "index": index, "status": status, "created_at": "2026-12-09T10:00:00Z",
+            "workflow": {"id": workflow, "name": workflow.title(), "source": "file"},
+            "commit": {"hash": commit, "message": "x", "author_name": None, "author_email": None, "avatar_url": None, "url": None}}
+
+
+class FakeCodemagic:
+    def __init__(self, pages=None, status=200):
+        self.pages, self.status, self.calls = pages or [], status, []
+
+    def __call__(self, method, url, headers, timeout):
+        assert method == "GET" and headers["x-auth-token"] == "cm-token"  # the keychain value, cleaned
+        self.calls.append(url)
+        if self.status != 200:
+            return self.status, {"detail": "Authentication is missing or invalid", "errors": [], "status_code": self.status}
+        page = self.pages[len(self.calls) - 1] if len(self.calls) <= len(self.pages) else []
+        cursor = f"c{len(self.calls)}" if len(self.calls) < len(self.pages) else None
+        return 200, {"cursor": cursor, "data": page, "page_size": 100}
+
+
+def with_keychain(device):
+    def runner(argv, **kw):
+        if argv[0] == "/usr/bin/security":
+            return __import__("subprocess").CompletedProcess(argv, 0, "cm-token\r\n", "")
+        return device(argv, **kw)
+    return runner
+
+
+CM = {"type": "codemagic", "id": "app-1", "team_id": "team-1", "platforms": ["android"]}
+
+
+def test_codemagic_exact_match_reads_builds_of_the_app(exec_run, deployed):
+    _reserved(exec_run, deployed)  # version 1.0.1, build 22
+    set_profile(deployed, provenance_sources=[dict(CM, workflow_id="android-release")])
+    api = FakeCodemagic([[cm_build(23, "c23"), cm_build(22, "abc123"), cm_build(22, "zzz", workflow="ios-release")],
+                         [cm_build(21, "c21")]])
+    entry = provenance.resolve(exec_run, "android", deployed, runner=with_keychain(FakeDevice()), transport=api)
+    assert entry["status"] == "verified" and entry["commit"] == "abc123" and entry["commit_source"] == "codemagic"
+    assert entry["candidates"][0]["build_id"] == "b-22-android-release" and entry["label"] == "1.0.1 (22)"
+    assert api.calls[0].startswith("https://codemagic.io/api/v3/teams/team-1/builds?")
+    assert "app_id=app-1" in api.calls[0] and "workflow_id=android-release" in api.calls[0] and "page_size=100" in api.calls[0]
+    assert "cursor=c1" in api.calls[1] and len(api.calls) == 2  # the answer's cursor pages until it is null
+
+
+def test_codemagic_match_with_a_build_number_offset(exec_run, deployed):
+    _reserved(exec_run, deployed)  # codemagic.yaml: --build-number=$(($BUILD_NUMBER + 10)), so build 22 is index 12
+    set_profile(deployed, provenance_sources=[dict(CM, build_number_offset=10)])
+    api = FakeCodemagic([[cm_build(22, "wrong"), cm_build(12, "off123")]])
+    entry = provenance.resolve(exec_run, "android", deployed, runner=with_keychain(FakeDevice()), transport=api)
+    assert entry["status"] == "verified" and entry["commit"] == "off123" and entry["candidates"][0]["run_number"] == 12
+    assert provenance.match_codemagic([cm_build(12, "x")], "not-a-number", "app-1", 10) == []
+    assert provenance.match_codemagic([cm_build(12, "x", app="other")], "22", "app-1", 10) == []
+
+
+def test_codemagic_no_match_ambiguous_match_and_401(exec_run, deployed):
+    _reserved(exec_run, deployed)
+    set_profile(deployed, provenance_sources=[CM])
+    none = provenance.resolve(exec_run, "android", deployed, runner=with_keychain(FakeDevice()),
+                              transport=FakeCodemagic([[cm_build(30, "c30")]]))
+    assert none["status"] == "unverified" and none["candidates"] == [] and not (exec_run / "requests/provenance-android.json").exists()
+    two = FakeCodemagic([[cm_build(22, "aaa111"), cm_build(22, "bbb222", workflow="android-qa")]])  # no workflow_id
+    entry = provenance.resolve(exec_run, "android", deployed, runner=with_keychain(FakeDevice()), transport=two)
+    assert entry["status"] == "ambiguous" and {c["commit"] for c in entry["candidates"]} == {"aaa111", "bbb222"}
+    request = json.loads((exec_run / "requests/provenance-android.json").read_text())
+    assert request["role"] == "provenance" and request["status"] == "open"
+    denied = provenance.resolve(exec_run, "android", deployed, runner=with_keychain(FakeDevice()), transport=FakeCodemagic(status=401))
+    assert denied["status"] == "unverified" and "Codemagic answered 401" in denied["note"] and "cm-token" not in denied["note"]
+    set_profile(deployed, provenance_sources=[{"type": "codemagic", "id": "app-1"}])
+    assert "team_id is missing" in provenance.resolve(exec_run, "android", deployed, runner=with_keychain(FakeDevice()),
+                                                      transport=FakeCodemagic())["note"]
+    with pytest.raises(HarnessError, match="HTTP 403: Authentication"):
+        provenance.codemagic_builds({"project_slug": "fixture-shop"}, CM, with_keychain(FakeDevice()), FakeCodemagic(status=403))
+
+
+def test_preflight_reads_codemagic_only_with_a_codemagic_source(deployed, monkeypatch):
+    from scripts import preflight
+    assert preflight.check_codemagic({"provenance_sources": [{"type": "github_actions", "id": "org/app"}]}) is None
+    seen = []
+    monkeypatch.setattr(provenance, "codemagic_builds", lambda data, source, **kw: seen.append((source["id"], kw)) or [])
+    status, detail = preflight.check_codemagic({"provenance_sources": [CM]})
+    assert status == "ok" and "1 Codemagic source" in detail and seen == [("app-1", {"pages": 1, "page_size": 1})]
+    checks = {"codemagic": preflight.CHECKS["codemagic"]}
+    assert "codemagic" not in preflight.run(deployed, checks=checks)["services"]  # no Codemagic source in this project
+    set_profile(deployed, provenance_sources=[CM])
+    assert preflight.run(deployed, checks=checks)["services"]["codemagic"]["status"] == "ok"
+
+
 def test_provenance_needs_a_reserved_device(exec_run, deployed):
     with pytest.raises(HarnessError, match="No device is reserved"):
         provenance.resolve(exec_run, "android", deployed)
