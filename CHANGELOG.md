@@ -44,6 +44,14 @@ needs the tester's consent (`--allow-major`).
   `web.environment` apply it. The API client now also gets the profile's markers (`QA_API_PRODUCTION_MARKERS`, on top
   of its built-in `prod`, `production`, `live`); before, it saw the built-in ones only. Schema description and pattern,
   rule 8, README configuration table, the `/qa-init` interview and the generated project profile updated.
+- Guard false positive (optional request): a `python3 -I - <<'EOF'` heredoc that only wrote Markdown digests was refused
+  with "Jira, testomat.io and Postman are reached only through harness wrappers": code read from stdin counted as a
+  network call by itself, and the digests' atlassian.net links matched the host list (the word "Jira" alone never did).
+  A call now needs a service CLI in a command position (`jira`, `acli`, `postman`, `newman`, `testomatio`,
+  `@testomatio/reporter`, also through `npx`), or a service host together with a network client in the shell text or a
+  network or process API in interpreter code; heredoc bodies are split from the shell text (data, shell or code by the
+  command that reads them). The earlier denials (curl, wget, `python3 -c` and stdin code with `urllib`) stay;
+  regression tests cover the heredoc, a here-string, a commit message and the CLIs.
 
 ## 0.7.5 (2026-12-10, fixes from the first discovery in a deployment)
 

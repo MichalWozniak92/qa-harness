@@ -29,8 +29,26 @@ EXTERNAL_HOSTS = re.compile(r"(atlassian\.net|api\.atlassian\.com|testomat\.io|g
 # A host named in plain text (a ticket link written into a file) is not a call; a network client or inline interpreter
 # code is. Step 2: a heredoc with the ticket link was blocked and the role worked around the hook. The sandbox has no
 # route to these hosts either; only the harness wrappers (python3 qa.py) run outside it.
-NETWORK_CALL = re.compile(r"(^|[\s;&|(`$])(curl|wget|httpie|xh|nc|ncat|socat|telnet|openssl|aria2c|lynx|w3m)\b"
-                          r"|\b(python3?|node|ruby|perl|php|deno|bun)\s+(-c|-e|-)(\s|$)", re.I)
+# 0.7.6: interpreter code read from stdin counted as a call by itself, so a `python3 - <<'EOF'` heredoc that only wrote
+# Markdown digests with their atlassian.net links was refused. A call now needs a network client in the shell text
+# (heredoc bodies that are data excluded), interpreter code that uses a network API, or a service's own CLI.
+NETWORK_CLIENT = re.compile(r"(^|[\s;&|(`$])(curl|wget|httpie|xh|nc|ncat|socat|telnet|openssl|aria2c|lynx|w3m)\b",
+                            re.IGNORECASE)
+# Network or process APIs in code, as calls or imports: the words alone ("requests", "system", "WebSocket") are common
+# in the requirement documents a heredoc may write.
+NETWORK_API = re.compile(r"\burllib\b|\burlopen\b|\bhttp\.client\b|\bhttplib2?\b|\b(import|from)\s+(requests|httpx|aiohttp|"
+                         r"socket|websockets?|urllib3|pycurl)\b|\b(requests|httpx|socket|websockets?|urllib3)\.\w+\s*\(|"
+                         r"\bfetch\s*\(|\bXMLHttpRequest\b|\bnew\s+WebSocket\s*\(|\baxios(\.\w+)?\s*\(|['\"](axios|undici|"
+                         r"node-fetch|https?|net)['\"]|Net::HTTP|open-uri|\bLWP::|HTTP::Tiny|\bcurl_\w+\s*\(|"
+                         r"\bfile_get_contents\s*\(|\bsubprocess\b|\bos\.(system|popen|exec\w*|spawn\w*)\s*\(|"
+                         r"\bchild_process\b|\b(execSync|spawnSync|spawn|system|exec|popen|eval)\s*\(|\bdo\s+shell\s+script\b")
+# Jira, testomat.io and Postman CLIs in a command position: they reach the service without naming its host.
+SERVICE_CLI = re.compile(r"(^|[;&|(`\n]|\$\()\s*(\w+=\S*\s+)*((sudo|env|exec|command|time|nohup|xargs)\s+)*"
+                         r"((npx|bunx)\s+(-y\s+|--yes\s+)?|(pnpm|yarn)\s+dlx\s+)?"
+                         r"(jira|acli|postman|newman|testomatio|@testomatio/reporter(@\S*)?)(\s|$)")
+HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+SHELL_FEED = re.compile(r"(^|[\s;&|(`])((ba|z|da|k|fi)?sh|source)(\s|$)")
+CODE_FEED = re.compile(r"\b(python3?|node|ruby|perl|php|deno|bun|osascript)\b")
 NO_WORKAROUND = (" Do not reach the same result another way (a script, another tool or a copy of the data); report the "
                  "block and its reason in your result so the tester decides.")
 SHELL_META = re.compile(r"[;&|`$<>(){}\n]")
@@ -391,7 +409,7 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
             reason = is_sensitive(rel(root, match.group(0), None), match.group(0))
             if reason:
                 return deny(reason + " Use the harness script for it.")
-        if EXTERNAL_HOSTS.search(command) and NETWORK_CALL.search(command):
+        if reaches_services(command):
             return deny("Jira, testomat.io and Postman are reached only through harness wrappers (brief section 4).")
         if writes_state_file(command):
             return deny("State files change only through python3 qa.py state, app knowledge through python3 qa.py "
@@ -420,6 +438,43 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
         if is_production(match.group(1).strip("'\""), _profile(root)):
             return deny("Production is never a QA target (rule 8).")
     return None
+
+
+def split_heredocs(command: str) -> tuple[str, list[tuple[str, str]]]:
+    """The shell text of a command without its heredoc bodies, and each body with the line whose command reads it."""
+    lines = command.split("\n")
+    shell, bodies, i = [], [], 0
+    while i < len(lines):
+        line = lines[i]
+        shell.append(line)
+        i += 1
+        for match in HEREDOC.finditer(line):  # bodies follow the line in the order of their operators
+            strip, delimiter, body = match.group(1) == "-", match.group(3), []
+            while i < len(lines) and (lines[i].lstrip("\t") if strip else lines[i]) != delimiter:
+                body.append(lines[i])
+                i += 1
+            i += 1  # the delimiter line
+            bodies.append((line, "\n".join(body)))
+    return "\n".join(shell), bodies
+
+
+def reaches_services(command: str) -> bool:
+    """Whether a shell command can reach Jira, testomat.io or Postman outside the harness wrappers: a service's own CLI,
+    or a host of theirs together with a network client in the shell text or a network API in interpreter code. A heredoc
+    that a shell runs is shell text, one an interpreter runs is code, any other (cat > notes.md) is data (0.7.6)."""
+    shell, bodies = split_heredocs(command)
+    shell_text = "\n".join([shell] + [body for line, body in bodies if SHELL_FEED.search(line)])
+    if SERVICE_CLI.search(shell_text):
+        return True
+    if not EXTERNAL_HOSTS.search(command):
+        return False
+    if NETWORK_CLIENT.search(shell_text):
+        return True
+    # a body is code when an interpreter runs anywhere in the command (python3 - <<EOF, or cat > x.py <<EOF && python3 x.py)
+    runs_code = CODE_FEED.search(shell_text)
+    code = [body for line, body in bodies if runs_code and not SHELL_FEED.search(line)]
+    inline = INLINE_CODE.search(shell_text) or re.search(r"\bosascript\s+-e\b", shell_text)
+    return bool(NETWORK_API.search("\n".join(code + ([shell_text] if inline else []))))
 
 
 def check_type_secret(command: str, role: str) -> Decision | None:

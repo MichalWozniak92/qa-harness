@@ -190,6 +190,46 @@ def test_a_jira_link_as_plain_text_is_not_a_call_and_blocks_say_not_to_work_arou
     assert denied(blocked, "Do not reach the same result another way")
 
 
+MARKDOWN_HEREDOC = """python3 {flags}- <<'EOF'
+from pathlib import Path
+pages = {{"Checkout": "https://example.atlassian.net/wiki/spaces/QA/pages/1", "Search": "https://example.atlassian.net/browse/QA-7"}}
+for title, link in pages.items():
+    Path(f"/tmp/digests/{{title}}.md").write_text(
+        f"# {{title}}\\n\\nSource: {{link}}\\n\\nJira tickets, feature requests, the system and WebSocket notes: see Jira.\\n")
+EOF"""
+
+
+@pytest.mark.parametrize("flags", ["", "-I "])
+def test_a_local_heredoc_that_mentions_jira_is_not_a_call(deployed, flags):
+    """0.7.6, the first discovery in a deployment: a `python3 -I - <<'EOF'` heredoc that only wrote Markdown digests with
+    their Jira and Confluence links was refused as a Jira call, because code read from stdin counted as a call by itself.
+    Only a network client, interpreter code that uses a network API or a service's CLI counts now."""
+    assert call(deployed, "Bash", {"command": MARKDOWN_HEREDOC.format(flags=flags)}) is None
+    for allowed in ("cat > /tmp/notes.md <<'EOF'\nTry curl https://example.atlassian.net/rest/api/3/myself in Jira\nEOF",
+                    "git commit -m 'docs: link the Jira board https://example.atlassian.net/browse/QA-7'",
+                    "npm view @testomatio/reporter version",  # the npm registry, not testomat.io
+                    "cat <<< 'see https://app.testomat.io/projects/x'"):
+        assert call(deployed, "Bash", {"command": allowed}) is None, allowed
+
+
+@pytest.mark.parametrize("command", [
+    "curl -s https://example.atlassian.net/rest/api/3/myself",
+    "python3 -I - <<'EOF'\nimport urllib.request\nurllib.request.urlopen('https://example.atlassian.net/rest/api/3/myself')\nEOF",
+    "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['curl', 'https://app.testomat.io/api/v2/x'])\nEOF",
+    "node -e \"fetch('https://api.getpostman.com/me')\"",
+    "cat <<'EOF' | python3 -\nimport requests\nrequests.get('https://example.atlassian.net/rest/api/3/search')\nEOF",
+    "cat > /tmp/x.py <<'EOF'\nimport urllib.request as u\nu.urlopen('https://api.getpostman.com/me')\nEOF\npython3 /tmp/x.py",
+    "bash <<'EOF'\ncurl -s https://example.atlassian.net/rest/api/3/myself\nEOF",
+    "jira issue list --project QA",
+    "acli jira workitem view QA-7",
+    "npx -y @testomatio/reporter run 'pytest'",
+    "postman collection run 123-abc",
+    "X=1 newman run collection.json",
+])
+def test_calls_that_can_reach_jira_testomat_or_postman_stay_denied(deployed, command):
+    assert denied(call(deployed, "Bash", {"command": command}), "only through harness wrappers")
+
+
 @pytest.mark.parametrize("command", [
     "python3 qa.py stats open_bugs_by_priority",
     "python3 qa.py state merge runs/task-QAT-1/r1 results/exec-ios.json",
