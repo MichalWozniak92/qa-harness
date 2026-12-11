@@ -765,7 +765,8 @@ def render_order(order: dict) -> str:
              *([f"- Simulator: {order['simulator']['name']} with the harness build {order['simulator']['build']}; agent-device "
                 f"session `{order['simulator']['agent_device_session']}`; evidence and conditions with `--target simulator`."]
                if order.get("simulator") else []),
-             *([f"- Test accounts: {', '.join(order['accounts'])} (identifier: python3 qa.py device account; "
+             *([f"- Test accounts: {', '.join(order['accounts'])} (identifier: python3 qa.py device account; a stored "
+                "password: python3 qa.py device type-secret into the focused field; "
                 + ("the sign-ins are under Cleanup)." if order.get("kind") == "cleanup"
                    else "another account signed in: switch it before the first case, skill step 2).")]
                if order.get("accounts") else []),
@@ -934,7 +935,9 @@ def _cleanup_steps(order: dict) -> list[str]:
         else:
             steps.append(f"Account{where}: switched from {entry['before']} to {entry.get('after')} and not switched back. Sign "
                          f"{entry['before']} in as in qa-exec-mobile step 2 (`python3 qa.py device account <run> --platform "
-                         f"{platform} --alias \"{entry['before']}\"`, one attempt; request a new code first and use only a "
+                         f"{platform} --alias \"{entry['before']}\"`, one attempt; a stored password with `python3 qa.py "
+                         f"device type-secret <run> --platform {platform} --alias \"{entry['before']}\"` into the focused "
+                         "password field; for a one-time code request a new code first and use only a "
                          "mailbox message received after the request, typed with a delay between keys: references/auth.md "
                          f"step 3), check the account in the app, then `python3 qa.py device note <run> "
                          f"--platform {platform} --key account --restored{flag}`.")

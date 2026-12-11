@@ -16,6 +16,7 @@ mutation probe and the fixed-defect check use (gate 17, rule 57).
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
@@ -118,16 +119,57 @@ def maestro_argv(udid: str, flow: Path, junit: Path, debug: Path, env: dict, con
     return argv + [str(flow)]
 
 
-def execute(runner, argv: list[str], junit: Path, debug: Path, timeout: int, flow: Path | None = None) -> dict:
-    """One Maestro run: exit code, JUnit summary and, on failure, where it stopped."""
+SECRET_PREFIX = "MAESTRO_QA_ACCOUNT_"  # Maestro reads MAESTRO_ variables of its environment as ${MAESTRO_...}
+CASE_LINE = re.compile(r"^#\s*qa-case:\s*(.+)$", re.MULTILINE)
+
+
+def case_account(run_dir: Path, case_id: str, platform: str) -> str | None:
+    """The test account a case runs with: its own in plan.json, else the run's account of the platform."""
+    run_dir = Path(run_dir)
+    plan = json.loads((run_dir / "plan.json").read_text(encoding="utf-8")) if (run_dir / "plan.json").is_file() else {}
+    case = next((c for c in plan.get("cases") or [] if c.get("id") == case_id), {})
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8")) if (run_dir / "run.json").is_file() else {}
+    return case.get("account") or (run.get("accounts") or {}).get(platform)
+
+
+def flow_account(run_dir: Path, flow: Path, platform: str) -> str | None:
+    """The account of the first case a flow declares (`# qa-case:`) that has one in this run."""
+    text = Path(flow).read_text(encoding="utf-8") if Path(flow).is_file() else ""
+    cases = [c for line in CASE_LINE.findall(text) for c in re.split(r"[,\s]+", line) if c]
+    return next((a for a in (case_account(run_dir, c, platform) for c in cases) if a), None)
+
+
+def account_secrets(root: Path, alias: str | None) -> dict:
+    """MAESTRO_QA_ACCOUNT_IDENTIFIER and MAESTRO_QA_ACCOUNT_PASSWORD of the account, when it has a stored password
+    (0.7.6): a sign-in flow types ${MAESTRO_QA_ACCOUNT_PASSWORD}; nothing else carries the value."""
+    from scripts import secrets_exec
+    return secrets_exec.account_env(root, alias, SECRET_PREFIX)[0]
+
+
+def execute(runner, argv: list[str], junit: Path, debug: Path, timeout: int, flow: Path | None = None,
+            secrets_env: dict | None = None, root: Path = ROOT) -> dict:
+    """One Maestro run: exit code, JUnit summary and, on failure, where it stopped. A test account's credentials
+    (`secrets_env`, account_secrets) reach Maestro only through its environment, never its command line, which other
+    processes can list. Maestro prints and stores what a flow typed, so the JUnit report, the debug output and every
+    message returned here are masked with the registry's identifiers and passwords first (0.7.6)."""
+    from scripts import account_mask
     started = iso()
+    extra = {"env": dict(os.environ, **secrets_env)} if secrets_env else {}
     try:
-        proc = runner(argv, capture_output=True, text=True, timeout=timeout)
+        proc = runner(argv, capture_output=True, text=True, timeout=timeout, **extra)
         code, output = proc.returncode, (proc.stdout or "") + (proc.stderr or "")
     except subprocess.TimeoutExpired:
         code, output = -1, f"maestro timed out after {timeout} s"
+    accounts = account_mask.load(root)
+    known = {a["identifier"] for a in accounts}
+    accounts += [{"alias": "account", "identifier": v, "kind": "password"} for k, v in (secrets_env or {}).items()
+                 if k.endswith("PASSWORD") and v not in known]
+    output = account_mask.mask_text(output, accounts)[0]
     Path(debug).mkdir(parents=True, exist_ok=True)
     (Path(debug) / "maestro-output.txt").write_text(output[-20000:], encoding="utf-8")
+    if accounts:
+        account_mask.mask_file(junit, accounts)
+        account_mask.mask_folder(debug, accounts)
     report = parse_junit(junit)
     passed = code == 0 and report["tests"] > 0 and report["failures"] == 0 and report["errors"] == 0
     out = {"passed": passed, "exit_code": code, "report": report, "started": started, "ended": iso()}
@@ -139,7 +181,7 @@ def execute(runner, argv: list[str], junit: Path, debug: Path, timeout: int, flo
             failure.update(in_assertion=False, infrastructure=True, cause=lost.group(0))
         out["failure"] = failure
         out["infrastructure"] = bool(lost)
-    return out
+    return account_mask.mask_json(out, accounts, codes=False)[0] if accounts else out
 
 
 def seconds_between(start: str, end: str) -> float:
@@ -187,6 +229,7 @@ def run(run_dir: Path, case_id: str, platform: str, prefix: bool = False, root: 
     flow = Path(root) / entry["path"]
     config = Path(root) / automation_index.SUITE / "config.yaml"
     build = f"{session['build'].get('version_name')} ({session['build'].get('version_code')})"
+    secrets_env = account_secrets(root, case_account(run_dir, case_id, platform))  # sign-in flows (0.7.6)
     attempts = []
     for attempt in (1, 2):  # a failed automation runs again at once; a PASS on the re-run is flaky (rule 50) unless the
         # first run lost the device (infrastructure): then the re-run is the only result
@@ -196,7 +239,7 @@ def run(run_dir: Path, case_id: str, platform: str, prefix: bool = False, root: 
         junit.parent.mkdir(parents=True, exist_ok=True)
         debug.mkdir(parents=True, exist_ok=True)
         outcome = execute(runner, maestro_argv(udid, flow, junit, debug, {"APP_ID": session["build"]["app_id"]}, config),
-                          junit, debug, timeout)
+                          junit, debug, timeout, secrets_env=secrets_env, root=root)
         attempts.append(dict(outcome, junit=junit.relative_to(run_dir).as_posix(), debug_output=debug.relative_to(run_dir).as_posix()))
         if outcome["passed"]:
             break

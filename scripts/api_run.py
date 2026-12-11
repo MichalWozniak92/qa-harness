@@ -182,6 +182,12 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
                QA_PLATFORM=platform or "", QA_ACCOUNT=result["account"] or "", QA_UI_STEP_AT=ui_step_at or iso(),
                QA_API_REDACT_KEYS=json.dumps(api.get("redact_keys") or []), QA_FLOW_HEADERS=json.dumps(flow_headers),
                QA_TOKEN_SUBJECT=borrowed["subject"], QA_API_STATE_FIELDS=json.dumps(api.get("state_fields") or []))
+    from scripts import account_mask, secrets_exec
+    # An API setup that signs in reads QA_ACCOUNT_IDENTIFIER and QA_ACCOUNT_PASSWORD (the `credentials` fixture) when the
+    # account has a stored password; the values are masked in the output and the JUnit report (0.7.6, rule 9).
+    credentials, passwords = secrets_exec.account_env(root, result["account"])
+    env.update(credentials)
+    secrets, accounts = [borrowed["token"], *passwords], account_mask.load(root)
     key = f"api:{label}:{int(time.time())}"
     if writes and kind in {"setup", "restore", "api"}:
         state.external_write(run_dir, key, "app", f"API {kind} through {result['test']}", environment or "", root=root)
@@ -189,8 +195,9 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
     argv = [python_for(root), "-m", "pytest", str(test), "-q", "-p", "scripts.api_pytest_plugin", "-p", "no:cacheprovider",
             "--no-header", f"--junitxml={junit}", "--rootdir", str(test.parent), "-o", "addopts="]
     proc = runner(argv, cwd=str(root), env=env, capture_output=True, text=True, timeout=300)
-    output = _mask((proc.stdout or "") + (proc.stderr or ""), [borrowed["token"]])
-    _sanitize_junit(junit, [run_dir, root], [borrowed["token"]])
+    output = account_mask.mask_text(_mask((proc.stdout or "") + (proc.stderr or ""), secrets), accounts)[0]
+    _sanitize_junit(junit, [run_dir, root], secrets)
+    account_mask.mask_file(junit, accounts)
     counts = _junit(junit)
     written = []
     if (run_dir / "api-writes.jsonl").is_file():
@@ -203,7 +210,7 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
     status = "PASS" if proc.returncode == 0 and counts["tests"] and not counts["failures"] and not counts["errors"] \
         and not all_skipped else ("FAIL" if counts["failures"] else "BLOCKED")
     result.update(status=status, junit=junit.relative_to(run_dir).as_posix(), tests=counts["tests"], failures=counts["failures"],
-                  errors=counts["errors"], messages=[_mask(m, [borrowed["token"]]) for m in counts["messages"]],
+                  errors=counts["errors"], messages=[account_mask.mask_text(_mask(m, secrets), accounts)[0] for m in counts["messages"]],
                   token_subject=borrowed["subject"], token_seconds_left=borrowed["seconds_left"], writes=written,
                   output_tail=[line for line in output.splitlines() if line.strip()][-6:])
     if kind == "restore":  # what the restore wrote, field by field (settings, never identifiers)

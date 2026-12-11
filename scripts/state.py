@@ -225,7 +225,7 @@ def add_tester_note(run_dir: Path, text: str, by: str, platform: str | None = No
     if not text:
         raise HarnessError("A tester note needs text")
     if account_mask.contains(text, account_mask.load(root)):
-        raise HarnessError("A tester note names a test account by its alias, never by its identifier (rule 9)")
+        raise HarnessError("A tester note names a test account by its alias, never by its identifier or password (rule 9)")
     if account_mask.mask_codes(text)[1]:
         raise HarnessError("A tester note never holds a one-time code (rule 9)")
     with locked(run_dir):

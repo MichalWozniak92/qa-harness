@@ -54,9 +54,12 @@ expectation (rule 63).
    - Accounts: the order lists the test account of each case. Check once that the app on each device you use shows
      that account and role (gate 31, executor first step). Another account signed in: switch it yourself before the
      first case starts, without captures (rule 9, rule 14, `references/auth.md`): `python3 qa.py device account`
-     for the identifier, one sign-in with a code requested now and read from a newer message in the test mailbox on the
-     device (`references/auth.md` step 3), `device note --key account`. The identifier and the code never go into results or carry_over (name the alias); a failed
-     attempt makes the dependent cases BLOCKED with "sign in <alias> on <device>".
+     for the identifier, one sign-in: a stored password (`password_stored: true`) typed into the focused field by
+     `python3 qa.py device type-secret <run> --platform <platform> --alias <alias>`, which prints only `typed`, or a
+     code requested now and read from a newer message in the test mailbox on the device (`references/auth.md` step 3);
+     then `device note --key account`. A password the registry does not store is `human_auth_required`. The identifier,
+     the password and the code never go into results or carry_over (name the alias); a failed attempt makes the
+     dependent cases BLOCKED with "sign in <alias> on <device>".
 3. **Every case, in the order's order** (start time `date -u ...` first):
    - **Where.** A case marked "on the **simulator**" runs there: Maestro picks the simulator by itself, your agent-device
      commands use the simulator session, and evidence and conditions take `--target simulator`. Every other case runs

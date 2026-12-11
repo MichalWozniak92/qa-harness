@@ -55,6 +55,7 @@ MEDIA = frozenset({
 })
 SKIP_REASONS = {".pages": "Apple Pages: not converted (textutil cannot read it); export it to PDF or DOCX first"}
 FENCED = {".json": "json", ".yaml": "yaml", ".yml": "yaml"}
+LOCAL_FILE = re.compile(r"\.local\.[A-Za-z0-9]+$|^\.env")  # the .gitignore convention for secrets and local data
 KINDS = {
     ".pdf": "pdf", ".docx": "docx", ".pptx": "pptx", ".xlsx": "xlsx", ".xlsm": "xlsx", ".html": "html",
     ".htm": "html", ".md": "markdown", ".markdown": "markdown", ".txt": "text", ".csv": "csv",
@@ -879,7 +880,9 @@ def ingest(inputs: list[Path], out_dir: Path, hierarchy: dict[str, int] | None =
     plan = []
     for path, rel in _discover(inputs):
         ext = path.suffix.lower()
-        if ext in MEDIA:
+        if LOCAL_FILE.search(path.name):  # e.g. config/test-accounts.local.json with passwords (0.7.6, rule 9)
+            report["skipped"].append({"source": rel, "reason": "a *.local.* file holds secrets or local data and is never ingested"})
+        elif ext in MEDIA:
             report["skipped"].append({"source": rel, "reason": MEDIA_REASON})
         elif ext in SKIP_REASONS:
             report["skipped"].append({"source": rel, "reason": SKIP_REASONS[ext]})

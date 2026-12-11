@@ -196,13 +196,29 @@ def is_sensitive(relpath: str | None, raw: str) -> str | None:
 
 
 ACCOUNTS_FILE = "config/test-accounts.local.json"
-ACCOUNTS_REASON = ("Executors read one test account with python3 qa.py device account <run> --platform <platform> --alias "
-                   "<alias>, never the registry file (decision 2026-12-02).")
+ACCOUNTS_REASON = ("The test account registry may hold passwords: no role and no superagent reads or edits it; only harness "
+                   "scripts do (rule 9, 0.7.6). An executor gets one account with python3 qa.py device account <run> "
+                   "--platform <platform> --alias <alias> and types its stored password with python3 qa.py device "
+                   "type-secret; the tester edits the file.")
+# Names of the registry in a path or a shell command; a glob around it (cat config/*.local.json) meets the sandbox's
+# denyRead and the Read and Edit deny rules instead.
+ACCOUNTS_MENTION = re.compile(r"test-accounts|accounts\.local\.json", re.IGNORECASE)
+# The only shell commands on the registry that read nothing from it: the fixes doctor prints for its mode and for a
+# copy tracked by git.
+ACCOUNTS_HOUSEKEEPING = re.compile(r"^(chmod\s+0?600|git\s+rm\s+(-q\s+)?--cached(\s+-q)?)\s+(\./)?config/test-accounts\.local\.json$")
+TYPE_SECRET = re.compile(r"^python3 qa\.py device type-secret\b")
 
 
 def reads_accounts(role: str) -> bool:
-    """Executors (herdr panes, exec-* subagents) get one account through the harness, never the whole registry."""
-    return role.startswith("pane:") or role.startswith("subagent:exec-")
+    """Before 0.7.6 only executors (herdr panes, exec-* subagents) were kept from the registry; since it may hold
+    passwords nobody reads it: every role and the superagent get accounts through the harness."""
+    return True
+
+
+def _registry_path_values(tool: str, tool_input: dict) -> list[str]:
+    """The path-like inputs of a file tool: Grep's `pattern` searches file contents and may name the file as text."""
+    keys = ["file_path", "notebook_path", "path", "glob"] + (["pattern"] if tool == "Glob" else [])
+    return [tool_input[k] for k in keys if isinstance(tool_input.get(k), str)]
 
 
 # Rule 61 in the shell: only a write whose target is a state file is refused. Build step 7 demo: `cat run-results.json
@@ -289,8 +305,8 @@ def _in_run_folder(relpath: str) -> bool:
 
 def check_paths(tool: str, tool_input: dict, root: Path, cwd: str | None, role: str = "superagent",
                 session_id: str | None = None) -> Decision | None:
-    if reads_accounts(role) and tool in READ_TOOLS and any(
-            isinstance(v, str) and "test-accounts" in v for v in tool_input.values()):
+    if reads_accounts(role) and tool in READ_TOOLS | WRITE_TOOLS and any(
+            ACCOUNTS_MENTION.search(v) for v in _registry_path_values(tool, tool_input)):
         return deny(ACCOUNTS_REASON)
     for raw in _paths(tool, tool_input):
         relpath = rel(root, raw, cwd)
@@ -362,8 +378,14 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
     if "--fork-session" in command:
         return deny("Session forks copy the conversation and are disabled (rule 54).")
     harness = is_harness_invocation(command)
-    if not harness and reads_accounts(role) and "test-accounts" in command:
+    # Harness commands too: they run outside the sandbox, and one handed the file as an argument (a validator, ingest)
+    # could echo its content; no harness command takes the registry's path.
+    if reads_accounts(role) and ACCOUNTS_MENTION.search(command) and not ACCOUNTS_HOUSEKEEPING.match(command.strip()):
         return deny(ACCOUNTS_REASON)
+    if harness and TYPE_SECRET.match(command.strip()):
+        decision = check_type_secret(command.strip(), role)
+        if decision:
+            return decision
     if not harness:
         for match in re.finditer(r"[^\s'\"]+", command):
             reason = is_sensitive(rel(root, match.group(0), None), match.group(0))
@@ -397,6 +419,17 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
         from scripts.profile import is_production
         if is_production(match.group(1).strip("'\""), _profile(root)):
             return deny("Production is never a QA target (rule 8).")
+    return None
+
+
+def check_type_secret(command: str, role: str) -> Decision | None:
+    """A stored password is typed only by the executor pane of the platform it names (0.7.6); the script checks the
+    same through QA_ROLE and the run's aliases."""
+    match = re.search(r"--platform[= ]+['\"]?(\w+)", command)
+    platform = match.group(1) if match else "ios"  # the device parser's default
+    if role != f"pane:exec-{platform}":
+        return deny(f"python3 qa.py device type-secret runs only in the {platform} executor's pane: the superagent, the "
+                    "roles and the other panes never type a password (rule 9).")
     return None
 
 

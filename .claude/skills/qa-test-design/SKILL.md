@@ -159,7 +159,7 @@ cases by priority and origin, estimate against the time box, cut cases, ASSUMPTI
 - An absence that is the behaviour under test ("no dialog 'X' appears") is its own sentence of the expected result,
   next to a visible text of the end state; `assert_absent_texts` lists such texts when the wording is not plain, and
   `assert_texts` the texts that must be shown (the evidence script checks both; absence alone cannot pass a case).
-- Accounts by full identifier from the test account registry, never passwords.
+- Accounts by alias from `docs/roles-matrix.md`, never an identifier or a password (the registry is closed, rule 9).
 - One subagent level only: a need for another role goes into `requests/`.
 
 ## Example of a good result

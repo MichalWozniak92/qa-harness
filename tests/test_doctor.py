@@ -185,7 +185,7 @@ def test_full_run_and_render(deployed, monkeypatch):
     monkeypatch.setattr(doctor, "check_devices", lambda data, modules: [("OK", "devices", "stub")])  # no real adb in tests
     results = doctor.run(deployed)
     names = {name for _, name, _ in results}
-    assert {"python", "profile", "harness settings", "auto memory", "workspace trust"} <= names
+    assert {"python", "profile", "harness settings", "account registry rules", "auto memory", "workspace trust"} <= names
     assert any(name.startswith("Proxyman MCP") for name in names)
     text, code = doctor.render(results)
     assert text.splitlines()[-1].endswith("warnings") and code in (0, 1)

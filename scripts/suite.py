@@ -158,7 +158,8 @@ def run(root: Path = ROOT, name: str = "nightly", platform: str = "android", dev
                     outcome = web.suite_run(root, root / item["flow"], junit, debug, env_name, base_url, runner, timeout)
                 else:
                     outcome = maestro_run.execute(runner, maestro_run.maestro_argv(udid, root / item["flow"], junit, debug,
-                                                                                   {"APP_ID": app_id}, config), junit, debug, timeout)
+                                                                                   {"APP_ID": app_id}, config), junit, debug, timeout,
+                                                  root=root)  # output masked; a suite has no run account to inject
                 attempts.append(dict(outcome, junit=junit.relative_to(folder).as_posix()))
                 if outcome["passed"]:
                     break

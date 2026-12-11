@@ -3,7 +3,8 @@
 Used inside the pytest process that api_run.py starts. Configuration arrives in environment variables set by the
 wrapper, never in the test code: `QA_API_BASE_URL`, `QA_API_HEADERS` (static, non-secret headers as JSON),
 `QA_API_TOKEN` (borrowed session token, masked in output), `QA_API_WRITES` (JSON list of "METHOD /path-prefix" the
-tester consented to in run.json), `QA_RUN_DIR`, `QA_CASE`, `QA_PLATFORM`, `QA_ACCOUNT`, `QA_UI_STEP_AT`.
+tester consented to in run.json), `QA_RUN_DIR`, `QA_CASE`, `QA_PLATFORM`, `QA_ACCOUNT`, `QA_UI_STEP_AT`, and for an
+API sign-in of an account with a stored password `QA_ACCOUNT_IDENTIFIER` and `QA_ACCOUNT_PASSWORD` (0.7.6, masked).
 
 Safety (brief section 9, rule 8): GET by default; a write method only when its method and path prefix are in
 QA_API_WRITES; never a host that matches a production marker; every write is appended to `api-writes.jsonl` in the run
@@ -124,16 +125,20 @@ class ApiClient:
 
 def written_fields(body) -> dict:
     """Top-level scalar fields of a write body: the project's state fields (`QA_API_STATE_FIELDS`) when it lists them,
-    else every scalar field; never a redacted key; identifiers and codes masked (decision 2026-12-02)."""
+    else every scalar field; never a redacted key or a key named like a password; identifiers, stored passwords (also
+    the sign-in account's from `QA_ACCOUNT_PASSWORD`, 0.7.6) and codes masked (decision 2026-12-02)."""
     if not isinstance(body, dict):
         return {}
     wanted = json.loads(os.environ.get("QA_API_STATE_FIELDS") or "[]")
     keys = json.loads(os.environ.get("QA_API_REDACT_KEYS") or "[]") or ["password", "token", "secret", "authorization"]
-    pattern = re.compile("|".join(re.escape(k) for k in keys), re.I)
+    pattern = re.compile("|".join(re.escape(k) for k in [*keys, "password", "passwd"]), re.I)
     fields = {k: v for k, v in body.items() if isinstance(v, (bool, int, float, str, type(None))) and not pattern.search(k)
               and (not wanted or k in wanted)}
     from scripts import account_mask
-    return account_mask.mask_json(fields, account_mask.load())[0]
+    alias = os.environ.get("QA_ACCOUNT") or "account"
+    own = [{"alias": alias, "identifier": os.environ[k], **({"kind": "password"} if k.endswith("PASSWORD") else {})}
+           for k in ("QA_ACCOUNT_IDENTIFIER", "QA_ACCOUNT_PASSWORD") if len(os.environ.get(k) or "") >= 3]
+    return account_mask.mask_json(fields, own + account_mask.load())[0]
 
 
 def redact(value, keys: list[str]):

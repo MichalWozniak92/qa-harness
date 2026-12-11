@@ -17,6 +17,7 @@
    "Read(./.local/**)",
    "Read(**/source/raw/**)",
    "Read(./config/test-accounts.local.json)",
+   "Edit(./config/test-accounts.local.json)",
    "Bash(python3 qa.py herdr:*)",
    "Bash(python3 qa.py stop:*)",
    "Bash(python3 qa.py device proxy set:*)",
@@ -55,7 +56,8 @@
   "filesystem": {
    "denyRead": [
     "./.local",
-    "./.env.local"
+    "./.env.local",
+    "./config/test-accounts.local.json"
    ],
    "denyWrite": [
     "./.claude/settings.json",

@@ -32,6 +32,8 @@
       "Edit(./.local/**)",
       "Read(./.env.local)",
       "Edit(./.env.local)",
+      "Read(./config/test-accounts.local.json)",
+      "Edit(./config/test-accounts.local.json)",
       "Read(**/source/raw/**)",
       "Edit(**/source/raw/**)",
       "Edit(./.claude/settings.json)",
@@ -58,7 +60,8 @@
     "filesystem": {
       "denyRead": [
         "./.local",
-        "./.env.local"
+        "./.env.local",
+        "./config/test-accounts.local.json"
       ],
       "denyWrite": [
         "./.claude/settings.json",

@@ -40,7 +40,9 @@ the Postman collection, then a probe. A probe shows field names and shapes; it n
    - `state`: after the UI step, read the state with `api.get(...)` and assert the values, counts and statuses the state
      check names; when the state check names the app's own requests ("the PATCH ... answered 2xx"), use `captured`.
    - `setup`: first `save_payload("before-setup", ...)` of the current state, then the write the setup names, then a
-     GET that confirms the start state. Only methods listed under Permissions.
+     GET that confirms the start state. Only methods listed under Permissions. A setup that must sign in takes the
+     `credentials` fixture (identifier and stored password of the case's account, from the wrapper's environment; the
+     test is skipped when the account has none) and puts them only into the request body.
    - `restore` (one per account): put back the state saved before the run's first write to that account. Write the
      restore test before any setup test of that account runs: the first setup saves `<account>-before-run` once.
      Write through the `api` client with a JSON body of the state fields: the restore record lists the values it wrote
@@ -55,7 +57,7 @@ the Postman collection, then a probe. A probe shows field names and shapes; it n
 ## Exclusions
 No request outside `python3 qa.py api`; no device or UI; no Jira, testomat.io or Postman writes; no write method the
 order does not list; never a production host (the client refuses it); no token, cookie, password or personal data in
-a test, payload, result or reply; no `if` or sleep in a test; no edits of `run.json`, `plan.json` or `run-results.json`.
+a test, payload, result or reply (a password reaches a test only through `credentials`); no `if` or sleep in a test; no edits of `run.json`, `plan.json` or `run-results.json`.
 
 ## Criteria
 PASS: every named test exists with a `prepared[]` entry; `ready` tests collected without error; each assertion traces

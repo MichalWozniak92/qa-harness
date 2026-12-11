@@ -6,7 +6,10 @@ reach the device screen, the app logs and the API traffic. Every harness writer 
 - an accessibility tree: the same replacement in its strings, and the rectangles of the smallest nodes that showed an
   identifier are returned so the screenshot of the same moment is masked there (`device shot`, `device tree`);
 - a PNG screenshot: those rectangles are painted black (standard library only, 8 and 16 bit, grey, RGB, RGBA).
-A result file with an identifier is refused by the post-write validator (validate_written.py). One-time code values
+Since 0.7.6 the registry may hold a password per account (typed by `qa.py device type-secret`, injected by the secret
+wrappers): every password is masked the same way, as `[password:<alias>]`, also JSON-escaped once or twice (a sign-in
+body inside a HAR's postData text), and found by the same tree and OCR checks.
+A result file with an identifier or a password is refused by the post-write validator (validate_written.py). One-time code values
 are never captured: the account switch happens before the first case starts, without screenshots or trees. A code an
 executor writes into a result anyway (a 6-8 digit number next to "code", "OTP" or "digits") is refused when written,
 replaced by `[code]` when a result merges or an order is built, and by `qa.py mask-accounts` in older runs.
@@ -57,29 +60,55 @@ OCR_CONFUSABLE = str.maketrans({"0": "o", "1": "l", "i": "l", "|": "l", "!": "l"
 
 
 def load(root: Path = ROOT) -> list[dict]:
-    """Aliases and identifiers of the registry (empty when the project has none)."""
-    from scripts.common import account_registry
-    return [{"alias": a.get("alias") or "account", "identifier": a["identifier"]}
-            for a in account_registry(root) if len(str(a.get("identifier") or "")) >= 3]
+    """What the masker looks for in the registry (empty when the project has none): each identifier as
+    {"alias", "identifier"} and, since 0.7.6, each stored password as {"alias", "identifier": <password>, "kind":
+    "password"}, so every caller that masks or refuses identifiers masks and refuses passwords the same way. A password
+    shorter than PASSWORD_MIN_LENGTH is left out: the wrappers refuse to type or inject it."""
+    from scripts.common import PASSWORD_MIN_LENGTH, registry_secrets
+    out = []
+    for a in registry_secrets(root):
+        alias = a.get("alias") or "account"
+        if len(str(a.get("identifier") or "")) >= 3:
+            out.append({"alias": alias, "identifier": a["identifier"]})
+        if isinstance(a.get("password"), str) and len(a["password"]) >= PASSWORD_MIN_LENGTH:
+            out.append({"alias": alias, "identifier": a["password"], "kind": "password"})
+    return out
+
+
+def _forms(value: str) -> set[str]:
+    """The ways a value appears in text: as typed, URL-encoded (queries, form bodies) and JSON-escaped once or twice (a
+    JSON body inside a HAR's postData text), so a password with a quote or a backslash is found too."""
+    encoded = {value, quote(value, safe=""), quote_plus(value), quote(value)}
+    forms = set(encoded)
+    for form in encoded:
+        for ascii_only in (True, False):
+            once = json.dumps(form, ensure_ascii=ascii_only)[1:-1]
+            forms |= {once, json.dumps(once, ensure_ascii=ascii_only)[1:-1]}
+    return forms
 
 
 def _pattern(accounts: list[dict]) -> tuple[re.Pattern | None, dict]:
+    """One pattern for every form of every value, and form -> (alias, kind)."""
     forms = {}
     for account in accounts:
-        identifier = account["identifier"]
-        for form in {identifier, quote(identifier, safe=""), quote_plus(identifier), quote(identifier)}:
-            forms[form.lower()] = account["alias"]
+        for form in _forms(account["identifier"]):
+            forms.setdefault(form.lower(), (account["alias"], account.get("kind", "account")))
     if not forms:
         return None, forms
     ordered = sorted(forms, key=len, reverse=True)
     return re.compile("|".join(re.escape(f) for f in ordered), re.I), forms
 
 
+def _label(found: tuple[str, str]) -> str:
+    alias, kind = found
+    return f"[password:{alias}]" if kind == "password" else f"[account:{alias}]"
+
+
 def mask_text(text: str, accounts: list[dict]) -> tuple[str, int]:
     pattern, forms = _pattern(accounts)
     if pattern is None:
         return text, 0
-    return pattern.subn(lambda m: f"[account:{forms[m.group(0).lower()]}]", text)
+    return pattern.subn(lambda m: _label(forms[m.group(0).lower()]), text)
 
 
 def mask_codes(text: str) -> tuple[str, int]:
@@ -119,9 +148,9 @@ def mask_json(value, accounts: list[dict], codes: bool = True):
 
 
 def contains(text: str, accounts: list[dict]) -> list[str]:
-    """Aliases whose identifier appears in the text (for validators: the alias, never the identifier)."""
+    """Aliases whose identifier or password appears in the text (for validators: the alias, never the value)."""
     pattern, forms = _pattern(accounts)
-    return sorted({forms[m.group(0).lower()] for m in pattern.finditer(text)}) if pattern else []
+    return sorted({forms[m.group(0).lower()][0] for m in pattern.finditer(text)}) if pattern else []
 
 
 def mask_file(path: Path, accounts: list[dict], codes: bool = False) -> int:

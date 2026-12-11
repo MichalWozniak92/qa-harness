@@ -356,7 +356,8 @@ def _flow_path(root: Path, flow: str) -> Path:
 
 def run_flow(run_dir: Path, flow: Path, platform: str, label: str, root: Path = ROOT, env: dict | None = None,
              runner=subprocess.run, timeout: int = 900, config: Path | None = None) -> dict:
-    """One run of a flow on the agent's target; JUnit and debug output under automation-runs/."""
+    """One run of a flow on the agent's target; JUnit and debug output under automation-runs/. A flow whose case signs
+    in with a test account that has a stored password gets it in its environment, never in the flow (0.7.6)."""
     record = load_target(run_dir, platform)
     stamp = time.strftime("%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
     folder = Path(run_dir) / "automation-runs" / f"{Path(flow).stem}-{platform}-{label}-{stamp}"
@@ -364,8 +365,9 @@ def run_flow(run_dir: Path, flow: Path, platform: str, label: str, root: Path = 
     folder.mkdir(parents=True, exist_ok=True)
     variables = {"APP_ID": record["app_id"], **(env or {})}
     config = config if config is not None else Path(root) / automation_index.SUITE / "config.yaml"
+    secrets_env = maestro_run.account_secrets(root, maestro_run.flow_account(run_dir, Path(flow), platform))
     outcome = maestro_run.execute(runner, maestro_run.maestro_argv(record["udid"], Path(flow), junit, debug, variables, config),
-                                  junit, debug, timeout, flow=Path(flow))
+                                  junit, debug, timeout, flow=Path(flow), secrets_env=secrets_env, root=root)
     outcome.update(junit=junit.relative_to(run_dir).as_posix(), debug_output=debug.relative_to(run_dir).as_posix(),
                    target=record["kind"], build=record.get("build"))
     if outcome.get("infrastructure"):

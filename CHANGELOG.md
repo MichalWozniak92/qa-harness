@@ -4,6 +4,40 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.7.6 (2026-12-11, changes the tester asked for after the first discovery in a deployment)
+
+- Full test account credentials in the registry (the tester's decision for every project; rule 9 rewritten): an entry of
+  `config/test-accounts.local.json` may hold a `password`, so executors sign in on their own where the app asks for an
+  e-mail and a password. The password never reaches a model, a file or evidence:
+  - only scripts read the registry: `common.account_registry` drops passwords, `account_password` gives one to the
+    wrappers and refuses while the file's mode is not 600 or the password is shorter than 4 characters (it could not be
+    masked); `device account` adds `password_stored` and never the password;
+  - `python3 qa.py device type-secret <run> --platform <p> --alias <a> [--target simulator] [--delay-ms N]` types the
+    stored password into the focused field and prints only `typed` or an error with the tool's output masked: the run's
+    accounts only, from that platform's executor pane only (guard, and `QA_ROLE`/`QA_RUN_DIR` in the script). Android:
+    `adb shell` with `input text '<password>'` on its standard input (not in the Mac's process list), single quotes for
+    the device shell, `%s` for a space; text `input text` cannot type (non-ASCII, a literal `%s`) is refused. iOS:
+    `agent-device type` in the run's session (agent-device 0.21.44 logs typed text as a placeholder);
+  - Maestro flows get `MAESTRO_QA_ACCOUNT_IDENTIFIER` and `MAESTRO_QA_ACCOUNT_PASSWORD` for the account of the case
+    (task runs) or of the flow's case (automation agent runs) through Maestro's environment, never its command line;
+    API setups get `QA_ACCOUNT_IDENTIFIER` and `QA_ACCOUNT_PASSWORD` and the `credentials` fixture; a test command's
+    `account_passwords` ({"VARIABLE": "<alias>"}) injects one through `scripts/secrets_exec.py`. Suites have no run
+    account and get none;
+  - `account_mask.py` masks every stored password as `[password:<alias>]` wherever it masks identifiers: text (also
+    URL-encoded and JSON-escaped once or twice, as in a sign-in body inside a HAR's postData), trees and the screenshot
+    nodes they show, OCR lines, logs, HAR files, Maestro output; `maestro_run.execute` masks its JUnit report, debug
+    output and returned messages, `api_run` its output and JUnit, `save_payload` and the API write log mask by value;
+    a role's file that holds a password is refused like an identifier; one-time code masking is unchanged;
+  - nobody reads the registry, the superagent included: deny rules `Read` and `Edit` and `sandbox.filesystem.denyRead`
+    in `.claude/settings.json` and `config/claude/pane-settings.json`, and the guard on file tools and on every shell
+    command naming the file (harness commands too) except `chmod 600` and `git rm --cached`; `qa.py ingest` never
+    copies a `*.local.*` file; the planner's skills (`qa-test-data`, `qa-test-design`) name accounts by alias;
+  - `doctor`: FAIL when git tracks the registry or a deny rule or the sandbox entry is missing, WARN when its mode is
+    not 600 or a password is too short; `qa.py init` sets the mode to 600;
+  - `references/auth.md`: `app_login` with a stored password is no longer `human_auth_required`, a password missing from
+    the registry still is; accounts without a password keep the one-time code sign-in. README layout row, security
+    section and troubleshooting, CLAUDE.md hard rule 9, executor orders and cleanup orders say the same.
+
 ## 0.7.5 (2026-12-10, fixes from the first discovery in a deployment)
 
 - Confluence search is not limited (the tester's decision): the guard's rule 52 check applies to Atlassian MCP Jira

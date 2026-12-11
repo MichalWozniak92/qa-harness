@@ -180,8 +180,13 @@ def apply(answers_path: Path, root: Path = ROOT, change: bool = False) -> dict:
     from scripts import discovery
     discovery.write_interview_docs(root, data)
     excluded = exclude_from_app_repo(root)
-    return {"modules": data["modules"], "added": added, "removed": removed, "mcp_servers": list(mcp_config(data["modules"], catalog)["mcpServers"]),
-            "excluded_in": excluded}
+    result = {"modules": data["modules"], "added": added, "removed": removed,
+              "mcp_servers": list(mcp_config(data["modules"], catalog)["mcpServers"]), "excluded_in": excluded}
+    accounts = root / "config/test-accounts.local.json"  # it may hold passwords (0.7.6): only its owner reads it
+    if accounts.is_file() and accounts.stat().st_mode & 0o077:
+        accounts.chmod(0o600)
+        result["account_registry_mode"] = "set to 600"
+    return result
 
 
 def _review_date() -> str:

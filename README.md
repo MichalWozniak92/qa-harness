@@ -225,7 +225,7 @@ flowchart TB
 | `runs/suites/<suite>-<platform>-<stamp>/` (ignored) | One suite run: a JUnit report per flow run, `summary.json`, `summary.md`. |
 | `runs/task-<KEY>/<run_id>/` automation | `automation-candidates.json`, `automation-target-<platform>.json`, `automation-runs/`, `automation-validation/`, `automation-probes/`, `automation-review.md`, `automation-gate-<case>.json`, `fixed-defect-<case>.json`, `impact.md`, `regression-scope.json`, `release-readiness.md` and `.html`. |
 | `config/claude/pane-settings.json` | Settings added to every executor pane (`--settings`): allow and deny rules, the full sandbox block. |
-| `config/test-accounts.local.json` (project, ignored) | Test account identifiers and roles, never passwords (gate 31 account checks); `token_match` headers (flat, or one set per platform) tell which traffic carries the account's session token, and an optional `token_subject` (the `sub-xxxxxx` reference `qa.py api tokens` prints) tells two accounts apart on one phone; the platform headers win over a contradicting `token_match`, so one account works on both phones. |
+| `config/test-accounts.local.json` (project, ignored, mode 600) | Your test accounts: alias, identifier, role and, optionally, the `password` (0.7.6; gate 31 account checks). No session reads the file (deny rules, sandbox, guard); scripts give an executor one entry without the password (`qa.py device account`), type the password into the focused field (`qa.py device type-secret`) and inject it into Maestro flows and API setups as an environment variable. Example entry: `{"alias": "buyer A", "identifier": "qa+a@example.com", "password": "...", "role": "customer"}` in `{"accounts": [...]}`. `token_match` headers (flat, or one set per platform) tell which traffic carries the account's session token, and an optional `token_subject` (the `sub-xxxxxx` reference `qa.py api tokens` prints) tells two accounts apart on one phone; the platform headers win over a contradicting `token_match`, so one account works on both phones. |
 | `.cache/builds/<commit>/`, `.cache/worktrees/<commit>/` | iOS simulator builds and Android emulator APKs of a commit and the application worktrees they come from (`qa.py build-sim`, `qa.py build-apk`). |
 | `automation/playwright/` (project) | `playwright.config.ts` and `tests/fixtures.ts` (from the template), `tests/seed.spec.ts` (the project's), the suite's tests (`// qa-case:` headers, `// qa-tags:`, `// qa-mutation:`), `specs/`. |
 | `runs/task-<KEY>/<run_id>/` web and design | `browser-session-web.json`, `web-smoke/`, `automation/playwright/{specs,tests}/` (the run's generated tests), `design/figma/` (imported frames, `frames.json`, `requests.json`), `design/app/`, `design/compare/<pair>/` (side by side, overlay, diff map, `prepped/` crops, `regions.json`), `design/review.json`, `design-review.md`. |
@@ -312,9 +312,11 @@ the decision log follow.
 - iPhone: paired and trusted with the Mac, connected by cable, Developer Mode on, the AgentDeviceRunner signed with your
   team (`AGENT_DEVICE_IOS_TEAM_ID`, `AGENT_DEVICE_IOS_BUNDLE_ID`, step 0 C2). `python3 qa.py device health` checks it.
 - Test accounts: one per phone when both platforms change the same kind of account data. Executors switch accounts
-  themselves (decision 2026-12-02): one sign-in with the identifier from `python3 qa.py device account`, a one-time code
-  requested at that moment and read from a newer message of the test mailbox app on the same device, the account before the run signed back in at
-  cleanup. Keep that mailbox app signed in on each test device; a password or any other MFA stays yours (rule 9). The
+  themselves (decision 2026-12-02): one sign-in with the identifier from `python3 qa.py device account` and either the
+  password you stored in `config/test-accounts.local.json` (typed by `python3 qa.py device type-secret`, 0.7.6) or a
+  one-time code requested at that moment and read from a newer message of the test mailbox app on the same device, the
+  account before the run signed back in at cleanup. Keep that mailbox app signed in on each test device for accounts
+  without a stored password; a password the registry does not hold, or any other MFA, stays yours (rule 9). The
   simulator needs its own sign-in once after the harness installs its build: on Xcode 27 the simulator window is in `Xcode.app/Contents/Applications/DeviceHub.app` (there is no
   Simulator.app).
 
@@ -803,6 +805,14 @@ flowchart LR
   inside the sandbox (`cd ... && python3 qa.py ...`, a variable or a pipe around it), which hides the registry; the
   guard refuses these forms and the scripts say so. Run `python3 qa.py ...` alone, after `cd <project root>` as a
   command of its own.
+- **`device type-secret` refuses to type.** "mode 644" (or another mode): the registry is readable by other users;
+  `chmod 600 config/test-accounts.local.json` (`qa.py init` and `doctor` say so too). "no password": the entry has no
+  `password`, so that sign-in waits for you. "runs only in the ... executor's pane": the superagent and the roles never
+  type passwords. "characters adb input text cannot type" or "'%s'": Android types printable ASCII only and reads `%s`
+  as a space; sign that account in yourself or give it a password without them.
+- **`doctor` FAILs "account registry in git".** The registry was committed (it is ignored by `.gitignore`, so it was
+  added with force): `git rm --cached config/test-accounts.local.json`, commit, and change every password that reached
+  a remote.
 - **The Verifier saw no images.** Its `qa.py image prep` ran inside the sandbox (a `cd` or a pipe in front of the
   command), where `sips` cannot write its temp file: `qa.py verify order` prepares the images the Verifier needs;
   any other image is prepared by `python3 qa.py image prep <run> <file>` as a command of its own.
@@ -874,22 +884,31 @@ flowchart LR
   accounts and the screenshot needs a snapshot of the same moment to mask them: open the agent-device session of that
   device (`agent-device open ... --session <name>`) and take it again.
 - **BLOCKED "sign in <alias> on <device>".** The executor's one sign-in failed (wrong account in the mailbox app, a
-  password or another MFA). Sign in yourself and resume; `python3 qa.py device release` lists an account that was not
-  switched back.
+  stored password the app refused or `type-secret` could not type, a password the registry does not hold, or another
+  MFA). Sign in yourself and resume; `python3 qa.py device release` lists an account that was not switched back.
 
 ## Security and data
 
-- Credentials only in the login keychain, per project namespace; scripts inject them into child processes and mask
-  them in output. Never paste tokens into the chat.
+- Credentials only in the login keychain (per project namespace), `.env.local` or, for test accounts, the account
+  registry (below); scripts inject them into child processes and mask them in output. Never paste tokens or passwords
+  into the chat.
 - The client's AI policy is confirmed before anything is read; documents and tickets are sanitized per
   `docs/data-rules.md` (secrets always, personal data per the interview).
-- Device identifiers stay in the private run folder; output shows `dev-<hash>` references. Test accounts are listed by
-  identifier and role in `config/test-accounts.local.json` (ignored), never with passwords. Executors get one entry
-  through `python3 qa.py device account` (the guard closes the file to them); identifiers are masked as
-  `[account:<alias>]` in screenshots, trees, logs, HAR files and Maestro output, results holding one are refused, and
-  `python3 qa.py mask-accounts <run>` masks a run made before 0.4.0. One-time codes (6-8 digits next to a code word) are
-  refused in files roles write and replaced by `[code]` in merged results and orders. Recordings and Maestro's own
-  screenshots are not masked.
+- Device identifiers stay in the private run folder; output shows `dev-<hash>` references.
+- Test accounts live in `config/test-accounts.local.json`: alias, identifier, role and, when you want executors to sign
+  in on their own, the `password` (0.7.6). The file is git-ignored and must stay mode 600 (`qa.py init` sets it,
+  `doctor` warns otherwise and fails when git tracks the file). No session reads it, the superagent included: deny rules
+  (`Read` and `Edit`), the sandbox's `denyRead` and the guard (file tools, `cat`, `head`, `sed`, `python` on it) close
+  it, and `doctor` checks that the rules are there; only harness scripts read it. Executors get one entry without the
+  password through `python3 qa.py device account`; `python3 qa.py device type-secret` types the password into the
+  focused field from the executor's pane only and prints only `typed` (Android: `adb shell input text` with the line on
+  standard input; iOS: `agent-device type`, which logs typed text as a placeholder); Maestro flows and API setups get
+  it as an environment variable (`MAESTRO_QA_ACCOUNT_PASSWORD`, `QA_ACCOUNT_PASSWORD`), never in a flow, order, result
+  or payload file. Identifiers are masked as `[account:<alias>]` and passwords as `[password:<alias>]` in screenshots
+  (from a tree of the same moment, else by OCR), trees, logs, HAR files (sign-in bodies, also URL-encoded or
+  JSON-escaped) and Maestro output; results holding either are refused, and `python3 qa.py mask-accounts <run>` masks
+  an older run. One-time codes (6-8 digits next to a code word) are refused in files roles write and replaced by
+  `[code]` in merged results and orders; accounts without a stored password keep the one-time code sign-in.
 - `.local/` (database, review sheets) and `source/raw/` are denied to every role. The database keeps only the sync
   window and is deleted by `/qa-init --close` together with client materials and the registry.
 - The harness repository of a project lives only in the company organization (`allowed_remote_pattern`); the

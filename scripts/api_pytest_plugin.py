@@ -10,10 +10,14 @@ Fixtures:
   them) and, when a flow's bearer is readable, the account of the borrowed token: two platforms running the same case
   in parallel never see each other's traffic. With no traffic of the platform at all since the UI step the test is
   skipped, and api_run.py reports the check as BLOCKED.
-- `save_payload`: writes a sanitized JSON body to `payloads/real/<case>-<name>.json` in the run folder as evidence.
+- `save_payload`: writes a sanitized JSON body to `payloads/real/<case>-<name>.json` in the run folder as evidence
+  (redact_keys, then every test account identifier and password masked by value).
+- `credentials`: the identifier and stored password of the case's account for an API sign-in setup (0.7.6), from
+  `QA_ACCOUNT_IDENTIFIER` and `QA_ACCOUNT_PASSWORD`; the test is skipped when the account has no stored password.
 
 The model writes the test (its assertion comes from the case's expected result and state check, rule 63); the runner
-gives the observation. Tests never read the token or the keychain.
+gives the observation. Tests never read the token, the keychain or the account registry, and never write a password
+into the test file.
 """
 from __future__ import annotations
 
@@ -46,6 +50,26 @@ def qa_case() -> dict:
     return {"case": os.environ.get("QA_CASE"), "platform": os.environ.get("QA_PLATFORM"),
             "account": os.environ.get("QA_ACCOUNT"), "ui_step_at": os.environ.get("QA_UI_STEP_AT"),
             "run_dir": os.environ.get("QA_RUN_DIR")}
+
+
+@pytest.fixture
+def credentials() -> dict:
+    """The identifier and stored password of the case's account for an API sign-in (0.7.6), from the wrapper's
+    environment: put them only into a request body, never into an assertion message, a print or save_payload."""
+    password = os.environ.get("QA_ACCOUNT_PASSWORD")
+    if not password:
+        pytest.skip(f"account {os.environ.get('QA_ACCOUNT') or '(none)'} has no stored password: the API sign-in waits "
+                    "for the tester (rule 9)")
+    return {"identifier": os.environ.get("QA_ACCOUNT_IDENTIFIER"), "password": password}
+
+
+def _secret_values() -> list[dict]:
+    """The registry's identifiers and passwords plus the account values of this process, for masking (0.7.6)."""
+    from scripts import account_mask
+    alias = os.environ.get("QA_ACCOUNT") or "account"
+    values = [{"alias": alias, "identifier": os.environ[k], **({"kind": "password"} if k.endswith("PASSWORD") else {})}
+              for k in ("QA_ACCOUNT_IDENTIFIER", "QA_ACCOUNT_PASSWORD") if len(os.environ.get(k) or "") >= 3]
+    return values + account_mask.load()
 
 
 def _parse(part: dict | None):
@@ -129,6 +153,9 @@ def save_payload(qa_case):
         run_dir = Path(qa_case["run_dir"] or ".")
         target = run_dir / "payloads" / "real" / f"{qa_case['case'] or 'api'}-{name}.json"
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(redact(data, _redact_keys()), indent=2), encoding="utf-8")
+        # a password under a key redact_keys does not name is masked by its value
+        from scripts import account_mask
+        clean = account_mask.mask_json(redact(data, _redact_keys()), _secret_values(), codes=False)[0]
+        target.write_text(json.dumps(clean, indent=2), encoding="utf-8")
         return target
     return save

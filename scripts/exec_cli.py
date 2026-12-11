@@ -128,6 +128,8 @@ def cmd_device(args) -> int:
         _print(str(path.relative_to(run_dir)) if path else "no recording file")
     elif op == "account":
         _print(devices.account(run_dir, platform, args.alias, ROOT))
+    elif op == "type-secret":  # prints only "typed" or an error (0.7.6, rule 9)
+        _print(devices.type_secret(run_dir, platform, args.alias, ROOT, target=target, delay_ms=args.delay_ms))
     elif op == "note":
         _print(devices.note(run_dir, platform, args.key, args.before, args.after, args.by, args.restored, args.text or "", ROOT,
                             target, account=args.account, field=args.field))
@@ -541,10 +543,10 @@ def register(sub) -> None:
     o = ops.add_parser("proxy"); o.add_argument("action", choices=["set", "restore", "status"]); o.add_argument("run")
     o.add_argument("--platform", required=True); o.add_argument("--force", action="store_true")
     for name in ("reserve", "release", "stay-awake", "boot-check", "sim-boot-check", "shot", "tree", "record", "note", "account",
-                 "proxy-confirm", "network", "condition", "fresh-install"):
+                 "type-secret", "proxy-confirm", "network", "condition", "fresh-install"):
         o = ops.add_parser(name); o.add_argument("run"); o.add_argument("--platform", required=name != "sim-boot-check",
                                                                         default="ios")
-        if name in {"shot", "tree", "record", "note", "condition"}:
+        if name in {"shot", "tree", "record", "note", "condition", "type-secret"}:
             o.add_argument("--target", choices=["phone", "simulator"], default="phone",
                            help="iOS: the iPhone (default) or the simulator of the session")
         if name == "reserve":
@@ -592,6 +594,10 @@ def register(sub) -> None:
                            help="tester: a change the tester made by hand (e.g. the debug menu proxy switched off)")
         elif name == "account":
             o.add_argument("--alias", required=True)
+        elif name == "type-secret":
+            o.add_argument("--alias", required=True, help="the run's test account whose stored password goes into the "
+                                                          "focused field; prints only 'typed' or an error")
+            o.add_argument("--delay-ms", type=int, help="iOS: delay between typed characters")
     s.set_defaults(handler=cmd_device)
 
     s = sub.add_parser("exec", help="Execution queue: plan, next, order (gate 21), drive, cleanup, maestro, skip, finalize, quick-stop")

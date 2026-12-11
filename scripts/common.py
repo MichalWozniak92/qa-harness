@@ -52,10 +52,12 @@ def sandboxed() -> bool:
         return False
 
 
-def account_registry(root: Path = ROOT) -> list[dict]:
-    """Entries of the project's test account registry; empty when the project has none. Inside the sandbox the file is
-    invisible, so the real project's registry is refused there instead of read as empty (step 5 demo: an API setup
-    said an account was missing, and masking would have found no identifier to paint)."""
+PASSWORD_MIN_LENGTH = 4  # a shorter password cannot be masked in logs and evidence without masking everything
+
+
+def _registry_entries(root: Path) -> list[dict]:
+    """Every entry of the registry as written, passwords included. Only this module, the masker and the wrappers that
+    type or inject a password use it (0.7.6); everything else gets account_registry()."""
     path = Path(root) / ACCOUNT_REGISTRY
     if path.is_file():
         data = read_json(path)
@@ -64,6 +66,49 @@ def account_registry(root: Path = ROOT) -> list[dict]:
     if Path(root).resolve() == ROOT and sandboxed():
         raise HarnessError(SANDBOX_REGISTRY)
     return []
+
+
+def account_registry(root: Path = ROOT) -> list[dict]:
+    """Entries of the project's test account registry without their passwords; empty when the project has none. Inside
+    the sandbox the file is invisible, so the real project's registry is refused there instead of read as empty (step 5
+    demo: an API setup said an account was missing, and masking would have found no identifier to paint)."""
+    return [{k: v for k, v in e.items() if k != "password"} for e in _registry_entries(root)]
+
+
+def registry_secrets(root: Path = ROOT) -> list[dict]:
+    """Alias, identifier and password of every entry, for masking only (scripts/account_mask.py): what a role must
+    never see is exactly what the masker has to find."""
+    return [{k: e[k] for k in ("alias", "identifier", "password") if e.get(k) is not None} for e in _registry_entries(root)]
+
+
+def registry_mode_problem(root: Path = ROOT) -> str | None:
+    """Why the registry file is readable by other users (mode not 600), or None; it may hold passwords (0.7.6)."""
+    try:
+        mode = (Path(root) / ACCOUNT_REGISTRY).stat().st_mode & 0o777
+    except OSError:
+        return None
+    if mode & 0o077:
+        return f"{ACCOUNT_REGISTRY} has mode {mode:03o} and may hold passwords: chmod 600 {ACCOUNT_REGISTRY}"
+    return None
+
+
+def account_password(root: Path, alias: str) -> str | None:
+    """The stored password of one account, for the wrappers that type it on the device (qa.py device type-secret) or
+    inject it into a test process (secrets_exec.account_env); never printed, written or returned to a role. None when
+    the entry has no password: that sign-in waits for the tester (rule 9)."""
+    entry = next((e for e in _registry_entries(root) if e.get("alias") == alias), None)
+    if entry is None or entry.get("password") in (None, ""):
+        return None
+    password = entry["password"]
+    if not isinstance(password, str):
+        raise HarnessError(f"the password of {alias!r} in {ACCOUNT_REGISTRY} is not a string")
+    problem = registry_mode_problem(root)
+    if problem:
+        raise HarnessError(problem)
+    if len(password) < PASSWORD_MIN_LENGTH:
+        raise HarnessError(f"the password of {alias!r} is shorter than {PASSWORD_MIN_LENGTH} characters and could not be "
+                           "masked in logs and evidence; the tester signs this account in")
+    return password
 
 
 def dumps(data) -> str:

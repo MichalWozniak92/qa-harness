@@ -915,6 +915,17 @@
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$"
             }
+          },
+          "account_passwords": {
+            "type": "object",
+            "description": "Environment variable -> test account alias whose stored password (config/test-accounts.local.json) scripts/secrets_exec.py injects and masks in the output (0.7.6).",
+            "propertyNames": {
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       }

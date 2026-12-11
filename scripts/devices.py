@@ -10,6 +10,7 @@ Build step 4 adds iOS: the physical iPhone through CoreDevice and, for cases wit
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
@@ -461,11 +462,88 @@ def account(run_dir: Path, platform: str, alias: str, root: Path = ROOT) -> dict
     if alias not in allowed:
         raise HarnessError(f"{alias!r} is not an account of this run ({', '.join(sorted(allowed)) or 'none set'}); "
                            "the superagent sets it with python3 qa.py state account")
-    from scripts.common import account_registry
-    entry = next((a for a in account_registry(root) if a.get("alias") == alias), None)
+    from scripts.common import _registry_entries
+    entry = next((a for a in _registry_entries(root) if a.get("alias") == alias), None)
     if entry is None or not entry.get("identifier"):
         raise HarnessError(f"{alias!r} has no identifier in config/test-accounts.local.json; the tester adds it")
-    return {k: entry.get(k) for k in ("alias", "identifier", "role", "environment", "notes") if entry.get(k) is not None}
+    answer = {k: entry.get(k) for k in ACCOUNT_FIELDS if entry.get(k) is not None}
+    # whether a password is stored, never the password: the executor types it with device type-secret (0.7.6)
+    answer["password_stored"] = bool(entry.get("password"))
+    return answer
+
+
+ACCOUNT_FIELDS = ("alias", "identifier", "role", "environment", "notes")  # what device account prints; never a password
+ANDROID_TYPEABLE = re.compile(r"[\x20-\x7e]+")  # adb input text types printable ASCII only
+
+
+def android_input_text(secret: str) -> str:
+    """The device shell line that types `secret` into the focused field with `input text`: a space becomes `%s` (the
+    command's own escape), the whole text sits in single quotes for the device's shell, and a single quote inside it
+    closes the quotes, is escaped and reopens them. Text `input text` cannot type is refused with a reason that never
+    names it."""
+    if not ANDROID_TYPEABLE.fullmatch(secret):
+        raise HarnessError("the password holds characters adb input text cannot type (only printable ASCII); the tester "
+                           "signs this account in")
+    if "%s" in secret:
+        raise HarnessError("the password holds '%s', which adb input text types as a space; the tester signs this "
+                           "account in")
+    return "input text '" + secret.replace(" ", "%s").replace("'", "'\\''") + "'"
+
+
+def type_secret(run_dir: Path, platform: str, alias: str, root: Path = ROOT, runner=None, env: dict | None = None,
+                target: str = "phone", delay_ms: int | None = None) -> str:
+    """Type the stored password of one test account into the field that has the focus (0.7.6, rule 9): the same accounts
+    as device account (the run's), only from the executor pane of the platform (QA_ROLE exec-<platform>), returns only
+    "typed". Android: `input text` through `adb shell`, the line sent on its standard input, so the password is not in
+    the Mac's process list; iOS: `agent-device type` in the run's session (agent-device logs typed text as a
+    placeholder). An error never carries the password: tool output is masked before it is raised."""
+    from scripts.common import account_password
+    _require_known(platform)
+    run_dir = Path(run_dir)
+    env = dict(os.environ if env is None else env)
+    if env.get("QA_ROLE") != f"exec-{platform}":
+        raise HarnessError(f"device type-secret runs only in the {platform} executor's pane; the superagent and the other "
+                           "roles never type a password (rule 9)")
+    if env.get("QA_RUN_DIR") and Path(env["QA_RUN_DIR"]).resolve() != run_dir.resolve():
+        raise HarnessError("device type-secret types only for the run of this pane (QA_RUN_DIR)")
+    allowed = run_aliases(run_dir, [platform])
+    if alias not in allowed:
+        raise HarnessError(f"{alias!r} is not an account of this run ({', '.join(sorted(allowed)) or 'none set'}); "
+                           "the superagent sets it with python3 qa.py state account")
+    secret = account_password(root, alias)
+    if secret is None:
+        raise HarnessError(f"{alias!r} has no password in config/test-accounts.local.json: human_auth_required, the "
+                           "tester signs in (references/auth.md)")
+    session = load_session(run_dir, platform, root)
+    if session.get("released_at"):
+        raise HarnessError(f"the {platform} device of this run is released")
+    runner = runner or subprocess.run
+    from scripts import account_mask
+    masked = [{"alias": alias, "identifier": secret, "kind": "password"}]
+    try:
+        if platform == "android":
+            if target != "phone":
+                raise HarnessError("Android types on the reserved phone only")
+            line = android_input_text(secret)
+            proc = runner(android.Adb(session["device"]["serial"])._argv(["shell"]), input=line + "; exit $?\n",
+                          capture_output=True, text=True, timeout=60)
+            tool = "adb shell input text"
+        else:
+            target_udid(session, target)  # a simulator target needs a reserved simulator
+            argv = [AGENT_DEVICE, "type", secret, "--session", agent_device_session(session["run_id"], platform, target)]
+            if delay_ms:
+                argv += ["--delay-ms", str(int(delay_ms))]
+            proc = runner(argv, capture_output=True, text=True, timeout=120)
+            tool = "agent-device type"
+    except subprocess.TimeoutExpired:  # its message holds the command line, so never pass it on
+        raise HarnessError(f"typing the password timed out on {platform}; check the device and the focused field") from None
+    except OSError as exc:
+        raise HarnessError(f"typing the password failed on {platform}: {type(exc).__name__}") from None
+    if proc.returncode != 0:
+        detail = account_mask.mask_text(((proc.stderr or "") + " " + (proc.stdout or "")).strip(), masked)[0]
+        raise HarnessError(f"{tool} failed: {detail[:300] or 'no output'}; focus the password field and try once more, "
+                           f"else the case is BLOCKED with \"sign in {alias} on <device>\"")
+    return "typed"
 
 
 def stay_awake(run_dir: Path, platform: str, on: bool, root: Path = ROOT, runner=subprocess.run) -> dict:

@@ -63,7 +63,9 @@ No physical phone, no agent-device, no `python3 qa.py device` or `exec` command 
 outside `automation/` and your result file; no change of a test case, the plan, the registry or app knowledge; no
 Proxyman rules (the superagent runs the mutation probe); no git commands (the tester reviews and the superagent
 commits); no conditional logic beyond a platform branch; no fixed pauses; no coordinates unless a testability gap is
-written; no secrets or account identifiers in a flow (environment variables from the wrapper only).
+written; no secrets or account identifiers in a flow (environment variables from the wrapper only: a sign-in types
+`${MAESTRO_QA_ACCOUNT_IDENTIFIER}` and `${MAESTRO_QA_ACCOUNT_PASSWORD}`, which the harness sets for the account of the
+flow's case when the registry stores its password).
 
 ## Criteria
 

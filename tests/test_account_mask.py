@@ -200,7 +200,8 @@ def test_account_command_gives_one_run_account(exec_run, deployed):
         devices.account(exec_run, "android", "B", deployed)
     state.assign_account(exec_run, "android", "B", deployed)
     entry = devices.account(exec_run, "android", "B", deployed)
-    assert entry == {"alias": "B", "identifier": IDENTIFIER, "role": "customer", "notes": "code in the mailbox app"}
+    assert entry == {"alias": "B", "identifier": IDENTIFIER, "role": "customer", "notes": "code in the mailbox app",
+                     "password_stored": False}  # 0.7.6: whether a password is stored, never the password
     with pytest.raises(HarnessError, match="not an account of this run"):
         devices.account(exec_run, "android", "A", deployed)
     devices.reserve(exec_run, "android", None, deployed, FakeDevice())
@@ -222,7 +223,9 @@ def test_executors_never_read_the_registry_file(deployed):
         assert decision and decision.kind == "deny" and "device account" in decision.reason
     api = guards.pre_tool_use({"tool_name": "Read", "tool_input": {"file_path": path}, "agent_type": "exec-api"}, deployed, {})
     assert api and api.kind == "deny"
-    assert guards.pre_tool_use({"tool_name": "Read", "tool_input": {"file_path": path}}, deployed, {}) is None
+    # 0.7.6: the registry may hold passwords, so the superagent is refused too (test_account_passwords.py)
+    superagent = guards.pre_tool_use({"tool_name": "Read", "tool_input": {"file_path": path}}, deployed, {})
+    assert superagent and superagent.kind == "deny"
 
 
 def test_written_explore_run_files_with_an_identifier_are_refused(explore_run, deployed):

@@ -283,7 +283,7 @@ def check_message(run_dir: Path, rel: str, role: str, root: Path = ROOT) -> list
         problems.append(f"{rel} holds what looks like a token or a one-time code (rule 9)")
     from scripts import account_mask
     if account_mask.mask_text(text, account_mask.load(root))[1]:
-        problems.append(f"{rel} names a test account identifier; use the account's alias (rule 9)")
+        problems.append(f"{rel} names a test account identifier or password; use the account's alias (rule 9)")
     return problems
 
 

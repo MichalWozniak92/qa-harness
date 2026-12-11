@@ -218,6 +218,46 @@ def check_settings(root: Path) -> list:
     return [("FAIL" if problems else "OK", "harness settings", "; ".join(problems) or "deny rules, env, sandbox and mode present")]
 
 
+REGISTRY = "config/test-accounts.local.json"
+REGISTRY_DENY = [f"Read(./{REGISTRY})", f"Edit(./{REGISTRY})"]
+
+
+def check_account_registry(root: Path) -> list:
+    """The test account registry may hold passwords (0.7.6, rule 9): never tracked by git, mode 600, closed to every
+    session by deny rules and the sandbox in the project settings and the pane settings; only harness scripts read it."""
+    from scripts import common
+    root = Path(root)
+    results = []
+    problems = []
+    for rel in (".claude/settings.json", "config/claude/pane-settings.json"):
+        settings = _read_json_quiet(root / rel)
+        deny = (settings.get("permissions") or {}).get("deny") or []
+        problems += [f"{rel} lacks the deny rule {rule}" for rule in REGISTRY_DENY if rule not in deny]
+        if f"./{REGISTRY}" not in (((settings.get("sandbox") or {}).get("filesystem") or {}).get("denyRead") or []):
+            problems.append(f"{rel} lacks ./{REGISTRY} in sandbox.filesystem.denyRead")
+    results.append(("FAIL" if problems else "OK", "account registry rules", "; ".join(problems) or
+                    "deny rules and the sandbox close the registry to every session; scripts read it"))
+    path = root / REGISTRY
+    if not path.is_file():
+        return results
+    if _git(root, "ls-files", "--", REGISTRY).strip():
+        why = (f"{REGISTRY} is tracked by git and may hold passwords: git rm --cached {REGISTRY}, commit, and change "
+               "every password that reached a remote")
+        results.append(("FAIL", "account registry in git", why))
+    problem = common.registry_mode_problem(root)
+    results.append(("WARN" if problem else "OK", "account registry mode", problem or "600"))
+    try:
+        short = sorted(a.get("alias") or "?" for a in common.registry_secrets(root)
+                       if isinstance(a.get("password"), str) and len(a["password"]) < common.PASSWORD_MIN_LENGTH)
+    except HarnessError as exc:
+        return results + [("FAIL", "account registry", str(exc))]
+    if short:
+        why = (f"{', '.join(short)}: shorter than {common.PASSWORD_MIN_LENGTH} characters, so it cannot be masked; the "
+               "harness never types it and the tester signs in")
+        results.append(("WARN", "account registry passwords", why))
+    return results
+
+
 def check_workspace(root: Path, home: Path = HOME) -> list:
     """Claude Code keys workspace trust by the git top level (live check, build step 1)."""
     projects = _read_json_quiet(home / ".claude.json").get("projects") or {}
@@ -452,7 +492,8 @@ def run(root: Path = ROOT, versions_only: bool = False) -> list:
     results += check_remotes(root, data, defaults)
     if versions_only:
         return results
-    results += check_settings(root) + check_isolation(root) + check_parent_content(root) + check_workspace(root) + check_git_hooks(root)
+    results += check_settings(root) + check_account_registry(root) + check_isolation(root) + check_parent_content(root)
+    results += check_workspace(root) + check_git_hooks(root)
     results += check_dev_venv(root) + check_herdr() + check_finished_runs(root, data or defaults)
     if {"mobile-ios", "mobile-android"} & set(modules):
         results += check_mobile(modules)
