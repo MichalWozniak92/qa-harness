@@ -666,7 +666,7 @@ runs come in phase 3 (`docs/harness/specs/2026-12-07-exploration-mode-design.md`
 | `modules` | Enabled modules (`/qa-init --change` switches them between tasks). |
 | `project_slug` | Keychain namespace `qa-harness.<slug>.<service>`. |
 | `project_stage`, `ai_policy`, `data_rules` | Stage; what may reach Claude and how text is sanitized (rule 25). |
-| `environments`, `default_environment`, `production_markers` | Test environments; production is always refused. |
+| `environments`, `default_environment`, `production_markers` | Test environments; production is always refused. A plain marker matches environment names and hosts as a substring (`example.com` also refuses `api.example.com`); `=example.com` names one exact production host, that host and `www.example.com` only, so a staging API on `api.example.com` stays allowed (0.7.6). |
 | `tracker` | Jira site, cloud ID, project key, JQL scope, `jira_comment_publish` (`draft` until you switch to `after_consent`). |
 | `ac_location` | Where acceptance criteria live: a description section or a custom field. |
 | `jira_sync_window_months`, `db_max_staleness_hours`, `stats_max_rows` | Sync window (24), staleness before a counting query syncs first (4 h), row cap (50). |

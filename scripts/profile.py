@@ -64,11 +64,56 @@ def platforms(data: dict) -> list[str]:
     return [platform for module, platform in mapping if module_enabled(data, module)]
 
 
+DEFAULT_MARKERS = ("prod", "production", "live")
+
+
+def exact_host_marker(marker) -> str | None:
+    """The host a marker of the exact form names: "=example.com" is that production host and its "www." form only, not
+    its other subdomains (0.7.6: a deployment whose staging API is api.example.com could not block example.com). None
+    for a plain marker, which matches as a substring as it always did."""
+    if not isinstance(marker, str) or not marker.startswith("="):
+        return None
+    return marker[1:].strip().lower().rstrip(".")
+
+
+def host_of(value: str) -> str:
+    """The host of a URL, or of a bare host name (a port, a path and user information dropped)."""
+    text = str(value or "").strip().lower()
+    host = urlsplit(text).hostname if "://" in text else text.split("/", 1)[0].rsplit("@", 1)[-1].split(":", 1)[0]
+    return (host or "").rstrip(".")
+
+
+def matches_exact_host(value: str, marker) -> bool:
+    """Whether a URL or host is the exact host of an "=" marker or its "www." form."""
+    exact = exact_host_marker(marker)
+    host = host_of(value)
+    return bool(exact) and bool(host) and host in (exact, "www." + exact)
+
+
 def is_production(environment: str, data: dict) -> bool:
-    """An environment named like production is never a QA target, whatever the profile lists (rule 8)."""
+    """An environment named like production is never a QA target, whatever the profile lists (rule 8). A plain marker
+    matches between non-letters anywhere in the name or URL; an "=host" marker only that host and its www. form."""
     name = environment.lower()
-    markers = [m.lower() for m in data.get("production_markers", ["prod", "production", "live"])]
-    return any(re.search(r"(?:^|[^a-z])" + re.escape(m) + r"(?:[^a-z]|$)", name) for m in markers)
+    for marker in data.get("production_markers", list(DEFAULT_MARKERS)):
+        if exact_host_marker(marker) is not None:
+            if matches_exact_host(name, marker):
+                return True
+        elif marker and re.search(r"(?:^|[^a-z])" + re.escape(marker.lower()) + r"(?:[^a-z]|$)", name):
+            return True
+    return False
+
+
+def is_production_host(host: str, markers) -> bool:
+    """A host that is production for the hosts' checkers (API client, environment check, web): a plain marker anywhere
+    in it, as those checkers always matched, or the exact host of an "=" marker (also its www. form)."""
+    host = host_of(host)
+    for marker in markers or []:
+        if exact_host_marker(marker) is not None:
+            if matches_exact_host(host, marker):
+                return True
+        elif marker and marker.lower() in host:
+            return True
+    return False
 
 
 def check_environment(environment: str | None, data: dict) -> str | None:

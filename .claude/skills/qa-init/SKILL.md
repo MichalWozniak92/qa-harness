@@ -73,7 +73,8 @@ Rounds of at most 4 questions, each with 2-4 options and your recommendation fir
    `critical-paths --by <tester>`, `env-dependencies --by <tester>`, `test-commands --by <tester>`,
    `localization-findings`. Show critical paths and potential defects to the tester first.
 8. **Interview**: everything the brief lists that the repository did not answer: platforms, build sources and
-   provenance, environments, devices, modules, API test framework, automation handover, business risks, known
+   provenance, environments and production markers (`profile.production_markers`: plain markers match as substrings;
+   `=example.com` for a production host whose subdomains are test hosts), devices, modules, API test framework, automation handover, business risks, known
    pains, source hierarchy, critical paths, test commands, user roles, environment dependencies, retest statuses,
    UI work labels, `pr` suite time limit, artifact language, Jira publication, scenario limit, run budget,
    retention, allowed remote, UX/WCAG, Figma (designs, seat, viewer export), Miro and Lucid, Proxyman certificate

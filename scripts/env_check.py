@@ -86,7 +86,7 @@ def _allowed(url: str, data: dict, environment: str | None, headers: dict | None
         return f"header {credential} carries credentials; secrets never go into the profile (rule 9)"
     if environment and profile_mod.is_production(environment, data):
         return "production environment"
-    if any(marker and marker.lower() in host.lower() for marker in data.get("production_markers", [])):
+    if profile_mod.is_production_host(host, data.get("production_markers", [])):  # "=host": that host only (0.7.6)
         return f"host {host} matches a production marker (rule 8)"
     return None
 

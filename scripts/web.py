@@ -76,7 +76,8 @@ def environment(data: dict, name: str | None = None) -> tuple[str, str]:
     if name not in urls:
         raise HarnessError(f"web.base_urls has no {name!r} (known: {', '.join(urls)})")
     if profile_mod.is_production(name, data) or any(profile_mod.is_production(part, data)
-                                                     for part in re.split(r"[.\-/]", urlsplit(urls[name]).hostname or "")):
+                                                     for part in re.split(r"[.\-/]", urlsplit(urls[name]).hostname or "")) \
+            or any(profile_mod.matches_exact_host(urls[name], m) for m in data.get("production_markers", [])):  # "=host"
         raise HarnessError(f"{name} ({urlsplit(urls[name]).hostname}) matches a production marker (rule 8)")
     return name, urls[name]
 

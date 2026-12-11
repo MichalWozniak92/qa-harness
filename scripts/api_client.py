@@ -7,7 +7,8 @@ tester consented to in run.json), `QA_RUN_DIR`, `QA_CASE`, `QA_PLATFORM`, `QA_AC
 API sign-in of an account with a stored password `QA_ACCOUNT_IDENTIFIER` and `QA_ACCOUNT_PASSWORD` (0.7.6, masked).
 
 Safety (brief section 9, rule 8): GET by default; a write method only when its method and path prefix are in
-QA_API_WRITES; never a host that matches a production marker; every write is appended to `api-writes.jsonl` in the run
+QA_API_WRITES; never a host that matches a production marker (the built-in ones and, since 0.7.6, the profile's from
+`QA_API_PRODUCTION_MARKERS`, where "=example.com" names one exact host); every write is appended to `api-writes.jsonl` in the run
 folder with the response status, so api_run.py records it as an external write (rule 60). Response bodies saved as
 evidence are sanitized first (allowlist of keys is the test's job, redact_keys always apply).
 """
@@ -56,8 +57,10 @@ class ApiClient:
     def __init__(self, base_url: str, headers: dict | None = None, token: str | None = None, writes: list[str] | None = None,
                  run_dir: Path | None = None, case: str | None = None, timeout: float = 30, opener=None,
                  production_markers=PRODUCTION):
+        from scripts.profile import is_production_host
         host = urlsplit(base_url).hostname or ""
-        if not host or any(marker in host.lower() for marker in production_markers):
+        # the built-in markers always apply, the profile's (QA_API_PRODUCTION_MARKERS, an "=host" form included) on top
+        if not host or is_production_host(host, [*PRODUCTION, *production_markers]):
             raise ApiRefused(f"{host or base_url!r} is not an allowed test host (rule 8)")
         self.base_url, self.headers, self.token = base_url.rstrip("/"), dict(headers or {}), token
         self.writes, self.run_dir, self.case, self.timeout = list(writes or []), run_dir, case, timeout
@@ -71,7 +74,8 @@ class ApiClient:
             raise ApiRefused("QA_API_BASE_URL is not set: run the test through python3 qa.py api run")
         return cls(base, json.loads(env.get("QA_API_HEADERS") or "{}"), env.get("QA_API_TOKEN") or None,
                    json.loads(env.get("QA_API_WRITES") or "[]"), Path(env["QA_RUN_DIR"]) if env.get("QA_RUN_DIR") else None,
-                   env.get("QA_CASE"), opener=opener)
+                   env.get("QA_CASE"), opener=opener,
+                   production_markers=json.loads(env.get("QA_API_PRODUCTION_MARKERS") or "[]"))
 
     def request(self, method: str, path: str, query: dict | None = None, body=None, headers: dict | None = None) -> Response:
         method = method.upper()

@@ -181,7 +181,8 @@ def run_test(run_dir: Path, test: Path, case: str | None = None, platform: str |
                QA_API_TOKEN=borrowed["token"], QA_API_WRITES=json.dumps(writes), QA_RUN_DIR=str(run_dir), QA_CASE=case or "",
                QA_PLATFORM=platform or "", QA_ACCOUNT=result["account"] or "", QA_UI_STEP_AT=ui_step_at or iso(),
                QA_API_REDACT_KEYS=json.dumps(api.get("redact_keys") or []), QA_FLOW_HEADERS=json.dumps(flow_headers),
-               QA_TOKEN_SUBJECT=borrowed["subject"], QA_API_STATE_FIELDS=json.dumps(api.get("state_fields") or []))
+               QA_TOKEN_SUBJECT=borrowed["subject"], QA_API_STATE_FIELDS=json.dumps(api.get("state_fields") or []),
+               QA_API_PRODUCTION_MARKERS=json.dumps(data.get("production_markers") or []))  # rule 8 in the client (0.7.6)
     from scripts import account_mask, secrets_exec
     # An API setup that signs in reads QA_ACCOUNT_IDENTIFIER and QA_ACCOUNT_PASSWORD (the `credentials` fixture) when the
     # account has a stored password; the values are masked in the output and the JUnit report (0.7.6, rule 9).

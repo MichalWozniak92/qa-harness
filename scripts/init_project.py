@@ -80,7 +80,8 @@ def profile_markdown(data: dict) -> str:
         f"- Stage: {data['project_stage']}",
         f"- Modules: {', '.join(data['modules'])}",
         f"- Platforms: {', '.join(profile_mod.platforms(data)) or 'none'}",
-        f"- Environments: {', '.join(data['environments'])} (default {data['default_environment']}); never production",
+        (f"- Environments: {', '.join(data['environments'])} (default {data['default_environment']}); never production "
+         f"(markers: {', '.join(data.get('production_markers') or []) or 'none'}; '=host' is one exact host)"),
         f"- Jira project: {data['tracker'].get('project_key') or 'not set'}; comments: {data['tracker']['jira_comment_publish']}",
         f"- Artifact language: {data['artifact_language']}",
         f"- Run budget: {data['run_budget']}",

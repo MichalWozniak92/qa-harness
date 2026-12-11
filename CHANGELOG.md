@@ -37,6 +37,13 @@ needs the tester's consent (`--allow-major`).
   - `references/auth.md`: `app_login` with a stored password is no longer `human_auth_required`, a password missing from
     the registry still is; accounts without a password keep the one-time code sign-in. README layout row, security
     section and troubleshooting, CLAUDE.md hard rule 9, executor orders and cleanup orders say the same.
+- Production markers can name one exact host (optional request): a marker starting with `=` (`=example.com`) refuses
+  that host and its `www.` form only, never its other subdomains, so a staging API on `api.example.com` stays allowed;
+  a plain marker still matches as a substring, as before. `profile.is_production` (qa.py start, the guard on
+  `--environment`, API runs, Postman), `profile.is_production_host` (the API client, the environment check) and
+  `web.environment` apply it. The API client now also gets the profile's markers (`QA_API_PRODUCTION_MARKERS`, on top
+  of its built-in `prod`, `production`, `live`); before, it saw the built-in ones only. Schema description and pattern,
+  rule 8, README configuration table, the `/qa-init` interview and the generated project profile updated.
 
 ## 0.7.5 (2026-12-10, fixes from the first discovery in a deployment)
 

@@ -161,7 +161,13 @@
       "$ref": "#/$defs/nullableString"
     },
     "production_markers": {
-      "$ref": "#/$defs/stringList"
+      "type": "array",
+      "description": "Production is never a QA target (rule 8). A plain marker (\"prod\", \"example.com\") matches environment names, URLs and hosts as a substring, so \"example.com\" also refuses api.example.com. A marker starting with \"=\" (\"=example.com\") names one exact production host: that host and its www. form only, never its other subdomains, so a staging API on api.example.com stays allowed (0.7.6). Checked by qa.py start, the guard on --environment, the API client, the environment check, the web module and Postman.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^(?:=[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|[^=].*)$"
+      }
     },
     "artifact_root": {
       "type": "string",
