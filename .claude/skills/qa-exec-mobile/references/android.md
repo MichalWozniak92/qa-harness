@@ -10,7 +10,7 @@ From brief section 11 ("Android: maintenance and limits", "Debug menus and switc
   (`platforms.android.debug`). Every change in it is test setup: record the key and the value before and after with
   `python3 qa.py device note`, describe it in words, not with a screenshot, and restore it. Feature flags set to ON or OFF
   go back to SERVER.
-- Some fixtures still send real requests; their submit is mocked in Proxyman (build step 8), not executed live.
+- Some fixtures still send real requests; their submit is mocked in Proxyman (skill qa-mocks), not executed live.
 - Text entry with spaces through the keyboard is `agent-device fill`/`type`; never raw `adb shell input`.
 - A fresh install only through `python3 qa.py device fresh-install <run> --platform android` when the order's
   Permissions allow it and the case's setup asks for it: the script stops the app and clears its data (`pm clear`); the

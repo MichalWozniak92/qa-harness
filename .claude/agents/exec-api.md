@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Write, Edit, Bash
 disallowedTools: Agent, WebFetch, WebSearch
 model: sonnet
 permissionMode: dontAsk
-skills: [qa-exec-api]
+skills: [qa-exec-api, qa-mocks]
 background: true
 ---
 

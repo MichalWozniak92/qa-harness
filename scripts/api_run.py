@@ -7,6 +7,9 @@
   token borrowed for the account of the platform (run.json `accounts`), the write methods the tester consented to in
   this run (consents `api-write:<METHOD>`, scope "PATCH /path ..."). Output is masked, JUnit goes to `junit/`, and the
   outcome to `state-checks/<case>-<platform>-<kind>.json` (PASS, FAIL or BLOCKED with what unblocks it).
+- `run <run> automation/api/test_<scenario>_payload.py --kind payload --case <scenario> --platform p` (build step 8):
+  the test GETs the real response and the `mock_payload` fixture writes `payloads/mocked/<scenario>.json` with one JSON
+  subtree changed (mock_payloads.py), for a Map Local rule of the skill qa-mocks.
 - `check <run> --case L-x --platform p`: the state check of a `ui+state` case right after its UI step (rule 59): the
   front executor calls it, the runner gives the observation, the test was written beforehand by the API executor
   (`automation/api/test_<case>_state.py`). `setup` and `restore` run `test_<case>_setup.py` and
@@ -30,7 +33,7 @@ from pathlib import Path
 from scripts import api_token, profile as profile_mod
 from scripts.common import ROOT, HarnessError, iso, now_utc, parse_iso, read_json, write_json_atomic
 
-KINDS = ("api", "state", "setup", "restore")
+KINDS = ("api", "state", "setup", "restore", "payload")  # payload: a mocked body from a real GET (build step 8)
 ACCOUNTS = "config/test-accounts.local.json"
 WRITE = re.compile(r"\b(POST|PUT|PATCH|DELETE)\s+(/\S*)")
 

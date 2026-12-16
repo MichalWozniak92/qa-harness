@@ -4,6 +4,43 @@ All notable changes to the harness core. Every core change bumps `VERSION` (sema
 adds an entry here; deployments receive core changes through `python3 qa.py upgrade`. A major version
 needs the tester's consent (`--allow-major`).
 
+## 0.8.0 (2026-12-16, build step 8: Proxyman mocks and network conditions)
+
+- Skill `qa-mocks` (a procedure like `qa-test-data`, loaded by the executors and the API executor; the superagent's part
+  is linked from `qa-ticket` step 4): which kind of rule a case needs, payloads, the exact URL, switching the rule
+  inside the case, a fresh fetch, the proof, the Mocked FE label and cleanup.
+- `python3 qa.py proxy rule add` kinds besides `block`, `status` and `once`:
+  - `map`: a Map Local answer to one exact request (scheme, host, path and the full query as the app sends it, one
+    method, no wildcard) with a payload from `payloads/mocked/` and a status (default 200);
+  - `patch`: a Scripting rule that changes one JSON subtree of the real response (`--pointer`, `--op set|remove`,
+    `--value`, `--shape-change`); the script checks the method, path and query again, keeps the value's JSON type and
+    marks its work in `X-QA-Mock` (or `X-QA-Mock-Skip: path missing|type differs`, the response unchanged);
+  - `delay`: the response held for `--delay-ms` (100 to 25000; `sleep` in Scripting), with `--status` then an error;
+  - `network`: a Network Condition rule with a `--profile` for one host (Proxyman keeps only the host and one active
+    condition; the harness refuses a second one).
+- Rules of cases (`--case`, repeatable) are created switched off (`--on` keeps a rule of the whole run on). Proxyman rules
+  act on every phone, so `exec plan` puts the cases with rules into groups of one platform after the other groups (batch
+  `mock: true`, nothing beside them; the tester's `exec-manual` batch waits for them) and `exec order` switches off the
+  rules of other cases first (`proxyman_rules.quiesce`). An automated case with a rule runs by the agent on the phone
+  (a flow's app start may reset the debug-menu proxy). The order lists each case's rules with what they do.
+- `once` rules are re-armed when switched on again (a new `sharedState` key), so one retry of a case meets the error again.
+- Proof of use (gate 6): `rule proof` reads the `X-QA-Mock` mark and, for `patch`, the new value back from the body
+  Proxyman recorded (`query_flow_body`); a network condition's proof lists the host's flows while the rule was on; the
+  tool notes (local file paths) are never copied; the proof carries `data_mode`. `validate_evidence.py` accepts a Mocked
+  FE PASS only with a rule proof of that case and platform whose effect was seen (a file that only names a rule no
+  longer counts). Network conditions (`block`, `delay` without a status, `network`) keep the data mode Live.
+- Payloads (`scripts/mock_payloads.py`): one subtree changed at a JSON pointer, the JSON type kept unless the case names
+  why a contract change is in scope, masked like `save_payload` (redact keys, account identifiers and passwords), with a
+  meta file (source, pointer, types, hashes). Writers: the API executor through the new `mock_payload` fixture and
+  `python3 qa.py api run ... --kind payload` (requested with `python3 qa.py exec api-order <run> --payload
+  "<scenario>|<METHOD> <path>|<change>"`), or without the API module `python3 qa.py proxy payload <run> --scenario <s>
+  --flow <id> --pointer <p> --value <json>` from a flow Proxyman saves to a temporary folder (deleted right after).
+- `python3 qa.py proxy flows <run> --host <host> [--path] [--method]`: the captured requests of one host with their exact
+  URLs (secrets redacted), statuses, times and flow IDs. `proxy flows` and `proxy payload` are the superagent's (guard).
+- Tool updates with the tester's consent: claude-code 2.1.340, agent-device 0.21.47, node 26.15.0, poppler 26.12.0,
+  testomatio-reporter 2.29.0 (`testomat_junit.py`), playwright 1.65.2 (Chromium build 1255 unchanged), typescript-eslint
+  8.75.0, coverage 7.18.0. After the upgrade a deployment with the web module runs `python3 qa.py web setup`.
+
 ## 0.7.6 (2026-12-11, changes the tester asked for after the first discovery in a deployment)
 
 - Full test account credentials in the registry (the tester's decision for every project; rule 9 rewritten): an entry of

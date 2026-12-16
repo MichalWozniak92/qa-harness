@@ -167,9 +167,9 @@ def cmd_exec(args) -> int:
             group = exec_queue.next_group(run)
             _print({"next": [b["id"] for b in group], "group": group[0].get("group") if group else None})
     elif op == "api-order":
-        order = exec_queue.write_api_order(run_dir, ROOT, args.case)
+        order = exec_queue.write_api_order(run_dir, ROOT, args.case, args.payload)
         _print({"order": f"orders/exec-api-b{order['batch']}.md", "cases": [c["id"] for c in order["cases"]],
-                "restore": list(order["restore"]), "writes": order["writes"]})
+                "payloads": [p["file"] for p in order["payloads"]], "restore": list(order["restore"]), "writes": order["writes"]})
     elif op == "compare":
         from scripts import platform_comparison
         if args.classify:
@@ -520,7 +520,7 @@ def register(sub) -> None:
     ops = s.add_subparsers(dest="op", required=True)
     o = ops.add_parser("tokens"); o.add_argument("run"); o.add_argument("--platform"); o.add_argument("--account")
     o = ops.add_parser("run"); o.add_argument("run"); o.add_argument("test"); o.add_argument("--case"); o.add_argument("--platform")
-    o.add_argument("--kind", choices=["api", "state", "setup", "restore"], default="api"); o.add_argument("--account")
+    o.add_argument("--kind", choices=["api", "state", "setup", "restore", "payload"], default="api"); o.add_argument("--account")
     o.add_argument("--dry-run", action="store_true", help="collect only: syntax, imports and fixtures, no request")
     for name in ("check", "setup"):
         o = ops.add_parser(name); o.add_argument("run"); o.add_argument("--case", required=True)
@@ -609,6 +609,8 @@ def register(sub) -> None:
     o.add_argument("--by", default="superagent", help="who asked for the repeat (recorded in run.json)")
     o = ops.add_parser("next"); o.add_argument("run"); o.add_argument("--platform")
     o = ops.add_parser("api-order"); o.add_argument("run"); o.add_argument("--case", action="append")
+    o.add_argument("--payload", action="append", help="\"<scenario>|<METHOD> <path>|<the change>\": a mocked payload the API "
+                   "executor writes to payloads/mocked/<scenario>.json (build step 8, skill qa-mocks)")
     o = ops.add_parser("compare"); o.add_argument("run")
     o.add_argument("--classify", nargs=2, metavar=("CASE", "DIFFERENCE"), help="product or setup for a differing row")
     o.add_argument("--note")

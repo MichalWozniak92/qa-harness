@@ -273,6 +273,60 @@
               "type": "string"
             },
             "description": "A design comparison case: the frames <screen>__<state> to capture with device shot --design (rule 41)"
+          },
+          "mocks": {
+            "type": "array",
+            "description": "Proxyman rules of the case (build step 8, skill qa-mocks): created off by the superagent, switched on and off by the executor inside the case; data_mode Mocked FE for a mock, Live for a network condition",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "rule",
+                "scenario",
+                "kind",
+                "url",
+                "data_mode",
+                "effect"
+              ],
+              "properties": {
+                "rule": {
+                  "type": "string",
+                  "pattern": "^qa-"
+                },
+                "scenario": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "map",
+                    "patch",
+                    "status",
+                    "once",
+                    "block",
+                    "delay",
+                    "network"
+                  ]
+                },
+                "method": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "url": {
+                  "type": "string"
+                },
+                "data_mode": {
+                  "enum": [
+                    "Mocked FE",
+                    "Live"
+                  ]
+                },
+                "effect": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

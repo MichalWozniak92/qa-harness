@@ -79,7 +79,7 @@
       "number": 6,
       "name": "Mock use proof",
       "when": "Before a Mocked FE pass",
-      "condition": "A flow handled by a qa- rule in Proxyman (get_flow_detail debuggingTools, proof file in proxy/ from python3 qa.py proxy rule proof, 0.5.10) and a visible effect in the UI.",
+      "condition": "A rule proof of the case and platform (proxy/<case>-<platform>-<scenario>-rule-proof.json from python3 qa.py proxy rule proof): flows the qa- rule handled (get_flow_detail debuggingTools) with its effect seen (the status, or the script's mark and the new value read back from the recorded body, 0.8.0), checked by validate_evidence.py, and a visible effect in the UI.",
       "owner": "executor, verifier",
       "automation": "yes",
       "modules": [
@@ -87,7 +87,7 @@
       ],
       "build_step": 8,
       "script": "scripts/proxyman_rules.py",
-      "test": "tests/test_proxy_ctl.py"
+      "test": "tests/test_step8_mocks.py"
     },
     {
       "number": 7,

@@ -12,6 +12,10 @@ Fixtures:
   skipped, and api_run.py reports the check as BLOCKED.
 - `save_payload`: writes a sanitized JSON body to `payloads/real/<case>-<name>.json` in the run folder as evidence
   (redact_keys, then every test account identifier and password masked by value).
+- `mock_payload` (build step 8): `mock_payload("<scenario>", base=<real response>, pointer="/data/items", value=[])`
+  writes `payloads/mocked/<scenario>.json` with exactly one JSON subtree changed and the same masking as save_payload,
+  plus a meta file (source, pointer, types, hashes) for the report; `op="remove"` and a change of the value's JSON type
+  need `shape_change="<why the invalid shape is in scope>"`; `body=` writes a body built from the schema alone.
 - `credentials`: the identifier and stored password of the case's account for an API sign-in setup (0.7.6), from
   `QA_ACCOUNT_IDENTIFIER` and `QA_ACCOUNT_PASSWORD`; the test is skipped when the account has no stored password.
 
@@ -31,9 +35,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from scripts.api_client import ApiClient, redact
-
-DEFAULT_REDACT = ["password", "token", "secret", "authorization", "cookie", "apikey", "api_key"]
+from scripts.api_client import DEFAULT_REDACT, ApiClient, redact
 
 
 def _redact_keys() -> list[str]:
@@ -145,6 +147,24 @@ def captured():
                         "and run the check again")
         return [f for f in flows if (method is None or f["method"] == method.upper()) and (path is None or f["path"] == path)]
     return select
+
+
+@pytest.fixture
+def mock_payload(qa_case):
+    def write(scenario: str, base=None, *, pointer: str | None = None, op: str = "set", value=None,
+              shape_change: str | None = None, body=None, source: dict | None = None) -> dict:
+        from scripts import mock_payloads
+        run_dir = Path(qa_case["run_dir"] or ".")
+        origin = {"kind": "api", **(source or {})}
+        if body is not None:
+            return mock_payloads.write(run_dir, scenario, body, origin, None, _redact_keys(), _secret_values(),
+                                       writer="api executor (schema)")
+        if base is None or pointer is None:
+            raise ValueError("mock_payload needs the real response (base=) and the JSON pointer of the one subtree to change "
+                             "(pointer=), or a body built from the schema (body=)")
+        return mock_payloads.derive(run_dir, scenario, base, op, pointer, value, shape_change, origin, _redact_keys(),
+                                    _secret_values(), writer="api executor")
+    return write
 
 
 @pytest.fixture

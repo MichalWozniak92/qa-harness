@@ -1,6 +1,6 @@
 """web.py: the web module (brief sections 8 and 9, build step 7). `python3 qa.py web ...`.
 
-Playwright 1.65.1 and the TypeScript lint of gate 17 are pinned in the harness root's `package.json` and installed
+Playwright 1.65.2 and the TypeScript lint of gate 17 are pinned in the harness root's `package.json` and installed
 locally (`node_modules/` ignored; decision 2026-12-05). The exec-web pane runs Playwright's test agents as its own
 procedure (skill qa-exec-web): its MCP server `playwright-test` drives the browser, the generator writes tests into the
 run folder with assertions from the case, the light healer may change locators and waits but never an expected value

@@ -27,6 +27,7 @@ from urllib.parse import urlencode, urlsplit
 from scripts.common import direct_opener
 
 PRODUCTION = ("prod", "production", "live")
+DEFAULT_REDACT = ["password", "token", "secret", "authorization", "cookie", "apikey", "api_key"]
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 

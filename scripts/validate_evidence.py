@@ -344,11 +344,25 @@ def _flaky_run(run_dir: Path, junit: Path) -> bool:
     return False
 
 
+MOCK_PROOF_KINDS = {"map", "patch", "status", "once"}
+
+
 def _mock_proof(run_dir: Path, scenario: dict) -> bool:
-    """Gate 6: a Proxyman export in the evidence that names a qa- rule."""
+    """Gate 6 (build step 8): a rule proof in the evidence (`python3 qa.py proxy rule proof`) of a mock for this case and
+    platform, with flows the qa- rule handled and its effect seen (the status it answers, or the script's mark and the
+    new value read back from the recorded body). A network condition proves no mocked data (its data mode is Live), and
+    a file that only names a rule is no proof."""
     for rel in scenario.get("evidence") or []:
         path = Path(run_dir) / rel
-        if rel.startswith("proxy/") and path.is_file() and re.search(r"\bqa-[A-Za-z0-9_-]+", path.read_text(errors="replace")):
+        if not (rel.startswith("proxy/") and rel.endswith("-rule-proof.json") and path.is_file()):
+            continue
+        try:
+            proof = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        mode = proof.get("data_mode") or ("Mocked FE" if proof.get("kind") in MOCK_PROOF_KINDS else "Live")
+        if (mode == "Mocked FE" and str(proof.get("rule", "")).startswith("qa-") and proof.get("case") == scenario["id"]
+                and proof.get("platform") == scenario["platform"] and proof.get("flows") and proof.get("effect_seen")):
             return True
     return False
 
@@ -501,7 +515,8 @@ def _check_agent(run_dir: Path, scenario: dict, case: dict, files: list[Path], w
             else:
                 notes.append("the tree holds no text the expected result names: the Verifier views the screenshot (gate 7)")
     if scenario.get("data_mode") in {"Mocked FE", "Mixed"} and not _mock_proof(run_dir, scenario):
-        problems.append("Mocked FE without a flow handled by a qa- rule in the evidence (gate 6)")
+        problems.append("Mocked FE without a rule proof of this case and platform whose effect was seen (gate 6: python3 "
+                        "qa.py proxy rule proof, skill qa-mocks)")
     out["result"] = "fail" if problems else ("ok" if wanted else "undecided")
 
 

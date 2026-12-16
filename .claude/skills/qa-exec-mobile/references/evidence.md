@@ -13,5 +13,6 @@ From brief sections 8 and 11 and the original `references/live-testing-evidence.
 - Navigation and transitions: a short recording with the visible tap, about two seconds before and after.
 - One screenshot per significant state; setup is described in words.
 - Native evidence names the device, OS, installed build and environment (the result's `device` block does that).
-- Mocked responses prove only the frontend (`Mocked FE`, rule 4; mocks arrive in build step 8).
+- Mocked responses prove only the frontend (`Mocked FE`, rule 4): the rule proof of the case and platform with
+  `effect_seen: true` goes into the evidence (gate 6, skill qa-mocks).
 - Hide secrets and minimise personal data; screenshots stay in the private run folder.

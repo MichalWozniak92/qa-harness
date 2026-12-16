@@ -114,11 +114,13 @@ expectation (rule 63).
    - **Fresh install.** When the order's Permissions allow it and the case's setup or preconditions ask for a fresh
      install: `python3 qa.py device fresh-install <run> --platform <platform>` right before the case (`references/android.md`,
      `references/ios.md`), never otherwise and never to make a case pass.
-   - **Proxyman rule.** A case whose setup names a Proxyman rule of the run (`qa-<run_id>-<scenario>`, listed in the
-     order): the superagent created it; switch it on or off only where the steps say so with `python3 qa.py proxy rule
-     on|off <run> --scenario <scenario> --by <your role>`, never through Proxyman itself. After the case, `python3 qa.py
-     proxy rule proof <run> --scenario <scenario> --case <id> --platform <platform> --start <start> --end <end>` and add
-     the printed `proxy/...-rule-proof.json` to the evidence (gate 6).
+   - **Proxyman rule.** A case with "Proxyman rules of this case" in the order (`qa-<run_id>-<scenario>`): read the
+     section Executor of `.claude/skills/qa-mocks/SKILL.md`. The superagent created the rule switched off; switch it on
+     right before the step that loads the response and off when the case ends, with `python3 qa.py proxy rule on|off
+     <run> --scenario <scenario> --by <your role>`, never through Proxyman itself; make the app fetch the response
+     again (a foregrounded screen shows cached data). After the case, `python3 qa.py proxy rule proof <run> --scenario
+     <scenario> --case <id> --platform <platform> --start <start> --end <end>` and add the printed
+     `proxy/...-rule-proof.json` to the evidence (gate 6); zero handled flows or a `skipped` mark is no mocked pass.
    - **Setup you cannot do.** Before step 1 check that every setup item of the case is done or doable by you: a
      Proxyman rule, an API call, a network condition or a second device that the order does not say is prepared is
      not doable. Such a case is BLOCKED with `attempts: []` and what unblocks it (you may leave `executed_by` out of a
@@ -126,8 +128,8 @@ expectation (rule 63).
      demo: an HTTP 500 case ran without its rule and reported a false FAIL).
    - **Blocked.** Try alternatives first (other path, existing data, reversible setup); then BLOCKED with the attempts
      and what unblocks it (rule 10). Unclear or contradictory expected result: INCONCLUSIVE `clarification_needed`.
-   - **Mocked responses.** When a Proxyman rule or mock answered the case's requests, set `data_mode: "Mocked FE"` on
-     the case (rule 4); otherwise leave it out (Live).
+   - **Mocked responses.** When a mock rule answered the case's requests (the order's rule line says Mocked FE), set
+     `data_mode: "Mocked FE"` on the case (rule 4); a network condition (block, delay, network) keeps Live.
    - **Proxy after a launch.** When the order's proxy instructions say the setting resets on an app restart, check it
      again after every launch (a Maestro run launches the app) before a step that needs the capture. Each time you set
      it again, confirm with `python3 qa.py device proxy-confirm`: the collector lists these times for every case, so a

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "checked_at": "2026-12-05",
-  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not); claude-code 2.1.333 recorded after its self-update in build step 3 (step 0 review open for the tester); build step 3 end (2026-12-01): qa.py update --check found agent-device 0.21.42, testomatio-reporter 2.25.0, coverage 7.17.5, jq 1.8.2, ffmpeg 9.1 (publish date unknown) and node 26 (major); all installed on 2026-12-01 with the tester's consent (node 26.14.0, the newest Homebrew formula); build step 4 end (2026-12-02): every pin matches the installed version; qa.py update --check found agent-device 0.21.43 and testomatio-mcp 3.3.0 (not installed: the tester decides after the step 4 review); agent-device 0.21.43 and testomatio-mcp 3.3.0 installed on 2026-12-02 with the tester's consent; build step 5 (2026-12-02): swift 6.4.2 pinned for OCR masking (Xcode toolchain), ffprobe 9.1 with ffmpeg; build step 6 (2026-12-04): ruff 0.17.6 installed in the .venv with the tester's consent (automation lint); build step 7 (2026-12-05): Playwright 1.65.1 installed locally at the harness root with its Chromium build 1255 and the TypeScript lint stack (eslint 10.16.0, typescript-eslint 8.74.0, eslint-plugin-playwright 2.12.2, typescript 6.0.3, @types/node 26.6.11) with the tester's consent; the AA4 updates wait until after step 7; after build step 7 (2026-12-06): agent-device 0.21.44, maestro 2.13.0, testomatio-reporter 2.26.0 and testomatio-mcp 3.4.0 with the tester's consent; poppler 26.12.0 (released 2026-12-03) waits for 7 days, typescript 7 is a major version (not installed)",
+  "checked_at": "2026-12-16",
+  "checked_by": "build step 0; dev test tools added in build step 1; poppler added in build step 2; all pins re-checked at the end of build step 2 (newer stable: agent-device 0.21.41, node 26 major, ffmpeg 9.1, gh 2.105.0, jq 1.8.2, coverage 7.17.4; agent-device and gh updated with the tester's consent, the rest not); claude-code 2.1.333 recorded after its self-update in build step 3 (step 0 review open for the tester); build step 3 end (2026-12-01): qa.py update --check found agent-device 0.21.42, testomatio-reporter 2.25.0, coverage 7.17.5, jq 1.8.2, ffmpeg 9.1 (publish date unknown) and node 26 (major); all installed on 2026-12-01 with the tester's consent (node 26.14.0, the newest Homebrew formula); build step 4 end (2026-12-02): every pin matches the installed version; qa.py update --check found agent-device 0.21.43 and testomatio-mcp 3.3.0 (not installed: the tester decides after the step 4 review); agent-device 0.21.43 and testomatio-mcp 3.3.0 installed on 2026-12-02 with the tester's consent; build step 5 (2026-12-02): swift 6.4.2 pinned for OCR masking (Xcode toolchain), ffprobe 9.1 with ffmpeg; build step 6 (2026-12-04): ruff 0.17.6 installed in the .venv with the tester's consent (automation lint); build step 7 (2026-12-05): Playwright 1.65.1 installed locally at the harness root with its Chromium build 1255 and the TypeScript lint stack (eslint 10.16.0, typescript-eslint 8.74.0, eslint-plugin-playwright 2.12.2, typescript 6.0.3, @types/node 26.6.11) with the tester's consent; the AA4 updates wait until after step 7; after build step 7 (2026-12-06): agent-device 0.21.44, maestro 2.13.0, testomatio-reporter 2.26.0 and testomatio-mcp 3.4.0 with the tester's consent; poppler 26.12.0 (released 2026-12-03) waits for 7 days, typescript 7 is a major version (not installed); build step 8 (2026-12-16): qa.py update --check, then with the tester's consent claude-code 2.1.340, agent-device 0.21.47, node 26.15.0, poppler 26.12.0, testomatio-reporter 2.29.0, playwright 1.65.2, typescript-eslint 8.75.0 and coverage 7.18.0 (each at least 7 days old); gh waits (Homebrew offers only 2.107.0, 6 days old), typescript 7 is a major version (not installed)",
   "stable_rule": "Release without alpha, beta, rc, nightly, canary or preview tags, published at least 7 days before the check. Security fixes are exempt.",
   "update_policy_values": {
     "auto_stable": "qa.py update --apply may install the newest stable release between tasks, one tool at a time, after harness tests, doctor and smoke.",
@@ -11,15 +11,15 @@
   },
   "tools": {
     "claude-code": {
-      "pinned": "2.1.333",
-      "installed": "2.1.333",
+      "pinned": "2.1.340",
+      "installed": "2.1.340",
       "version_command": "claude --version",
       "update_policy": "self_updating",
       "required_by": [
         "core"
       ],
       "latest_source": "npm:@anthropic-ai/claude-code",
-      "notes": "Updated itself from 2.1.332 to 2.1.333 during build step 3 (2026-11-30); the step 3 demo ran on 2.1.332. After a change the step 0 assumption checks are reviewed (policy self_updating)."
+      "notes": "Updated itself from 2.1.332 to 2.1.333 during build step 3 (2026-11-30); the step 3 demo ran on 2.1.332. After a change the step 0 assumption checks are reviewed (policy self_updating). Installed 2.1.340 (released 2026-12-08) on 2026-12-16 with the tester's consent through `claude install 2.1.340` (the auto-updater is off in the user settings); the step 8 demo runs on it."
     },
     "herdr": {
       "pinned": "0.9.5",
@@ -34,16 +34,16 @@
       "latest_source": "brew:herdr"
     },
     "agent-device": {
-      "pinned": "0.21.44",
-      "installed": "0.21.44 (~/.local/bin/agent-device)",
+      "pinned": "0.21.47",
+      "installed": "0.21.47 (~/.local/bin/agent-device)",
       "version_command": "agent-device --version",
-      "install": "npm i -g --prefix \"$HOME/.local\" agent-device@0.21.44 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM)",
+      "install": "npm i -g --prefix \"$HOME/.local\" agent-device@0.21.47 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM)",
       "update_policy": "major_needs_consent",
       "required_by": [
         "mobile-ios",
         "mobile-android"
       ],
-      "notes": "Updated from 0.21.42 on 2026-12-02 with the tester's consent (released 2026-11-25; 0.21.44 and 0.21.45 younger than 7 days). Needs Node >= 22.12. iOS runner signing: AGENT_DEVICE_IOS_TEAM_ID, AGENT_DEVICE_IOS_BUNDLE_ID. Updated from 0.21.43 on 2026-12-06 with the tester's consent (released 2026-11-26). Device smoke 2026-12-06: open, snapshot and close on the Pixel 7 and the iPhone 17 (iOS 27.2); the iPhone needed its CoreDevice tunnel raised first and a new session afterwards (0.7.4 raises the tunnel at health and reservation).",
+      "notes": "Updated from 0.21.42 on 2026-12-02 with the tester's consent (released 2026-11-25; 0.21.44 and 0.21.45 younger than 7 days). Needs Node >= 22.12. iOS runner signing: AGENT_DEVICE_IOS_TEAM_ID, AGENT_DEVICE_IOS_BUNDLE_ID. Updated from 0.21.43 on 2026-12-06 with the tester's consent (released 2026-11-26). Device smoke 2026-12-06: open, snapshot and close on the Pixel 7 and the iPhone 17 (iOS 27.2); the iPhone needed its CoreDevice tunnel raised first and a new session afterwards (0.7.4 raises the tunnel at health and reservation). Updated to 0.21.47 (released 2026-12-07) on 2026-12-16 with the tester's consent; 0.22.x (from 2026-12-10) is younger than 7 days.",
       "latest_source": "npm:agent-device"
     },
     "maestro": {
@@ -61,15 +61,15 @@
       "latest_source": "github:mobile-dev-inc/maestro"
     },
     "xcode": {
-      "pinned": "27.2 (27B52)",
-      "installed": "27.2 (27B52)",
+      "pinned": "27.3 (27C47)",
+      "installed": "27.3 (27C47)",
       "version_command": "xcodebuild -version",
       "update_policy": "notify_only",
       "required_by": [
         "mobile-ios"
       ],
       "latest_source": "none",
-      "notes": "Build step 4: CoreDevice (xcrun devicectl, options before positional arguments) for the iPhone, simctl for the simulator, xcodebuild for simulator builds of the commit under test (build_sim.py; a Flutter app uses its own build command from the profile). Xcode 27 shows simulators in DeviceHub.app (no Simulator.app)."
+      "notes": "Build step 4: CoreDevice (xcrun devicectl, options before positional arguments) for the iPhone, simctl for the simulator, xcodebuild for simulator builds of the commit under test (build_sim.py; a Flutter app uses its own build command from the profile). Xcode 27 shows simulators in DeviceHub.app (no Simulator.app). 2026-12-16 (build step 8): Xcode 27.3 (27C47) was found installed (updated on the Mac on 2026-12-15 outside the harness) and pinned; the command line tools stay 27.2."
     },
     "xcode-command-line-tools": {
       "pinned": "27.2.0.0.1792721180",
@@ -139,8 +139,8 @@
       "latest_source": "none"
     },
     "node": {
-      "pinned": "26.14.0",
-      "installed": "26.14.0 (/opt/homebrew/bin/node; 24.13.0 stays in /usr/local/bin behind it in PATH)",
+      "pinned": "26.15.0",
+      "installed": "26.15.0 (/opt/homebrew/bin/node; 24.13.0 stays in /usr/local/bin behind it in PATH)",
       "version_command": "node --version",
       "update_policy": "major_needs_consent",
       "required_by": [
@@ -148,7 +148,7 @@
       ],
       "latest_source": "node-dist",
       "install": "brew install node",
-      "notes": "Updated 2026-12-01 with the tester's consent through Homebrew, which installs only the newest formula: 26.14.0 was 1 day old (exception to the 7-day stable rule, as gh in step 2). agent-device and check-tests 0.22.2 smoke-tested on it."
+      "notes": "Updated 2026-12-01 with the tester's consent through Homebrew, which installs only the newest formula: 26.14.0 was 1 day old (exception to the 7-day stable rule, as gh in step 2). agent-device and check-tests 0.22.2 smoke-tested on it. Updated to 26.15.0 (released 2026-12-07) through Homebrew on 2026-12-16 with the tester's consent."
     },
     "python": {
       "pinned": "3.14.0",
@@ -173,8 +173,8 @@
       "notes": "Recordings: frames for OCR masking and black boxes with drawbox; ffprobe (same formula, same version) measures a recording before masking (build step 5)."
     },
     "swift": {
-      "pinned": "6.4.2",
-      "installed": "6.4.2",
+      "pinned": "6.4.4",
+      "installed": "6.4.4",
       "version_command": "swift --version",
       "version_pattern": "Apple Swift version ([0-9.]+)",
       "update_policy": "notify_only",
@@ -182,18 +182,18 @@
         "core"
       ],
       "latest_source": "none",
-      "notes": "Build step 5 (decision 2026-12-02): scripts/ocr_vision.swift runs the macOS Vision text recognition through /usr/bin/swift to mask test account identifiers on screenshots without a tree and on recordings; ships with the Xcode toolchain, no install. A missing swift leaves such files unchecked and reported, never deleted."
+      "notes": "Build step 5 (decision 2026-12-02): scripts/ocr_vision.swift runs the macOS Vision text recognition through /usr/bin/swift to mask test account identifiers on screenshots without a tree and on recordings; ships with the Xcode toolchain, no install. A missing swift leaves such files unchecked and reported, never deleted. 2026-12-16: 6.4.4 with Xcode 27.3, pinned after ocr_vision.swift and ui_compare.swift typechecked."
     },
     "poppler": {
-      "pinned": "26.11.0",
-      "installed": "26.11.0",
+      "pinned": "26.12.0",
+      "installed": "26.12.0",
       "version_command": "pdftotext -v",
       "install": "brew install poppler",
       "update_policy": "major_needs_consent",
       "required_by": [
         "discovery"
       ],
-      "notes": "pdftotext converts client PDFs page by page for docs_ingest.py (citations with page numbers). Installed 2026-11-26 with Michal's consent; plan B: a Swift script with PDFKit.",
+      "notes": "pdftotext converts client PDFs page by page for docs_ingest.py (citations with page numbers). Installed 2026-11-26 with Michal's consent; plan B: a Swift script with PDFKit. Updated to 26.12.0 (released 2026-12-03) through Homebrew on 2026-12-16 with the tester's consent.",
       "latest_source": "brew:poppler"
     },
     "ruby-system": {
@@ -210,7 +210,7 @@
     "gh": {
       "pinned": "2.106.0",
       "installed": "2.106.0",
-      "notes": "Updated 2026-11-29 with Michal's consent via brew upgrade, which installs only the newest formula: 2.106.0 was 4 days old (exception to the 7-day stable rule; low risk, GitHub operations only)",
+      "notes": "Updated 2026-11-29 with Michal's consent via brew upgrade, which installs only the newest formula: 2.106.0 was 4 days old (exception to the 7-day stable rule; low risk, GitHub operations only) 2026-12-16: 2.106.1 is newer, but Homebrew installs only 2.107.0 (released 2026-12-10, younger than 7 days), so gh stays at 2.106.0 until the next check.",
       "version_command": "gh --version",
       "update_policy": "auto_stable",
       "required_by": [
@@ -237,7 +237,7 @@
       "required_by": [
         "proxy"
       ],
-      "notes": "Numbering jumped from 6.x to 26.x. Bundled proxyman-cli 1.11.0 and mcp-server (protocol 2025-06-18, 119 tools).",
+      "notes": "Numbering jumped from 6.x to 26.x. Bundled proxyman-cli 1.11.0 and mcp-server (protocol 2025-06-18, 119 tools). Build step 8 (2026-12-16) live check on 26.6.1: exact URL matching of Map Local and Scripting, the changed body recorded (query_flow_body), sleep in Scripting, Network Conditions per host and one at a time, delete_rule for every kind the harness creates (decision log CC1 to CC8).",
       "latest_source": "none"
     },
     "check-tests": {
@@ -253,14 +253,14 @@
     },
     "testomatio-reporter": {
       "package": "@testomatio/reporter",
-      "pinned": "2.26.0",
+      "pinned": "2.29.0",
       "installed": "not installed",
-      "version_command": "npm view @testomatio/reporter@2.26.0 version",
+      "version_command": "npm view @testomatio/reporter@2.29.0 version",
       "update_policy": "major_needs_consent",
       "required_by": [
         "automation"
       ],
-      "notes": "JUnit import. 2.26.0 (2026-11-27, a termination timeout) pinned on 2026-12-06 with the tester's consent.",
+      "notes": "JUnit import. 2.26.0 (2026-11-27, a termination timeout) pinned on 2026-12-06 with the tester's consent. 2.29.0 (released 2026-12-07) pinned on 2026-12-16 with the tester's consent; 2.30.0 and 2.31.0 are younger than 7 days.",
       "latest_source": "npm:@testomatio/reporter",
       "local_check": "skip"
     },
@@ -279,15 +279,15 @@
     },
     "playwright": {
       "package": "@playwright/test",
-      "pinned": "1.65.1",
-      "installed": "1.65.1 (node_modules at the harness root)",
+      "pinned": "1.65.2",
+      "installed": "1.65.2 (node_modules at the harness root)",
       "version_command": "node_modules/.bin/playwright --version",
       "update_policy": "major_needs_consent",
       "required_by": [
         "web"
       ],
       "install": "python3 qa.py web setup (npm ci from package.json)",
-      "notes": "Newest stable >= 7 days (2026-11-13). Installed locally with the tester's consent (decision 2026-12-05, build step 7); package.json and package-lock.json pin it. Its test agents' MCP server (playwright run-test-mcp-server) serves the exec-web pane; after an update python3 qa.py web setup regenerates the init-agents reference in .cache/playwright-agents/ and a test checks the tool names of the skill qa-exec-web.",
+      "notes": "Newest stable >= 7 days (2026-11-13). Installed locally with the tester's consent (decision 2026-12-05, build step 7); package.json and package-lock.json pin it. Its test agents' MCP server (playwright run-test-mcp-server) serves the exec-web pane; after an update python3 qa.py web setup regenerates the init-agents reference in .cache/playwright-agents/ and a test checks the tool names of the skill qa-exec-web. 1.65.2 (released 2026-12-01) installed on 2026-12-16 with the tester's consent; the Chromium build stays 1255; 1.66.0 (2026-12-10) is younger than 7 days.",
       "latest_source": "npm:@playwright/test"
     },
     "playwright-chromium": {
@@ -320,15 +320,15 @@
     },
     "typescript-eslint": {
       "package": "typescript-eslint",
-      "pinned": "8.74.0",
-      "installed": "8.74.0 (node_modules at the harness root)",
+      "pinned": "8.75.0",
+      "installed": "8.75.0 (node_modules at the harness root)",
       "version_command": "node -p \"require('./node_modules/typescript-eslint/package.json').version\"",
       "update_policy": "auto_stable",
       "required_by": [
         "web"
       ],
       "install": "python3 qa.py web setup (npm ci from package.json)",
-      "notes": "TypeScript parser and plugin for ESLint; supports TypeScript below 6.1. Installed locally with the tester's consent (decision 2026-12-05, build step 7).",
+      "notes": "TypeScript parser and plugin for ESLint; supports TypeScript below 6.1. Installed locally with the tester's consent (decision 2026-12-05, build step 7). 8.75.0 (released 2026-12-07, TypeScript >=4.8.4 <6.1.0) installed on 2026-12-16 with the tester's consent.",
       "latest_source": "npm:typescript-eslint"
     },
     "eslint-plugin-playwright": {
@@ -442,15 +442,15 @@
     },
     "coverage": {
       "package": "coverage",
-      "pinned": "7.17.5",
-      "installed": "7.17.5 (.venv)",
+      "pinned": "7.18.0",
+      "installed": "7.18.0 (.venv)",
       "version_command": ".venv/bin/python -m coverage --version",
       "update_policy": "auto_stable",
       "required_by": [
         "core"
       ],
       "latest_source": "pypi:coverage",
-      "notes": "Harness test suite only, installed in the repo .venv from requirements-dev.txt (decision 2026-11-26, build step 1). Runtime code stays standard library only."
+      "notes": "Harness test suite only, installed in the repo .venv from requirements-dev.txt (decision 2026-11-26, build step 1). Runtime code stays standard library only. 7.18.0 (released 2026-11-29) installed in the .venv on 2026-12-16 with the tester's consent."
     }
   },
   "required_by_values": "core = always checked; module:<name> entries became module lists in step 1 (doctor checks a tool when any listed module is enabled).",

@@ -279,8 +279,8 @@ PASSTHROUGH = {
                  "junit (regression results; gate 20)", "scripts.testomat"),
     "postman": ("Postman: build --openapi <file> | traffic <run> (from Proxyman, diff in the run) | accept <run> <name>... "
                 "| sync to the profile workspace (external write)", None),
-    "proxy": ("Proxyman rules and SSL proxying of a run, recorded and restored: rule add|on|off|remove|list|check|cleanup|"
-              "proof, ssl add (rules 4 and 14, gates 6 and 12)", "scripts.proxyman_rules"),
+    "proxy": ("Proxyman mocks and network conditions of a run, recorded and restored: rule add|on|off|remove|list|check|"
+              "cleanup|proof, ssl add, flows, payload (skill qa-mocks; rules 4 and 14, gates 6 and 12)", "scripts.proxyman_rules"),
     "eval": ("Golden tickets: run | validate | compare, pass@k and pass^k against the baseline (gate 26)", "scripts.eval_golden"),
     "judge": ("Rubric judge: score | sheet | calibrate with the tester's scores (section 14)", "scripts.judge"),
     "figma": ("Figma frames and the UI comparison (rule 41, gate 22): request | import | decline | map | compare | order | "

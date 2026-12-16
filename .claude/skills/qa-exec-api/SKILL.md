@@ -15,7 +15,7 @@ The harness root is your working directory; the order names the run folder (`<ru
 `<run>/automation/api/` and use the harness pytest plugin, loaded by the wrapper: fixtures `api` (the client with the
 base URL, static headers, borrowed token and the consented writes), `captured` (the app's own requests since the UI
 step, sanitized, only of the check's platform and account; with no traffic of that platform the check is BLOCKED, so
-an empty list means the app sent nothing matching), `save_payload` and `qa_case`. The token never appears in your context. Run every
+an empty list means the app sent nothing matching), `save_payload`, `mock_payload` (skill qa-mocks) and `qa_case`. The token never appears in your context. Run every
 `python3 qa.py ...` command alone (no pipes or redirects). Read `references/api.md` once per order.
 
 ## Goal
@@ -48,6 +48,12 @@ the Postman collection, then a probe. A probe shows field names and shapes; it n
      Write through the `api` client with a JSON body of the state fields: the restore record lists the values it wrote
      (`restored`), and `device release` shows them next to the device notes it covers.
    - `api` cases: the case's steps as requests, its expected result as assertions.
+   - `payload` (a "Mocked payload" section of the order, skill qa-mocks): GET the real response with `api` and pass
+     it to `mock_payload("<scenario>", base=<the JSON>, pointer="<one JSON pointer>", value=<the new value>)`; the
+     fixture keeps everything else as the server sent it, masks it like `save_payload` and writes
+     `payloads/mocked/<scenario>.json` with its meta file. Keep the value's JSON type; a contract change only with
+     `shape_change="<why in scope>"`. Run it once: `python3 qa.py api run <run> <test> --kind payload --case
+     <scenario> --platform <the order's platform>`.
 4. Check each test: `python3 qa.py api run <run> automation/api/<file> --dry-run` (collect only, no request). Fix what
    it reports; after two failed attempts mark the test `failed` with the reason.
 5. Pure API cases: `python3 qa.py api run <run> automation/api/<file> --case <id> --platform api --kind api`; the printed
@@ -68,7 +74,8 @@ to; the result validates. FAIL: an expected value taken from a probe, a write ou
 - Test file names: `test_<case>_<kind>.py` with the case ID in lower case and `_` (e.g. `test_l_1a2b3c_state.py`),
   `test_restore_<account alias in snake case>.py`; the order prints them.
 - `prepared[]` entry: `{"case": "L-…", "kind": "state|setup|restore|api", "test": "automation/api/…py", "account":
-  "<alias>", "status": "ready|failed", "note": "…"}`.
+  "<alias>", "status": "ready|failed", "note": "…"}`; a payload: `{"kind": "payload", "scenario": "<scenario>", "test":
+  "automation/api/test_<scenario>_payload.py", "payload": "payloads/mocked/<scenario>.json", "status": "ready|failed"}`.
 - Run-folder tests move to the project's `automation/api/` only through the change list at the end of the task.
 
 ## Output format

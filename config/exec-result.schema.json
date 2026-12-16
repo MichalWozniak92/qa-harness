@@ -385,7 +385,7 @@
     },
     "prepared": {
       "type": "array",
-      "description": "exec-api: tests written for the front batches (state checks, API setup, account restore), build step 4",
+      "description": "exec-api: tests written for the front batches (state checks, API setup, account restore), build step 4; mocked payloads (kind payload, build step 8)",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -406,7 +406,8 @@
               "state",
               "setup",
               "restore",
-              "api"
+              "api",
+              "payload"
             ]
           },
           "test": {
@@ -427,6 +428,15 @@
           },
           "note": {
             "type": "string"
+          },
+          "scenario": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,40}$",
+            "description": "kind payload: the scenario of payloads/mocked/<scenario>.json"
+          },
+          "payload": {
+            "type": "string",
+            "pattern": "^payloads/mocked/[a-z0-9][a-z0-9-]{0,40}\\.json$"
           }
         }
       }

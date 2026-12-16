@@ -5,7 +5,7 @@ tools: Bash, Read, Write, Edit, Grep, Glob
 disallowedTools: Agent, WebFetch, WebSearch
 model: sonnet
 permissionMode: auto
-skills: [qa-exec-mobile]
+skills: [qa-exec-mobile, qa-mocks]
 ---
 
 # Android executor

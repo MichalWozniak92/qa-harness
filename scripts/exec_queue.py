@@ -116,6 +116,12 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
     # Inside a batch the plan's execution_order wins (setups often chain one case's end state into the next case);
     # cases it does not list follow by ID (a run blocked a whole chain when the order came out alphabetical).
     position = {case_id: index for index, case_id in enumerate(plan.get("execution_order") or [])}
+    # Cases with Proxyman rules (build step 8): a rule acts on the traffic of every phone, so they run in groups of one
+    # platform after the other groups and nothing else runs beside them (brief section 8: a mock on the same network path
+    # orders the batches). The executor switches the case's rule on and off inside the case (skill qa-mocks).
+    from scripts import proxyman_rules
+    mocked = proxyman_rules.mocked_cases(run_dir)
+    mock_parts: dict[tuple, list[dict]] = {}
     for case in sorted(plan["cases"], key=lambda c: (c.get("batch") or 99, position.get(c["id"], len(position)), c["id"])):
         sequence = case.get("platform_sequence")
         for step, platform in enumerate(sequence or [p for p in platforms if p in case["platforms"]]):
@@ -125,6 +131,9 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
                 continue
             if case["executor"] == "tester":
                 tester.setdefault(platform, []).append(case)
+                continue
+            if case["id"] in mocked and platform != "web":
+                mock_parts.setdefault((step, platforms.index(platform)), []).append(case)
                 continue
             parts.setdefault((case.get("batch") or 99, step), {}).setdefault(platform, []).append(case)
     groups: list[dict[str, list[dict]]] = []
@@ -139,20 +148,24 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
                 group[platform] = pending.pop(platform)
                 used.update({a: platform for a in mine})
             groups.append(group)
+    mock_groups = [{platforms[key[1]]: cases} for key, cases in sorted(mock_parts.items())]
     # New groups start after the groups that already started; a kept group of another platform runs beside them unless
-    # the two would share a test account (rule 39), in which case the new group moves after it
+    # the two would share a test account (rule 39), in which case the new group moves after it. A mock group never shares
+    # its rank with a kept batch, and a new group never runs beside a kept mock batch.
     first_group = 1 + max([_group_rank(b.get("group")) for b in queue if b.get("group") and b not in others] or [0])
     kept_accounts: dict[int, set] = {}
+    kept_ranks = {_group_rank(b["group"]) for b in others if b.get("group")}
+    kept_mock_ranks = {_group_rank(b["group"]) for b in others if b.get("group") and b.get("mock")}
     by_id = {c["id"]: c for c in plan["cases"]}
     for batch in [b for b in others if b.get("group")]:
         kept_accounts.setdefault(_group_rank(batch["group"]), set()).update(
             account_of(run, by_id.get(c, {}), batch["platform"]) for c in batch["cases"])
     numbers = {p: max([b["number"] for b in queue + cleanups if b["platform"] == p] or [0]) for p in platforms}
     rank = first_group - 1
-    for group in groups:
+    for group, is_mock in [(g, False) for g in groups] + [(g, True) for g in mock_groups]:
         mine = {account_of(run, c, p) for p, cases in group.items() for c in cases} - {None}
         rank += 1
-        while mine & (kept_accounts.get(rank, set()) - {None}):
+        while mine & (kept_accounts.get(rank, set()) - {None}) or rank in kept_mock_ranks or (is_mock and rank in kept_ranks):
             rank += 1
         for platform, cases in group.items():
             for chunk in (cases[i:i + size] for i in range(0, len(cases), size)):
@@ -160,7 +173,7 @@ def build_queue(run_dir: Path, root: Path = ROOT, platforms: list[str] | None = 
                 queue.append({"id": f"{platform}-b{numbers[platform]}", "platform": platform, "number": numbers[platform],
                               "executor": f"exec-{platform}", "group": f"g{rank}", "cases": [c["id"] for c in chunk],
                               "status": "pending", "order": None, "result": None, "started_at": None, "finished_at": None,
-                              "attempts": 0})
+                              "attempts": 0, **({"mock": True} if is_mock else {})})
     if cleanups:  # a queued cleanup batch stays, after every group of cases (qa.py exec cleanup)
         last = max([_group_rank(b.get("group")) for b in queue if b.get("group")] or [0])
         queue += [dict(b, group=f"g{last + 1}") for b in cleanups]
@@ -186,10 +199,15 @@ def next_batch(run: dict, platform: str | None = None) -> dict | None:
                     b["platform"] == batch["platform"] and b["executor"] != "exec-manual" and b["status"] not in FINISHED | {"interrupted", "failed"}
                     for b in run["batches"]):
                 continue  # the tester's batch starts after the last agent batch on the platform (brief section 8)
+            if batch["executor"] == "exec-manual" and any(
+                    b.get("mock") and b["status"] not in FINISHED | {"interrupted", "failed"} for b in run["batches"]):
+                continue  # nor beside a batch whose cases switch Proxyman rules on (they act on every phone, step 8)
             if batch.get("group") and any(
                     _group_rank(b.get("group")) < _group_rank(batch["group"]) and b["status"] not in FINISHED | {"interrupted", "failed"}
                     for b in run["batches"] if b.get("group")):
                 continue  # shared groups: the next group starts together, after the whole previous one
+            if batch.get("mock") and any(b["executor"] == "exec-manual" and b["status"] == "running" for b in run["batches"]):
+                continue  # a mock batch waits for the tester's running batch (its rules would reach that phone too)
             return batch
     return None
 
@@ -444,8 +462,36 @@ def earlier_carry_over(run_dir: Path, run: dict, batch: dict) -> list[str]:
     return items
 
 
-def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str] | None = None, notes: list[str] | None = None) -> dict:
-    from scripts import proxy_ctl
+def mock_effect(rule: dict) -> str:
+    """What a Proxyman rule of the case does, in one line of the order (skill qa-mocks)."""
+    kind, status = rule["kind"], rule.get("status_code")
+    change = rule.get("change") or {}
+    if kind == "map":
+        return f"answers the exact request with {status} and `{rule.get('body_file')}`"
+    if kind == "patch":
+        value = f" to {json.dumps(change.get('value'), ensure_ascii=False)[:60]}" if change.get("op") == "set" else ""
+        return f"changes `{change.get('pointer')}` of the real response ({change.get('op')}{value})"
+    if kind == "status":
+        return f"answers {status} without reaching the server"
+    if kind == "once":
+        return f"answers the first matching request with {status}; later ones pass (on again re-arms it)"
+    if kind == "block":
+        return "drops the connection (Proxyman status 999)"
+    if kind == "delay":
+        return f"holds the response {rule.get('delay_ms')} ms" + (f", then answers {status}" if status else "")
+    return f"throttles every request to the host with the {rule.get('profile')} profile"
+
+
+def case_mocks(run_dir: Path, case_id: str) -> list[dict]:
+    from scripts import proxyman_rules
+    return [{"rule": r["name"], "scenario": r["scenario"], "kind": r["kind"], "method": r.get("method"), "url": r["url"],
+             "data_mode": proxyman_rules.data_mode(r), "effect": mock_effect(r)}
+            for r in proxyman_rules.case_rules(run_dir, case_id)]
+
+
+def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str] | None = None, notes: list[str] | None = None,
+                mcp_factory=None) -> dict:
+    from scripts import proxy_ctl, proxyman_rules
     run_dir = Path(run_dir)
     run, plan = _plan_and_run(run_dir, root)
     data = profile_mod.load(root)
@@ -456,6 +502,9 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
         raise HarnessError(f"Batch {batch_id} is {batch['status']}")
     if batch["platform"] == "web" and batch["executor"] != "exec-manual":
         return write_web_order(run_dir, batch, run, plan, data, root, carry, notes)
+    if proxyman_rules.case_rules(run_dir):  # rules of other cases are off before this batch (they act on every phone)
+        quiet = proxyman_rules.quiesce(run_dir, set(batch["cases"]), "harness", root, mcp_factory)
+        notes = list(notes or []) + [f"Proxyman: {p}; check the rule is off before a case without it" for p in quiet["problems"]]
     charter = charter_of(plan, batch)
     forbidden = forbidden_actions(data, charter) if charter else None
     cases_by_id = {c["id"]: c for c in plan["cases"]}
@@ -490,6 +539,10 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
             agent_reason = ("the flow clears the app data (clearState), which runs on emulators and simulators only, never on "
                             "a shared phone; the agent runs the case")
             entry = None
+        elif entry and batch["executor"] != "exec-manual" and proxyman_rules.case_rules(run_dir, case_id):
+            agent_reason = ("the case needs its Proxyman rule on the phone's traffic, switched inside the case (skill "
+                            "qa-mocks); a flow's own app start may reset the proxy, so the agent runs the case on the phone")
+            entry = None
         elif entry and batch["platform"] == "ios" and batch["executor"] != "exec-manual":
             if sim_ready:
                 target = "simulator"  # Maestro runs on the simulator only; the iOS executor finishes partial cases there
@@ -509,7 +562,8 @@ def write_order(run_dir: Path, batch_id: str, root: Path = ROOT, carry: list[str
             "estimate_minutes": case.get("estimate_minutes"), "target": target,
             "account": account_of(run, case, batch["platform"]), "api_setup": "setup" in api_work(case),
             "execution_notes": case.get("execution_notes"), "any_pick": any_pick(run["run_id"], case, batch["platform"]),
-            "transient": bool(case.get("transient")), **({"design_frames": case["design_frames"]} if case.get("design_frames") else {})})
+            "transient": bool(case.get("transient")), **({"design_frames": case["design_frames"]} if case.get("design_frames") else {}),
+            **({"mocks": mocks} if (mocks := case_mocks(run_dir, case_id)) else {})})
     is_cleanup = batch.get("kind") == "cleanup"
     items = cleanup_items(run_dir, run, session, batch["platform"], root) if is_cleanup else None
     previous = previous_result(run, batch)
@@ -812,6 +866,14 @@ def render_order(order: dict) -> str:
                            ("Execution notes", "execution_notes")):
             if case.get(key):
                 lines.append(f"- {label}: {case[key]}")
+        if case.get("mocks"):
+            lines.append("- Proxyman rules of this case (skill qa-mocks, section Executor): switch each on with `python3 qa.py "
+                         f"proxy rule on {run} --scenario <scenario> --by {order['executor']}` right before the step that "
+                         "loads the response, make the app fetch it again, switch it off when the case ends, then write the "
+                         f"proof with `python3 qa.py proxy rule proof {run} --scenario <scenario> --case {case['id']} --platform "
+                         f"{order['platform']} --start <start> --end <end>` and add it to the evidence:")
+            lines += [f"  - `{m['scenario']}` ({m['kind']}, {m['data_mode']}): {m['method']} {m['url']}; {m['effect']}"
+                      for m in case["mocks"]]
         if case.get("design_frames"):
             lines.append(f"- Design frames (rule 41): {', '.join(case['design_frames'])}: reach each state, then `python3 qa.py "
                          f"device shot {run} --platform {order['platform']} --case {case['id']} --label design --design "
@@ -984,9 +1046,28 @@ def api_work(case: dict) -> list[str]:
     return kinds
 
 
-def write_api_order(run_dir: Path, root: Path = ROOT, case_ids: list[str] | None = None) -> dict:
+def parse_payload_request(text: str, run: dict) -> dict:
+    """`<scenario>|<METHOD> <path with the query>|<the change>` from `exec api-order --payload` (build step 8): the API
+    executor GETs the real response and writes payloads/mocked/<scenario>.json with one subtree changed."""
+    from scripts import api_run, mock_payloads
+    parts = [p.strip() for p in (text or "").split("|")]
+    if len(parts) != 3 or not all(parts):
+        raise HarnessError("--payload is \"<scenario>|<METHOD> <path>|<the change>\", e.g. \"items-empty|GET "
+                           "/v1/items?lang=en|/data set to []\"")
+    scenario = mock_payloads.scenario_ok(parts[0])
+    method, _, path = parts[1].partition(" ")
+    if method.upper() not in {"GET", "POST", "PUT", "PATCH", "DELETE"} or not path.startswith("/"):
+        raise HarnessError(f"--payload {parts[1]!r}: the request is \"<METHOD> /path?query\"")
+    platform = next((p for p in run["platforms"] if p not in {"api", "web"}), None)
+    return {"scenario": scenario, "method": method.upper(), "path": path, "change": parts[2], "platform": platform,
+            "test": f"automation/api/test_{api_run.slug(scenario)}_payload.py", "file": f"payloads/mocked/{scenario}.json"}
+
+
+def write_api_order(run_dir: Path, root: Path = ROOT, case_ids: list[str] | None = None,
+                    payloads: list[str] | None = None) -> dict:
     """orders/exec-api-b<n>.md and .json for the background API executor: the tests to write before the front batches
-    (state checks, API setup, account restore) and the pure API cases. Only facts of the batch (rule 54)."""
+    (state checks, API setup, account restore), the pure API cases and the mocked payloads the superagent asks for
+    (build step 8). Only facts of the batch (rule 54)."""
     from scripts import api_run
     run_dir = Path(run_dir)
     run, plan = _plan_and_run(run_dir, root)
@@ -1015,8 +1096,10 @@ def write_api_order(run_dir: Path, root: Path = ROOT, case_ids: list[str] | None
                       "setup": case.get("setup"), "state_check": case.get("state_check"), "expected": case["expected"],
                       "basis": case["basis"], "steps": case["steps"], "end_state": end_state,
                       "tests": {k: api_run.test_path(run_dir, case["id"], k).relative_to(run_dir).as_posix() for k in kinds}})
-    if not cases:
-        raise HarnessError("No case of the plan needs the API executor (no ui+state, API setup or api platform)")
+    requested = [parse_payload_request(item, run) for item in payloads or []]
+    if not cases and not requested:
+        raise HarnessError("No case of the plan needs the API executor (no ui+state, API setup or api platform) and no "
+                           "--payload was asked for")
     written = [int(m.group(1)) for p in (run_dir / "orders").glob("exec-api-b*.json")
                if (m := re.fullmatch(r"exec-api-b(\d+)\.json", p.name))]
     number = 1 + max([b["number"] for b in run.get("batches", []) if b["executor"] == "exec-api"] + written + [0])
@@ -1028,8 +1111,8 @@ def write_api_order(run_dir: Path, root: Path = ROOT, case_ids: list[str] | None
              "platform_headers": {p: sorted(h.keys()) for p, h in (api.get("platform_headers") or {}).items()},
              "openapi": api.get("openapi"), "writes": api_run.consented_writes(run), "cases": cases,
              "restore": {a: api_run.test_path(run_dir, None, "restore", a).relative_to(run_dir).as_posix() for a in sorted(accounts)},
-             "result_path": result_path, "run_path": _run_path(run_dir, root),
-             "limits": {"minutes": 30, "tool_calls": 40 + 25 * len(cases), "cost_usd": 3.0,
+             "result_path": result_path, "run_path": _run_path(run_dir, root), "payloads": requested,
+             "limits": {"minutes": 30, "tool_calls": 40 + 25 * len(cases) + 15 * len(requested), "cost_usd": 3.0,
                         "context_threshold_pct": float(data.get("context_threshold_pct", 60)),
                         "context_threshold_tokens": int(data.get("context_threshold_tokens", 150000))}}
     stem = f"orders/exec-api-b{number}"
@@ -1074,10 +1157,19 @@ def render_api_order(order: dict) -> str:
             lines.append(f"- Setup: {case['setup']}")
         lines += [f"- Expected (UI): {case['expected']}",
                   "- Tests: " + ", ".join(f"{k} `{p}`" for k, p in case["tests"].items()), ""]
+    for item in order.get("payloads") or []:
+        write = (f"- Write `{item['test']}`: GET the real response with the `api` fixture and pass it to the `mock_payload` "
+                 f"fixture with one JSON pointer and the new value (`mock_payload(\"{item['scenario']}\", base=..., "
+                 "pointer=..., value=...)`); the type of the value stays, a contract change needs `shape_change` with why.")
+        run_it = (f"- Run it with `python3 qa.py api run {run} {item['test']} --kind payload --case {item['scenario']} "
+                  f"--platform {item['platform']}`; it writes `{item['file']}` and its meta file. Report it in `prepared[]` "
+                  f"(kind payload, scenario {item['scenario']}, payload `{item['file']}`).")
+        lines += [f"### Mocked payload {item['scenario']} (skill qa-mocks)", "",
+                  f"- Real response: {item['method']} {item['path']}; change: {item['change']}.", write, run_it, ""]
     lines += ["## Accounts", ""] + ([f"- {alias}: restore test `{path}` (the account's state before the run's first write)"
                                     for alias, path in order["restore"].items()] or ["- None."]) + [""]
     lines += ["## Outputs", "", f"- Result: `{order['result_path']}` (config/exec-result.schema.json, `prepared[]` for every test).",
-              "- Tests in `automation/api/` of the run folder; sanitized bodies in `payloads/real/`; no file outside the run folder.", ""]
+              "- Tests in `automation/api/` of the run folder; sanitized bodies in `payloads/real/`, mocked payloads in `payloads/mocked/` (written by the fixture); no file outside the run folder.", ""]
     writes = ", ".join(order["writes"]) or "none: GET only"
     lines += ["## Permissions", "", f"- Write methods the tester consented to in this run: {writes}. Everything else is GET only "
               "(rule 8: never production). No device, no Jira, testomat.io or Postman, no keychain.", ""]

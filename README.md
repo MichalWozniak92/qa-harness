@@ -12,7 +12,9 @@ role subagents and herdr panes, with switchable modules per project. This reposi
 > flaky tests with quarantine, change impact, regression runs with the release readiness report and the local suites
 > `pr`, `nightly`, `rc`, the web module (the `exec-web` pane with Playwright's test agents, tests written from the
 > cases, gate 17 for Playwright) and the comparison with Figma frames from a manual export (scripted diff, the
-> `figma-compare` subagent, `design-review.md`, gate 22). Steps 8-9 (Proxyman mocks, the rest) follow.
+> `figma-compare` subagent, `design-review.md`, gate 22) and Proxyman mocks and network conditions on the phones
+> (skill `qa-mocks`: exact Map Local answers from payloads, one JSON subtree changed in the real response, HTTP errors,
+> delays and slow networks, proven by a rule proof and removed at cleanup). Step 9 (the rest) follows.
 
 ## What it is
 
@@ -124,7 +126,7 @@ flowchart TB
   build before the fix and a PASS after it; the tester reviews every line before the commit. Every automation run writes
   a runner row to the ledger: a PASS only on the immediate re-run is flaky, 3 flaky runs in the last 10 put the flow in
   quarantine (its result is not evidence, the agent runs the case), 3 green runs bring it back.
-- **Web** (module `web`, build step 7): Playwright 1.65.1 and the TypeScript lint are pinned in `package.json` at the
+- **Web** (module `web`, build step 7): Playwright 1.65.2 and the TypeScript lint are pinned in `package.json` at the
   harness root and installed by `python3 qa.py web setup` (no admin rights). The `exec-web` pane (Sonnet) runs
   Playwright's test agents as its own procedure (skill `qa-exec-web`) through the `playwright-test` MCP server: a case
   with a project test runs it (`suite`); a case of a stable feature (accepted requirements) gets a test written by the
@@ -204,7 +206,7 @@ flowchart TB
 | `CLAUDE.md` | Hard rules every session reads (under 200 lines). |
 | `.claude/settings.json`, `.claude/hooks/` | Permissions (allow, ask, deny), sandbox, hooks; protected, changed only through template pull requests. |
 | `.claude/agents/` | Role definitions: background subagents (`requirements`, `static-analysis`, `planner`, `consultant`, `provenance`, `exec-api`, `verifier`, `reporter`, `log-triage`, `automation-reviewer`, `figma-compare`) and pane roles (`exec-android`, `exec-ios`, `exec-auto`, `exec-web`); project additions are `project-*.md`. |
-| `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), `qa-publish-tests` (change list to testomat.io), `qa-daily`, role skills `qa-*` (`qa-verify`, `qa-report`, `qa-automation` for the automation agent, `qa-automation-review` for its reviewer, `qa-exec-web` for the web executor and `qa-design-compare` for the Figma comparison among them); `project-context` is generated per project. |
+| `.claude/skills/` | Procedures: `qa-init` (discovery), `qa-ticket` (task loop), `qa-publish-tests` (change list to testomat.io), `qa-daily`, role skills `qa-*` (`qa-verify`, `qa-report`, `qa-automation` for the automation agent, `qa-automation-review` for its reviewer, `qa-exec-web` for the web executor and `qa-design-compare` for the Figma comparison among them), procedures `qa-test-data` and `qa-mocks` (Proxyman mocks and network conditions); `project-context` is generated per project. |
 | `config/` | Core configuration: profile defaults and schemas, modules, roles, gates, rules, statuses, tool versions, database schema and named queries, capabilities catalogue. `config/project.json` and `config/areas.json` are the project's. |
 | `scripts/` | Deterministic scripts (standard library only): Jira sync and fetch, enrichment, validators, test design, test data, ingest, renderer, evals. |
 | `package.json`, `package-lock.json`, `eslint.config.mjs` | Pinned Node tools of the web module (Playwright, ESLint, typescript-eslint, eslint-plugin-playwright, TypeScript) and the ESLint config of gate 17; `node_modules/` is ignored. |
@@ -229,7 +231,8 @@ flowchart TB
 | `.cache/builds/<commit>/`, `.cache/worktrees/<commit>/` | iOS simulator builds and Android emulator APKs of a commit and the application worktrees they come from (`qa.py build-sim`, `qa.py build-apk`). |
 | `automation/playwright/` (project) | `playwright.config.ts` and `tests/fixtures.ts` (from the template), `tests/seed.spec.ts` (the project's), the suite's tests (`// qa-case:` headers, `// qa-tags:`, `// qa-mutation:`), `specs/`. |
 | `runs/task-<KEY>/<run_id>/` web and design | `browser-session-web.json`, `web-smoke/`, `automation/playwright/{specs,tests}/` (the run's generated tests), `design/figma/` (imported frames, `frames.json`, `requests.json`), `design/app/`, `design/compare/<pair>/` (side by side, overlay, diff map, `prepped/` crops, `regions.json`), `design/review.json`, `design-review.md`. |
-| `automation/api/` (project) | API tests in pytest, moved there from a run folder only through the change list; the harness plugin gives the fixtures `api`, `captured`, `save_payload`, `qa_case`. |
+| `runs/task-<KEY>/<run_id>/` mocks | `proxy/proxyman.json` (the run's Proxyman rules, tools and SSL domains with their state before), `proxy/<case>-<platform>-<scenario>-rule-proof.json` (gate 6), `payloads/mocked/<scenario>.json` and its `.meta.json` (step 8). |
+| `automation/api/` (project) | API tests in pytest, moved there from a run folder only through the change list; the harness plugin gives the fixtures `api`, `captured`, `save_payload`, `mock_payload` (a mocked body with one JSON subtree changed, step 8), `credentials`, `qa_case`. |
 | `.cache/panes/`, `.cache/context/` | Current batch limits per pane for the guard hooks; status line metrics per session. |
 | `tests/` | Deterministic harness tests (no model, devices or network) with a coverage gate of 80%. |
 | `runs/task-<KEY>/<run_id>/` evidence | `screenshots/`, `a11y/`, `recordings/` named `<case>-<run_id>-<platform>-<label>`, `artifacts/<case>/<platform>/`, `evidence-check.json`, `report-vNN/`, `tracker-handoff/`, `defect-handoff/`, `testcase-changes.md`, `regression-delta.md`. |
@@ -253,33 +256,33 @@ flowchart TB
 <!-- requirements:start (generated by scripts/readme_requirements.py from config/tool-versions.json) -->
 | Tool | Pinned | Needed for | How to install or check |
 | --- | --- | --- | --- |
-| claude-code | 2.1.333 | core | `claude --version` |
+| claude-code | 2.1.340 | core | `claude --version` |
 | herdr | 0.9.5 | core | brew install herdr && herdr integration install claude |
-| agent-device | 0.21.44 | mobile-ios, mobile-android | npm i -g --prefix "$HOME/.local" agent-device@0.21.44 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM) |
+| agent-device | 0.21.47 | mobile-ios, mobile-android | npm i -g --prefix "$HOME/.local" agent-device@0.21.47 (user prefix, no sudo; the /usr/local npm prefix is root-owned and sudo is restricted by MDM) |
 | maestro | 2.13.0 | mobile-ios, mobile-android, automation | MAESTRO_VERSION=2.13.0 bash <(curl -fsSL https://get.maestro.mobile.dev) |
-| xcode | 27.2 (27B52) | mobile-ios | `xcodebuild -version` |
+| xcode | 27.3 (27C47) | mobile-ios | `xcodebuild -version` |
 | xcode-command-line-tools | 27.2.0.0.1792721180 | mobile-ios | `pkgutil --pkg-info=com.apple.pkg.CLTools_Executables` |
 | macos | 27.0.1 | core | `sw_vers -productVersion` |
 | libimobiledevice | 1.4.0 | mobile-ios | `idevicesyslog --version` |
 | android-platform-tools | 36.0.0 | mobile-android | `adb version` |
 | android-emulator | 37.2.12.0 | mobile-android, automation | `$ANDROID_HOME/emulator/emulator -version` |
 | java | 26.0.2 | mobile-ios, mobile-android | `java -version` |
-| node | 26.14.0 | core | brew install node |
+| node | 26.15.0 | core | brew install node |
 | python | 3.14.0 | core | `python3 --version` |
 | ffmpeg | 9.1 | core | `ffmpeg -version` |
-| swift | 6.4.2 | core | `swift --version` |
-| poppler | 26.11.0 | discovery | brew install poppler |
+| swift | 6.4.4 | core | `swift --version` |
+| poppler | 26.12.0 | discovery | brew install poppler |
 | ruby-system | 2.6.10 | postman | `/usr/bin/ruby -v` |
 | gh | 2.106.0 | core | `gh --version` |
 | jq | 1.8.2 | core | brew install jq |
 | proxyman | 26.6.1 | proxy | `defaults read /Applications/Proxyman.app/Contents/Info.plist CFBundleShortVersionString` |
 | check-tests | 0.22.2 | core | `npx check-tests@0.22.2 --version` |
-| testomatio-reporter | 2.26.0 | automation | `npm view @testomatio/reporter@2.26.0 version` |
+| testomatio-reporter | 2.29.0 | automation | `npm view @testomatio/reporter@2.29.0 version` |
 | testomatio-mcp | 3.4.0 | core | `npm view @testomatio/mcp@3.4.0 version` |
-| playwright | 1.65.1 | web | python3 qa.py web setup (npm ci from package.json) |
+| playwright | 1.65.2 | web | python3 qa.py web setup (npm ci from package.json) |
 | playwright-chromium | 1255 | web | python3 qa.py web setup --browsers (downloads into the user's browser cache, no admin rights) |
 | eslint | 10.16.0 | web | python3 qa.py web setup (npm ci from package.json) |
-| typescript-eslint | 8.74.0 | web | python3 qa.py web setup (npm ci from package.json) |
+| typescript-eslint | 8.75.0 | web | python3 qa.py web setup (npm ci from package.json) |
 | eslint-plugin-playwright | 2.12.2 | web | python3 qa.py web setup (npm ci from package.json) |
 | typescript | 6.0.3 | web | python3 qa.py web setup (npm ci from package.json) |
 | types-node | 26.6.11 | web | python3 qa.py web setup (npm ci from package.json) |
@@ -289,7 +292,7 @@ flowchart TB
 | pytest-cov | 7.1.0 | core | `.venv/bin/python -m pip show pytest-cov` |
 | pytest-xdist | 3.8.0 | core | `.venv/bin/python -m pip show pytest-xdist` |
 | ruff | 0.17.6 | automation | `.venv/bin/ruff --version` |
-| coverage | 7.17.5 | core | `.venv/bin/python -m coverage --version` |
+| coverage | 7.18.0 | core | `.venv/bin/python -m coverage --version` |
 <!-- requirements:end -->
 
 `doctor` checks the same list for the enabled modules; a test keeps README, `doctor` and
@@ -456,12 +459,12 @@ Device; `python3 qa.py knowledge list --area <a>` shows them, `python3 qa.py kno
      Proxyman (`python3 qa.py device proxy set`; with `proxy_method: app_debug_menu+system` the debug menu proxy and the
      system proxy together, both recorded and restored; a change you make by hand is recorded with `python3 qa.py device
      proxy-confirm <run> --platform <p> [--channel system] [--restored] --by tester`);
-   - with your consent `proxyman-rule`, creates the Proxyman rules a case needs (`python3 qa.py proxy rule add <run>
-     --scenario <name> --kind block|status|once --url <pattern>`: a block, an HTTP error answered without the server,
-     or a one-time error; `python3 qa.py proxy ssl add <run> <domain>` for HTTPS), switches on the Proxyman tool a rule
-     needs and records everything in `proxy/proxyman.json`; executors switch a rule with `proxy rule on|off` and prove
-     its use with `proxy rule proof` (the flow detail names the rule); cleanup deletes the rules and restores tools and
-     SSL domains. Proxyman MCP stays read-only for the superagent;
+   - with your consent `proxyman-rule`, prepares the mocks and network conditions the cases need (skill `qa-mocks`,
+     section "Mocks and network conditions" below): payloads first, then `python3 qa.py proxy rule add <run> --scenario
+     <name> --kind map|patch|status|once|block|delay|network --url <url> --case L-x` (created off), switches on the
+     Proxyman tool a rule needs and records everything in `proxy/proxyman.json`; executors switch a rule on inside its
+     case with `proxy rule on|off` and prove its use with `proxy rule proof`; cleanup deletes the rules and restores
+     tools and SSL domains. Proxyman MCP stays read-only for the superagent;
    - with module `api`, asks you once for the API writes the run may make (method, path, environment, accounts; recorded
      as `api-write:<METHOD>` consents), writes the API order (`python3 qa.py exec api-order <run>`) and starts the API
      executor in the background; its state checks run later inside the batches (`python3 qa.py api check`) with a
@@ -627,6 +630,37 @@ change, the JUnit import of a regression run, the Figma export and every design 
 the Chromium window, an expected value a web executor proposes to change, a fresh superagent session when the drive says the context is large, the test case change
 list and conflicts held back at publication, the Regression plan check in testomat.io, every write to Jira, testomat.io
 or Postman.
+
+### Mocks and network conditions (build step 8)
+
+A case that needs a response the environment does not give (an HTTP error, an empty list, a boundary value, a loading
+state, a slow or broken network) runs with a Proxyman rule the run creates and deletes. Proxyman rules act on the
+traffic of every phone behind the Mac, so:
+
+- each rule belongs to its cases (`--case`) and is created switched off; the executor switches it on right before the
+  step that loads the response and off when the case ends;
+- the queue runs the cases with rules in groups of one platform (iPhone, then Android) after the other groups, with
+  nothing beside them, and before every order the harness switches off the rules of other cases;
+- your batch in the `exec-manual` pane starts after the mock groups.
+
+| Kind | What the app gets | Data mode |
+| --- | --- | --- |
+| `map` | the payload `payloads/mocked/<scenario>.json` for one exact request (method, URL with the full query), without the server | Mocked FE |
+| `patch` | the real response with one JSON subtree changed (`--pointer /data/items --op set --value '[]'`), the type kept | Mocked FE |
+| `status`, `once` | an HTTP error for every matching request, or only for the first (a retry then succeeds) | Mocked FE |
+| `delay` | the response held for `--delay-ms` (a loading state), with `--status` then an error | Live (Mocked FE with a status) |
+| `block` | a dropped connection to the matching requests | Live |
+| `network` | every request to one host throttled with a `--profile` (`3g`, `very_bad_network`, `100_percent_loss` ...) | Live |
+
+Payloads come from real responses: with module `api` the superagent asks the API executor (`python3 qa.py exec
+api-order <run> --payload "<scenario>|GET /v1/path?query|<the change>"`, the `mock_payload` fixture), without it from a
+flow captured in Proxyman (`python3 qa.py proxy flows <run> --host <host>` lists the flows with their exact URLs,
+`python3 qa.py proxy payload <run> --scenario <s> --flow <id> --pointer <pointer> --value '<json>' --by superagent`
+derives the payload). One subtree changes, the JSON type stays (a contract change needs `--shape-change "<why>"`),
+account identifiers and secret keys are masked, and a meta file next to the payload records the change for the report.
+A PASS of a Mocked FE case needs the rule proof of that case and platform with its effect seen
+(`proxy/<case>-<platform>-<scenario>-rule-proof.json`, gate 6) and the effect in the UI evidence; the report's "Mocked FE
+and limitations" says what the backend did not prove (rule 4). The web part of a mocked case is skipped in this version.
 
 ### Explore runs (exploration phases 1 and 2)
 
@@ -843,7 +877,14 @@ flowchart LR
   `app_debug_menu+system` when native SDKs (analytics, consent, messaging) must be captured too; if the app resets
   that switch on restart, the executor turns it on again after every launch (a Maestro flow launches the app).
 - **A Proxyman rule does not fire.** Its tool is off in Proxyman (Block List is off by default): `python3 qa.py proxy
-  rule add` switches it on and cleanup switches it off; a rule made in the Proxyman window is not recorded.
+  rule add` switches it on and cleanup switches it off; a rule made in the Proxyman window is not recorded. A `map` or
+  `patch` rule matches only the exact URL (the query string in the app's order): copy it from `python3 qa.py proxy
+  flows`. The proof's `skipped` mark names why a `patch` left the response as it was (`path missing`, `type differs`).
+  A case's rule is off until the executor switches it on in the case.
+- **A mocked screen still shows live data.** The app shows what it cached: leave and reopen the screen, pull to refresh
+  or restart the app (with the proxy set again); coming back to the foreground fetches nothing new.
+- **"The network condition ... is active".** Proxyman keeps one network condition at a time and throttles the whole
+  host: switch the other one off (yours in the Proxyman window, or the run's with `python3 qa.py proxy rule off`).
 - **`envcheck` shows `intercepted`.** A debugging proxy on the Mac intercepts the service host: turn off its SSL
   Proxying for that host and run `qa.py envcheck <run> --apply` again (it lifts its own BLOCKED presets).
 - **A batch result is refused at merge.** The message names the field; an agent FAIL needs its one retry. The

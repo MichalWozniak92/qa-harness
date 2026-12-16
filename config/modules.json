@@ -52,7 +52,7 @@
         "mobile-ios",
         "mobile-android"
       ],
-      "summary": "Proxyman MCP, proxy_ctl.py, qa-mocks skill.",
+      "summary": "Proxyman MCP (read-only for roles), proxy_ctl.py (phone proxies), proxyman_rules.py (the run's rules: mocks and network conditions, proofs, cleanup), mock_payloads.py, qa-mocks skill.",
       "mcp_servers": [
         "proxyman"
       ],
@@ -61,7 +61,7 @@
     "web": {
       "enable": "interview",
       "platform": "web",
-      "summary": "exec-web pane with Playwright's test agents (playwright-test MCP server, skill qa-exec-web), Playwright 1.65.1 and the TypeScript lint pinned in package.json (python3 qa.py web setup), sign-in in a Chromium window with a persistent profile, browser session, smoke, tests from plan.json into automation/playwright/ through the change list and gate 17, web suites.",
+      "summary": "exec-web pane with Playwright's test agents (playwright-test MCP server, skill qa-exec-web), Playwright 1.65.2 and the TypeScript lint pinned in package.json (python3 qa.py web setup), sign-in in a Chromium window with a persistent profile, browser session, smoke, tests from plan.json into automation/playwright/ through the change list and gate 17, web suites.",
       "mcp_servers": [],
       "panes": [
         "exec-web"

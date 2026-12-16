@@ -20,7 +20,9 @@ from a description.
 4. The executed path is recorded (attempts with start and end).
 5. Evidence paths exist and are this row's (platform in the name, capture time inside the window).
 6. The evidence proves the expected result, not only that the screen opened.
-7. Mocked evidence is labelled Mocked FE and claims nothing about the backend (rule 4, gate 6).
+7. Mocked evidence is labelled Mocked FE and claims nothing about the backend (rule 4, gate 6): the case's rule proof
+   (`proxy/<case>-<platform>-<scenario>-rule-proof.json`) shows handled flows and `effect_seen: true`, and the UI
+   evidence shows the mocked state; a `skipped` mark or zero handled flows is no mocked pass.
 8. The extra layer the risk needs is recorded (gate 8: reload, cold start, payload, platform comparison, another role;
    for P0 an independent end-state check).
 9. Screenshots pass the quality gate: no loader, nothing off screen, readable (gate 7).

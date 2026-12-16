@@ -121,14 +121,17 @@ For expected results only the requirements registry (rule 58).
      debug menu and the iPhone's Wi-Fi proxy to the executor). A proxy change the tester made by hand (e.g. switched the
      debug menu proxy off) is recorded with `python3 qa.py device proxy-confirm <run> --platform <p> [--channel system]
      [--restored] --by tester`.
-   - Proxyman rules (rules 4 and 14, gate 6): never through Proxyman MCP writes (the guard refuses them). With the
-     tester's consent `proxyman-rule` (scope: the rules, cases and platforms), `python3 qa.py proxy rule add <run>
-     --scenario <name> --kind block|status|once --url <pattern with a host> [--method M] [--status N] [--body-file
-     payloads/mocked/<file>.json] [--case L-x] --by superagent` creates `qa-<run_id>-<scenario>` and switches its Proxyman
-     tool on (recorded); `python3 qa.py proxy ssl add <run> <domain> --by superagent` when the rule needs HTTPS
-     decrypted. Name the rule and when to switch it in the case's order note (`exec order --note` or a tester note); the
-     executor switches it with `proxy rule on|off` and writes the proof. Cleanup (`proxy rule cleanup`, also in
-     `qa.py stop`) deletes the rules and restores tools and SSL domains.
+   - Proxyman mocks and network conditions (rules 4 and 14, gate 6): the section Superagent of the skill qa-mocks,
+     before the queue. Never through Proxyman MCP writes (the guard refuses them). With the tester's consent
+     `proxyman-rule` (scope: the rules, cases and platforms), payloads first (`python3 qa.py exec api-order <run>
+     --payload "<scenario>|<METHOD> <path>|<change>"` with the API module, else `python3 qa.py proxy payload`), then
+     `python3 qa.py proxy rule add <run> --scenario <name> --kind map|patch|status|once|block|delay|network --url <url>
+     --case L-x [kind options] --by superagent` creates `qa-<run_id>-<scenario>` switched off and its Proxyman tool on
+     (recorded); the exact URL of map and patch comes from `python3 qa.py proxy flows <run> --host <host>`; `python3
+     qa.py proxy ssl add <run> <domain> --by superagent` when the rule needs HTTPS decrypted. The queue runs cases with
+     rules in groups of one platform after the others and the order lists each case's rules; the executor switches them
+     inside the case and writes the proof. Cleanup (`proxy rule cleanup`, also in `qa.py stop`) deletes the rules and
+     restores tools and SSL domains.
    - iOS automation (rule 12): `python3 qa.py build-sim <run> --install` as a background command right after the iOS
      provenance names the commit; it builds the commit under test in a worktree (minutes; reused per commit) and
      installs it on the run's simulator. Until it is installed, iOS orders send automated cases to the agent on the

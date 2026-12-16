@@ -146,7 +146,17 @@ def test_copies_builds_texts_and_mock_proof(exec_run, deployed):
     assert "gate 6" in " ".join(validate_evidence.check_scenario(exec_run, mocked, named, exec_run.name, {})["problems"])
     (exec_run / "proxy/android").mkdir(parents=True, exist_ok=True)
     (exec_run / "proxy/android/rules.json").write_text('{"name": "qa-500-save"}')
-    mocked["evidence"] = scenario["evidence"] + ["proxy/android/rules.json"]
+    mocked["evidence"] = scenario["evidence"] + ["proxy/android/rules.json"]  # naming a rule is no proof (step 8)
+    assert "gate 6" in " ".join(validate_evidence.check_scenario(exec_run, mocked, named, exec_run.name, {})["problems"])
+    proof = {"rule": f"qa-{exec_run.name}-save-500", "kind": "status", "data_mode": "Mocked FE", "case": "L-aaaa02",
+             "platform": scenario["platform"], "flows": [{"flow_id": "7", "status": 500}], "effect_seen": False}
+    path = exec_run / f"proxy/L-aaaa02-{scenario['platform']}-save-500-rule-proof.json"
+    path.write_text(json.dumps(proof))
+    mocked["evidence"] = scenario["evidence"] + [path.relative_to(exec_run).as_posix()]
+    assert "gate 6" in " ".join(validate_evidence.check_scenario(exec_run, mocked, named, exec_run.name, {})["problems"])
+    path.write_text(json.dumps(dict(proof, effect_seen=True, platform="ios" if scenario["platform"] != "ios" else "android")))
+    assert "gate 6" in " ".join(validate_evidence.check_scenario(exec_run, mocked, named, exec_run.name, {})["problems"])
+    path.write_text(json.dumps(dict(proof, effect_seen=True)))
     assert validate_evidence.check_scenario(exec_run, mocked, named, exec_run.name, {})["result"] == "ok"
     assert validate_evidence.check_scenario(exec_run, scenario, {"expected": "a screen"}, exec_run.name, {})["result"] == "undecided"
     assert validate_evidence.assertion_texts({"expected": "Shows “Saved” and 'Done'", "assert_texts": ["id_save"]}) == [

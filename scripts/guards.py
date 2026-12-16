@@ -94,9 +94,10 @@ AUTOMATION_AGENT_OPS = {"run", "validate", "hierarchy", "lint", "index", "restar
 AUTOMATION_SUPERAGENT = re.compile(r"^python3 qa\.py (automation (candidates|target|release|order|merge|gate|probe|review-order|"
                                    r"defect-check|diff|propose)|suite|regression|release-readiness|build-apk|impact)\b")
 AUTOMATION_OP = re.compile(r"^python3 qa\.py automation ([a-z-]+)")
-# Superagent-only harness commands that are not tester decisions: Proxyman rules and SSL domains of a run (an executor
-# may switch a rule of its run on or off and write a proof, 0.5.10) and messages to executor panes (rule 54, 0.5.10).
-SUPERAGENT_ONLY = re.compile(r"^python3 qa\.py (proxy (rule (add|remove|cleanup)|ssl)|herdr message|"
+# Superagent-only harness commands that are not tester decisions: Proxyman rules, SSL domains, captured flows and mocked
+# payloads of a run (an executor may switch a rule of its run on or off and write a proof, 0.5.10 and 0.8.0) and
+# messages to executor panes (rule 54, 0.5.10).
+SUPERAGENT_ONLY = re.compile(r"^python3 qa\.py (proxy (rule (add|remove|cleanup)|ssl|flows|payload)|herdr message|"
                             r"figma (request|import|decline|compare|order|review|gate|library|login|export)|"
                             r"web (setup|state|session|release|smoke|spec|validate|probe))\b")
 # The web module (build step 7): the exec-web pane runs the case's Playwright test through the wrapper and drives its own
@@ -424,8 +425,8 @@ def check_bash(command: str, root: Path, role: str) -> Decision | None:
     if harness and TESTER_CONFIRMS.match(command.strip()) and role != "superagent":
         return deny("Consents, acceptances, run status, init, upgrade and external syncs belong to the superagent and the tester.")
     if harness and SUPERAGENT_ONLY.match(command.strip()) and role != "superagent":
-        return deny("Proxyman rules, SSL domains and pane messages belong to the superagent; an executor switches a rule of "
-                    "its run on or off with python3 qa.py proxy rule on|off when its order says so.")
+        return deny("Proxyman rules, SSL domains, flows, payloads and pane messages belong to the superagent; an executor "
+                    "switches a rule of its run on or off with python3 qa.py proxy rule on|off when its order says so.")
     decision = check_device_command(command, role)
     if decision:
         return decision
