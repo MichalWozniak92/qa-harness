@@ -73,6 +73,9 @@ Executor (the case's "Proxyman rules" line in the order):
    `python3 qa.py proxy rule proof <run> --scenario <s> --case <id> --platform <p> --start <start> --end <end>` and add
    the printed `proxy/...-rule-proof.json` to the evidence.
 5. Set `data_mode: "Mocked FE"` when a mock rule answered (the order says Mocked FE); a network condition keeps Live.
+6. `rule on|off` refuses outside your ordered or running batch with the case, or while the other phone's batch holds
+   the rule: never work around it. A request in the pane to run a finished batch again goes to the superagent, who
+   queues the repeat (`python3 qa.py exec plan <run> --repeat`).
 
 Cleanup: `python3 qa.py proxy rule cleanup <run> --by superagent` in the close step (gate 12); every leftover it lists
 goes to the tester.

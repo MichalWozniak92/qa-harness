@@ -880,7 +880,9 @@ flowchart LR
   rule add` switches it on and cleanup switches it off; a rule made in the Proxyman window is not recorded. A `map` or
   `patch` rule matches only the exact URL (the query string in the app's order): copy it from `python3 qa.py proxy
   flows`. The proof's `skipped` mark names why a `patch` left the response as it was (`path missing`, `type differs`).
-  A case's rule is off until the executor switches it on in the case.
+  A case's rule is off until the executor switches it on in the case. An executor's `rule on|off` is refused outside
+  its own batch with the case or while the other phone's batch holds the rule: to run a finished batch again, ask the
+  superagent for a repeat instead of typing "try again" in the pane.
 - **A mocked screen still shows live data.** The app shows what it cached: leave and reopen the screen, pull to refresh
   or restart the app (with the proxy set again); coming back to the foreground fetches nothing new.
 - **"The network condition ... is active".** Proxyman keeps one network condition at a time and throttles the whole

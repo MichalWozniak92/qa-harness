@@ -219,7 +219,7 @@ def test_patch_delay_and_once_scripts(consented, deployed):
     assert late["data_mode"] == "Mocked FE" and "response.statusCode = 503" in fake.rules[-1]["args"]["script_content"]
     once = rules.add(consented, "once-500", "once", "https://api.test.example.com/v1/basket", "superagent", status=500,
                      root=deployed, mcp_factory=fake, cases=["L-aaaa02"])
-    rules.toggle(consented, "once-500", True, "exec-android", deployed, fake)
+    rules.toggle(consented, "once-500", True, "superagent", deployed, fake)
     updated = next(args for name, args in fake.calls if name == "update_scripting_rule")
     assert updated["id"] == once["id"] and f"qa-{consented.name}-once-500#1" in updated["script_content"]
     assert rules.load_record(consented)["rules"][-1]["generation"] == 1
@@ -281,12 +281,12 @@ def test_network_conditions_throttle_one_host_and_one_at_a_time(consented, deplo
     assert entry["enabled"] is False and entry["rule_type"] == "network_condition" and fake.tools["network_throttling"]
     fake.rules.append({"id": "T9", "name": "tester's throttle", "type": "network_condition", "isEnabled": True})
     with pytest.raises(HarnessError, match="one at a time"):
-        rules.toggle(consented, "slow-net", True, "exec-android", deployed, fake)
+        rules.toggle(consented, "slow-net", True, "superagent", deployed, fake)
     with pytest.raises(HarnessError, match="one at a time"):
         rules.add(consented, "lossy", "network", "https://cdn.test.example.com", "superagent", root=deployed,
                   mcp_factory=fake, profile="100_percent_loss", enabled=True)
     fake.rules[-1]["isEnabled"] = False
-    rules.toggle(consented, "slow-net", True, "exec-android", deployed, fake)
+    rules.toggle(consented, "slow-net", True, "superagent", deployed, fake)
     result = rules.cleanup(consented, "superagent", deployed, fake)
     assert result["deleted"] == [entry["name"]] and fake.tools["network_throttling"] is False
     assert [r["id"] for r in fake.rules] == ["T9"]
@@ -298,12 +298,12 @@ def test_quiesce_switches_off_the_rules_of_other_cases(consented, deployed):
         rules.add(consented, scenario, "status", "https://api.test.example.com/v1/x", "superagent", status=500,
                   root=deployed, mcp_factory=fake, cases=[case])
     rules.add(consented, "ads", "block", "https://ads.example.com/*", "superagent", root=deployed, mcp_factory=fake)
-    rules.toggle(consented, "b-500", True, "exec-ios", deployed, fake)
+    rules.toggle(consented, "b-500", True, "superagent", deployed, fake)
     assert rules.quiesce(consented, {"L-aaaa03"}, "harness", deployed, fake) == {"switched_off": [], "problems": []}
     out = rules.quiesce(consented, {"L-aaaa02"}, "harness", deployed, fake)
     assert out["switched_off"] == [f"qa-{consented.name}-b-500"]
     assert {r["name"]: r["isEnabled"] for r in fake.rules}[f"qa-{consented.name}-ads"] is True
-    rules.toggle(consented, "a-500", True, "exec-ios", deployed, fake)
+    rules.toggle(consented, "a-500", True, "superagent", deployed, fake)
     down = rules.quiesce(consented, {"L-aaaa03"}, "harness", deployed, Fake8(down=True))
     assert down["switched_off"] == [] and "could not switch off" in down["problems"][0]
 
@@ -335,7 +335,7 @@ def test_the_proof_of_a_network_condition_lists_the_hosts_flows_while_it_was_on(
     fake = Fake8()
     rules.add(consented, "slow-net", "network", "https://api.test.example.com", "superagent", root=deployed,
               mcp_factory=fake, profile="very_bad_network", cases=["L-aaaa02"])
-    rules.toggle(consented, "slow-net", True, "exec-android", deployed, fake)
+    rules.toggle(consented, "slow-net", True, "superagent", deployed, fake)
     on_at = parse_iso(rules.load_record(consented)["rules"][0]["history"][-1]["at"]).timestamp()
     fake.flows = [{"id": "2", "method": "GET", "host": "api.test.example.com", "path": "/v1/home", "statusCode": 200,
                    "startTime": on_at + 1, "duration": 1750},
@@ -385,7 +385,7 @@ def test_the_order_lists_the_case_rules_and_the_agent_runs_an_automated_mocked_c
               body_file=body, root=deployed, mcp_factory=fake, cases=["L-aaaa01"])
     rules.add(exec_run, "save-500", "status", "https://api.test.example.com/v1/settings", "superagent", method="PATCH",
               status=500, root=deployed, mcp_factory=fake, cases=["L-aaaa02"])
-    rules.toggle(exec_run, "save-500", True, "exec-android", deployed, fake)  # left on by an earlier case
+    rules.toggle(exec_run, "save-500", True, "superagent", deployed, fake)  # left on by an earlier case
     devices.reserve(exec_run, "android", None, deployed, FakeDevice())
     queue = exec_queue.build_queue(exec_run, deployed)
     batch = next(b for b in queue if b.get("mock") and "L-aaaa01" in b["cases"])
@@ -460,3 +460,29 @@ def test_the_cli_adds_rules_for_several_cases_and_prints_flows(consented, deploy
     assert rules.main(["rule", "add", run_ref, "--scenario", "bad", "--kind", "patch", "--url",
                        "https://api.test.example.com/v1/x", "--method", "GET", "--by", "superagent"], deployed) == 1
     assert "--pointer" in capsys.readouterr().err
+
+
+def test_an_executor_switches_a_case_rule_only_inside_its_own_batch(both_run, deployed):
+    """Step 8 demo: the tester's "try again" in the iPhone pane re-ran a finished mock batch beside the Android mock batch;
+    the Android executor switched the shared rule off in the middle of the iPhone's cases."""
+    state.add_consent(both_run, "proxyman-rule", "one mock", "Tester", root=deployed)
+    fake = Fake8()
+    rules.add(both_run, "promo-500", "status", "https://api.test.example.com/v1/promotions", "superagent", status=500,
+              root=deployed, mcp_factory=fake, cases=["L-aaaa03"])
+    queue = exec_queue.build_queue(both_run, deployed)
+    ios, android = [b for b in queue if b.get("mock")]
+    with pytest.raises(HarnessError, match="no ordered or running batch"):
+        rules.toggle(both_run, "promo-500", True, "exec-ios", deployed, fake)
+    state.update_batch(both_run, ios["id"], {"status": "running"}, deployed)
+    rules.toggle(both_run, "promo-500", True, "exec-ios", deployed, fake)
+    with pytest.raises(HarnessError, match="serves the batch"):
+        rules.toggle(both_run, "promo-500", False, "exec-android", deployed, fake)
+    rules.toggle(both_run, "promo-500", False, "exec-ios", deployed, fake)
+    state.update_batch(both_run, ios["id"], {"status": "done"}, deployed)
+    with pytest.raises(HarnessError, match="exec plan <run> --repeat"):  # a finished batch is not run again in the pane
+        rules.toggle(both_run, "promo-500", True, "exec-ios", deployed, fake)
+    state.update_batch(both_run, android["id"], {"status": "running"}, deployed)
+    rules.toggle(both_run, "promo-500", True, "exec-android", deployed, fake)
+    rules.add(both_run, "ads", "block", "https://ads.example.com/*", "superagent", root=deployed, mcp_factory=fake)
+    rules.toggle(both_run, "ads", False, "exec-ios", deployed, fake)  # a rule of the whole run follows the order's notes
+    rules.toggle(both_run, "promo-500", False, "superagent", deployed, fake)  # the superagent and cleanup are not bound

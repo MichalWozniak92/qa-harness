@@ -23,6 +23,9 @@ needs the tester's consent (`--allow-major`).
   `mock: true`, nothing beside them; the tester's `exec-manual` batch waits for them) and `exec order` switches off the
   rules of other cases first (`proxyman_rules.quiesce`). An automated case with a rule runs by the agent on the phone
   (a flow's app start may reset the debug-menu proxy). The order lists each case's rules with what they do.
+- A phone executor switches a case's rule only inside its own ordered or running batch with a case of the rule and never
+  while the other phone's batch holds it (`executor_may_switch`; the step 8 demo: a "try again" typed into a pane re-ran
+  a finished mock batch beside the other phone's).
 - `once` rules are re-armed when switched on again (a new `sharedState` key), so one retry of a case meets the error again.
 - Proof of use (gate 6): `rule proof` reads the `X-QA-Mock` mark and, for `patch`, the new value back from the body
   Proxyman recorded (`query_flow_body`); a network condition's proof lists the host's flows while the rule was on; the

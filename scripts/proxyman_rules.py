@@ -458,6 +458,30 @@ def add(run_dir: Path, scenario: str, kind: str, url: str, by: str, method: str 
     return entry
 
 
+FRONT_EXECUTORS = {"exec-ios": "ios", "exec-android": "android"}
+LIVE_BATCH = {"ordered", "running"}
+
+
+def executor_may_switch(run: dict, entry: dict, by: str) -> None:
+    """A phone executor switches a case's rule only inside its own ordered or running batch with a case of the rule, and
+    never while a batch of the other phone holds the rule: a rule acts on every phone. The step 8 demo: the tester's
+    "try again" in a pane re-ran a finished mock batch beside the other phone's mock batch; the other executor switched
+    the rule off in the middle of its cases."""
+    platform = FRONT_EXECUTORS.get(by)
+    cases = set(rule_cases(entry))
+    if platform is None or not cases:
+        return
+    live = [b for b in run.get("batches", []) if b.get("status") in LIVE_BATCH and cases & set(b.get("cases") or [])]
+    others = [b for b in live if b["platform"] != platform]
+    if others:
+        raise HarnessError(f"{entry['name']} serves the batch {others[0]['id']} on the other phone ({others[0]['status']}): "
+                           "do not switch it; stop the case and report it in the result (rules act on every phone)")
+    if not any(b["platform"] == platform for b in live):
+        raise HarnessError(f"{entry['name']} belongs to {', '.join(sorted(cases))} and {by} has no ordered or running batch "
+                           "with them: a finished batch runs again only through a new order (the superagent's python3 "
+                           "qa.py exec plan <run> --repeat), so the queue keeps the phones apart")
+
+
 def toggle(run_dir: Path, scenario: str, enabled: bool, by: str, root: Path = ROOT, mcp_factory=None) -> dict:
     from scripts import state
     run_dir = Path(run_dir).resolve()
@@ -468,6 +492,7 @@ def toggle(run_dir: Path, scenario: str, enabled: bool, by: str, root: Path = RO
         entry = _open_rule(record, name)
         if entry is None:
             raise HarnessError(f"{name} is not a rule of this run (python3 qa.py proxy rule list <run>)")
+        executor_may_switch(run, entry, by)
         with _client(mcp_factory) as client:
             if enabled:
                 if entry["kind"] == "network":
