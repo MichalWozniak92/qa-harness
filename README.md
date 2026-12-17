@@ -900,7 +900,9 @@ flowchart LR
   `run.json` `external_writes` with each attempt and the IDs written back. Check `possible_duplicates` before you
   publish again.
 - **`qa.py upgrade` aborted.** The tests or `doctor` failed after the merge (the message names the merged code's
-  check); nothing was committed and a migrated profile is restored. A merge conflict means a core file was changed in
+  check and shows every failing line: doctor's FAIL rows, pytest's FAILED and ERROR lines, then the last lines of the
+  output); nothing was committed and a migrated profile is restored. A FAIL of `version <tool>` means the deployment's
+  tool differs from the new pin: install the pinned version (or record an update of the Mac in the template) first. A merge conflict means a core file was changed in
   the deployment: move that change to the template first. Fix the template and upgrade again.
 - **iOS simulator build failed.** `qa.py build-sim` names the failing command and the log in
   `.cache/builds/<commit>/<scheme>/build.log`. Common causes: no network for dependencies (pub, CocoaPods CDN: the

@@ -23,6 +23,9 @@ needs the tester's consent (`--allow-major`).
   `mock: true`, nothing beside them; the tester's `exec-manual` batch waits for them) and `exec order` switches off the
   rules of other cases first (`proxyman_rules.quiesce`). An automated case with a rule runs by the agent on the phone
   (a flow's app start may reset the debug-menu proxy). The order lists each case's rules with what they do.
+- `qa.py upgrade`: a failed check after the merge shows every failing line (doctor's FAIL rows, pytest's FAILED and ERROR
+  lines and its count, error messages) and the last 8 lines, instead of the last 15 lines only (the first deployment's
+  change request of 2026-12-07; the first 0.8.0 upgrade stopped on two FAIL rows that were not shown).
 - A phone executor switches a case's rule only inside its own ordered or running batch with a case of the rule and never
   while the other phone's batch holds it (`executor_may_switch`; the step 8 demo: a "try again" typed into a pane re-ran
   a finished mock batch beside the other phone's).

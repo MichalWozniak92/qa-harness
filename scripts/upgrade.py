@@ -83,14 +83,30 @@ def default_checks(root: Path, runner=subprocess.run) -> list[list[str]]:
 
 
 AFTER_MERGE = ["qa.py", "upgrade", "--after-merge"]
+# The lines that say why a check failed: doctor's FAIL rows, pytest's FAILED and ERROR summary lines and its final count,
+# error messages. The last 15 lines alone hid doctor's FAIL rows above them (first project, 0.7.1 and 0.8.0 upgrades).
+FAILING = re.compile(r"^(FAIL\b|FAILED\b|ERROR\b|Error:|Check failed\b|\d+ failed\b|=+ .*\b(failed|errors?)\b)")
+FAILING_LIMIT = 40
+CONTEXT_LINES = 8
+
+
+def failing_lines(text: str, limit: int = FAILING_LIMIT, context: int = CONTEXT_LINES) -> list[str]:
+    """Every failing line of a check's output (up to `limit`) and its last `context` lines, in their order."""
+    lines = (text or "").strip().splitlines()
+    hits = [i for i, line in enumerate(lines) if FAILING.match(line.strip())]
+    keep = sorted(set(hits[:limit]) | set(range(max(0, len(lines) - context), len(lines))))
+    out = [lines[i] for i in keep]
+    if len(hits) > limit:
+        out.insert(0, f"({len(hits) - limit} more failing lines not shown)")
+    return out
 
 
 def run_checks(root: Path, checks: list[list[str]]) -> None:
     for command in checks:
         result = subprocess.run(command, cwd=root, capture_output=True, text=True)
         if result.returncode != 0:
-            tail = (result.stdout + result.stderr).strip().splitlines()[-15:]
-            raise HarnessError(f"Check failed after the upgrade: {' '.join(command)}\n" + "\n".join(tail))
+            shown = failing_lines(result.stdout + "\n" + result.stderr)
+            raise HarnessError(f"Check failed after the upgrade: {' '.join(command)}\n" + "\n".join(shown))
 
 
 def after_merge(root: Path = ROOT) -> dict:
@@ -106,7 +122,7 @@ def after_merge_in_new_process(root: Path, python: str = sys.executable) -> dict
     lines = (proc.stdout + proc.stderr).strip().splitlines()
     if proc.returncode != 0:
         raise HarnessError("Check failed after the upgrade (merged code, qa.py upgrade --after-merge):\n"
-                           + "\n".join(lines[-15:]))
+                           + "\n".join(failing_lines(proc.stdout + "\n" + proc.stderr)))
     try:
         return json.loads(proc.stdout.strip().splitlines()[-1])
     except (IndexError, json.JSONDecodeError):

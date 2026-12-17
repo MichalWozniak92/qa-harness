@@ -1,6 +1,7 @@
 import json
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -251,3 +252,23 @@ def test_upgrade_tests_run_in_parallel_when_the_venv_has_xdist(deployed):
     missing = lambda *a, **k: sp.CompletedProcess(a, 1, "", "No module named xdist")
     assert upgrade.default_checks(deployed, ok)[0][-3:] == ["--no-cov", "-n", "auto"]
     assert upgrade.default_checks(deployed, missing)[0][-1] == "--no-cov"
+
+
+def test_a_failed_check_shows_its_failing_lines_not_only_the_last_ones(tmp_path):
+    """Change request of the first deployment (2026-12-07, hit again in build step 8): doctor's FAIL rows lay above the
+    last 15 lines of `doctor --versions`, so the upgrade said "2 failed" without the reason."""
+    doctor = ["OK version a"] * 3 + ["FAIL version xcode: installed 27.3, pinned 27.2"] + ["OK version b"] * 30 + \
+        ["FAIL version swift: installed 6.4.4, pinned 6.4.2"] + ["OK remote x"] * 20 + ["2 failed, 1 warnings"]
+    shown = upgrade.failing_lines("\n".join(doctor))
+    assert shown[:2] == ["FAIL version xcode: installed 27.3, pinned 27.2", "FAIL version swift: installed 6.4.4, pinned 6.4.2"]
+    assert shown[-1] == "2 failed, 1 warnings" and len(shown) == 2 + upgrade.CONTEXT_LINES
+    pytest_out = ["....F", "=========================== short test summary info ============================",
+                  "FAILED tests/test_x.py::test_y - AssertionError: no", "ERROR tests/test_z.py - ImportError",
+                  "1 failed, 1 error, 1520 passed in 90.1s"] + ["warning line"] * 20
+    picked = upgrade.failing_lines("\n".join(pytest_out), context=2)
+    assert picked[:3] == pytest_out[2:5] and picked[-2:] == ["warning line"] * 2
+    many = upgrade.failing_lines("\n".join(f"FAIL row {n}" for n in range(60)), limit=5, context=1)
+    assert many[0] == "(55 more failing lines not shown)" and many[1:6] == [f"FAIL row {n}" for n in range(5)]
+    script = "print('FAIL version xcode: installed 27.3'); [print('OK', i) for i in range(40)]; raise SystemExit(1)"
+    with pytest.raises(HarnessError, match="FAIL version xcode: installed 27.3"):
+        upgrade.run_checks(tmp_path, [[sys.executable, "-c", script]])
